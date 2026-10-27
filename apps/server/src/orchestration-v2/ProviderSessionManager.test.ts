@@ -953,6 +953,111 @@ it.effect("ProviderSessionManagerV2 closes every live session for a provider ins
   }),
 );
 
+it.effect(
+  "ProviderSessionManagerV2 releases an instance's idle sessions now and busy ones after their turn",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const now = yield* DateTime.now;
+        const busyThreadId = ThreadId.make("thread-provider-session-manager-account-busy");
+        const idleThreadId = ThreadId.make("thread-provider-session-manager-account-idle");
+        const busySessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: busyThreadId,
+        });
+        const idleSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: idleThreadId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: busyThreadId, now }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: idleThreadId, now }),
+          ],
+        });
+        const busyRuntime = yield* manager.open({
+          threadId: busyThreadId,
+          providerSessionId: busySessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.open({
+          threadId: idleThreadId,
+          providerSessionId: idleSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId: busyThreadId,
+          providerSessionId: busySessionId,
+          now,
+        });
+        const runId = idAllocator.derive.run({ threadId: busyThreadId, ordinal: 1 });
+        yield* busyRuntime.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(busyThreadId)).thread,
+          threadId: busyThreadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: yield* idAllocator.allocate.message({ threadId: busyThreadId, ordinal: 1 }),
+            text: "hello",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+        const subscription = yield* busyRuntime.subscribeEvents!;
+        const busyEvents = yield* subscription.events.pipe(Stream.runCollect, Effect.forkScoped);
+
+        yield* manager.releaseInstanceWhenIdle(ProviderInstanceId.make("claudeAgent"));
+        assert.isTrue(yield* manager.isLive(idleSessionId));
+
+        yield* manager.releaseInstanceWhenIdle(modelSelection.instanceId);
+        assert.isFalse(yield* manager.isLive(idleSessionId));
+        assert.isTrue(yield* manager.isLive(busySessionId));
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+        const queue = (yield* Ref.get(state)).eventQueues.get(String(busySessionId));
+        assert.isDefined(queue);
+        yield* Queue.offer(queue!, {
+          type: "turn.terminal",
+          driver: CODEX_DRIVER,
+          providerThreadId: providerThread.id,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: CODEX_DRIVER,
+            nativeTurnId: "native-turn-account-busy",
+          }),
+          runOrdinal: 1,
+          status: "completed",
+          failure: null,
+          threadDisposition: "reusable",
+        });
+
+        // The running turn's subscriber ends cleanly instead of failing.
+        const events = Array.from(yield* Fiber.join(busyEvents));
+        assert.deepEqual(
+          events.map((event) => event.type),
+          ["turn.terminal"],
+        );
+        assert.isFalse(yield* manager.isLive(busySessionId));
+      });
+
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
+    }),
+);
+
 it.effect("ProviderSessionManagerV2 opens a duplicate session only once", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);

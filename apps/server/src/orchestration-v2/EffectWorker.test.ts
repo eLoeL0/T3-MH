@@ -110,6 +110,7 @@ function layerExecutorFor(input: {
         isLive: () => Effect.succeed(false),
         close: () => Effect.void,
         closeInstance: () => Effect.void,
+        releaseInstanceWhenIdle: () => Effect.void,
         release: () => record("release"),
         detach: () => record("detach"),
       }),

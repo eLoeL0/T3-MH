@@ -278,6 +278,7 @@ it.effect(
           isLive: (providerSessionId) => Effect.succeed(providerSessionId === oldSessionId),
           close: () => Effect.void,
           closeInstance: () => Effect.void,
+          releaseInstanceWhenIdle: () => Effect.void,
           release: () => Effect.void,
           detach: () => Effect.void,
         }),

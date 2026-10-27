@@ -64,6 +64,7 @@ const UNLOAD_THREAD_TIMEOUT_MS = 10 * 1000;
 
 export const ProviderSessionReleaseReason = Schema.Literals([
   "idle_timeout",
+  "account_changed",
   "runtime_error",
   "manual_shutdown",
   "server_shutdown",
@@ -169,6 +170,8 @@ export interface ProviderSessionManagerV2Shape {
   readonly closeInstance: (
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<void, ProviderSessionManagerV2Error>;
+  /** Idle sessions stop now and busy ones once their turns end, so running turns keep their process. */
+  readonly releaseInstanceWhenIdle: (instanceId: ProviderInstanceId) => Effect.Effect<void>;
   readonly release: (input: {
     readonly providerSessionId: ProviderSessionId;
     readonly reason: ProviderSessionReleaseReason;
@@ -202,6 +205,7 @@ interface LiveSessionEntry {
   readonly scope: Scope.Closeable;
   readonly idleGeneration: number;
   readonly busyTurns: ReadonlySet<string>;
+  readonly releaseWhenIdle: boolean;
   readonly lastActivityAtMs: number;
   readonly idleFiber: Fiber.Fiber<void, never> | null;
   readonly pinnedSinceMs: number | null;
@@ -1145,6 +1149,38 @@ export const layerWithOptions = (
         },
       );
 
+      const releaseForAccountChange = Effect.fn("ProviderSessionManager.releaseForAccountChange")(
+        function* (entry: LiveSessionEntry) {
+          const hasPendingWork =
+            entry.runtime.hasPendingBackgroundWork === undefined
+              ? false
+              : yield* entry.runtime.hasPendingBackgroundWork.pipe(
+                  Effect.catchCause(() => Effect.succeed(false)),
+                );
+          // Background work keeps its process; the idle timer releases it later.
+          if (hasPendingWork) return;
+          const current = (yield* Ref.get(sessions)).get(
+            sessionKey(entry.runtime.providerSessionId),
+          );
+          if (current?.runtime !== entry.runtime) return;
+          yield* releaseEntry({
+            providerSessionId: entry.runtime.providerSessionId,
+            reason: "account_changed",
+            onlyIfIdleGeneration: entry.idleGeneration,
+            gracefulSubscribers: true,
+          });
+        },
+        (effect, entry) =>
+          effect.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("orchestration-v2.driver-session.account-release-failed", {
+                providerSessionId: entry.runtime.providerSessionId,
+                cause,
+              }),
+            ),
+          ),
+      );
+
       const withActivityError = <A, E, R>(
         providerSessionId: ProviderSessionId,
         effect: Effect.Effect<A, E, R>,
@@ -1447,6 +1483,12 @@ export const layerWithOptions = (
             });
             yield* scheduleIdleReleaseInternal(providerSessionId);
             yield* scheduleThreadUnload(providerSessionId, providerThreadId);
+            const drained = (yield* Ref.get(sessions)).get(key);
+            // Release only at this turn boundary: a later lookup may already be starting a turn.
+            // Fork so the event pump that runs this never waits on its own session's release.
+            if (drained?.releaseWhenIdle === true && drained.busyTurns.size === 0) {
+              yield* releaseForAccountChange(drained).pipe(Effect.forkIn(layerScope));
+            }
           }),
         );
 
@@ -2181,6 +2223,7 @@ export const layerWithOptions = (
                 scope: sessionScope,
                 idleGeneration: 0,
                 busyTurns: new Set(),
+                releaseWhenIdle: false,
                 lastActivityAtMs: now,
                 idleFiber: null,
                 pinnedSinceMs: null,
@@ -2289,6 +2332,26 @@ export const layerWithOptions = (
                   }),
               ),
             ),
+        ),
+        releaseInstanceWhenIdle: Effect.fn("ProviderSessionManager.releaseInstanceWhenIdle")(
+          function* (instanceId) {
+            const marked = yield* Ref.modify(sessions, (current) => {
+              const updated = new Map(current);
+              const entries: Array<LiveSessionEntry> = [];
+              for (const [key, entry] of current) {
+                if (entry.runtime.instanceId !== instanceId) continue;
+                const next = { ...entry, releaseWhenIdle: true };
+                updated.set(key, next);
+                entries.push(next);
+              }
+              return [entries, updated] as const;
+            });
+            yield* Effect.forEach(
+              marked.filter((entry) => entry.busyTurns.size === 0),
+              releaseForAccountChange,
+              { concurrency: "unbounded", discard: true },
+            );
+          },
         ),
         release: releaseEntry,
         detach: Effect.fn("ProviderSessionManager.detach")(
