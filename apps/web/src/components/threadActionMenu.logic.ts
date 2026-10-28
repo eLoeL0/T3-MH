@@ -1,7 +1,12 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem, ProjectIconColor } from "@t3tools/contracts";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 
+import { PROJECT_ICON_COLORS } from "../projectIconColors";
+import { threadColorCss } from "../threadColorStore";
+
 export type ThreadActionMenuId =
+  | "color"
+  | `color:${ProjectIconColor}`
   | "new-thread-on-branch"
   | "filter-by-project"
   | "project-settings"
@@ -89,10 +94,13 @@ export interface ThreadActionMenuState {
   readonly snoozePresets: ReadonlyArray<SnoozePreset>;
   /** Guest links need their own grant, so the caller checks it instead of `canOperate`. */
   readonly canShareWithGuest?: boolean;
+  /** Omitted by callers without a thread color row; `null` means no color picked. */
+  readonly color?: ProjectIconColor | null;
 }
 
-/** Local navigation, read markers, and copying remain available to read-only clients. */
+/** Local navigation, read markers, colors, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
+  if (action === "color" || action.startsWith("color:")) return false;
   return ![
     "new-thread-on-branch",
     "project-settings",
@@ -108,7 +116,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+  const actionItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.branch
       ? [
           {
@@ -226,6 +234,25 @@ export function buildThreadActionMenuItems(
       icon: "trash",
     },
   ];
+  const color = state.color;
+  const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> =
+    color === undefined
+      ? actionItems
+      : [
+          {
+            id: "color",
+            label: "Thread color",
+            swatches: PROJECT_ICON_COLORS.map((option) => ({
+              id: `color:${option.value}` as const,
+              label: option.label,
+              color: threadColorCss(option.value),
+              selected: option.value === color,
+            })),
+          },
+          ...actionItems.map((item, index) =>
+            index === 0 ? { ...item, separatorBefore: true } : item,
+          ),
+        ];
   return state.canOperate
     ? items
     : items.map((item) =>

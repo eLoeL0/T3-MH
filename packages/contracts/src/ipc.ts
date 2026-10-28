@@ -21,6 +21,13 @@ import type {
   DesktopAppActivationResponse,
 } from "./desktopAppActivation.ts";
 
+export interface ContextMenuSwatch<T extends string = string> {
+  id: T;
+  label: string;
+  color: string;
+  selected?: boolean;
+}
+
 export interface ContextMenuItem<T extends string = string> {
   id: T;
   label: string;
@@ -31,6 +38,8 @@ export interface ContextMenuItem<T extends string = string> {
   separatorBefore?: boolean;
   checked?: boolean;
   children?: readonly ContextMenuItem<T>[];
+  /** Only the DOM menu draws swatches, so menus with them never reach the native menu. */
+  swatches?: readonly ContextMenuSwatch<T>[];
 }
 
 export type QuitShortcutHintEvent =
