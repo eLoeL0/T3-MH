@@ -13,7 +13,12 @@ import {
   type ThreadSearchShell,
 } from "@t3tools/client-runtime/state/thread-search";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import type { ContextMenuItem, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type {
+  ContextMenuItem,
+  EnvironmentId,
+  ProjectIconColor,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { AsyncResult } from "effect/reactivity";
 import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
@@ -198,6 +203,30 @@ export type SidebarListItem =
 
 export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "thread" ? item.key : sidebarMarkerId(item.marker);
+}
+
+interface ThreadColorRail {
+  readonly color: ProjectIconColor;
+  readonly above: ProjectIconColor | null;
+  readonly below: ProjectIconColor | null;
+}
+
+/** Adjacent colored threads join into one rail; a marker or an uncolored thread breaks it. */
+export function resolveThreadColorRails(
+  items: readonly SidebarListItem[],
+  colorByKey: Readonly<Record<string, ProjectIconColor>>,
+): ReadonlyMap<string, ThreadColorRail> {
+  const colorAt = (index: number): ProjectIconColor | null => {
+    const item = items[index];
+    return item?.kind === "thread" ? (colorByKey[item.key] ?? null) : null;
+  };
+  const rails = new Map<string, ThreadColorRail>();
+  items.forEach((item, index) => {
+    const color = colorAt(index);
+    if (item.kind !== "thread" || color === null) return;
+    rails.set(item.key, { color, above: colorAt(index - 1), below: colorAt(index + 1) });
+  });
+  return rails;
 }
 
 function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {

@@ -103,6 +103,8 @@ import {
   type SidebarProjectSnapshot,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
+import { useThreadColorStore } from "../threadColorStore";
+import { PROJECT_ICON_COLORS } from "../projectIconColors";
 import {
   getThreadKeysToDeselectAfterDelete,
   useThreadSelectionStore,
@@ -172,6 +174,7 @@ import {
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
+  resolveThreadColorRails,
   resolveSidebarDropVerb,
   resolveSidebarThreadSection,
   searchSidebarThreads,
@@ -886,6 +889,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
+  const threadColors = useThreadColorStore((store) => store.colors);
   const persistedProjectScopeKey = useUiStateStore((store) => store.sidebarProjectScopeKey);
   const setPersistedProjectScopeKey = useUiStateStore((store) => store.setSidebarProjectScopeKey);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
@@ -1776,6 +1780,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
   const sortableIds = sidebarListItems.map(sidebarListItemId);
+  const threadColorRails = resolveThreadColorRails(sidebarListItems, threadColors);
   // Keep non-drag orders constant to preserve sorting strategy and row identity during streaming.
   const { settledOrder: draggedSettledOrder, activeOrder: draggedActiveOrder } =
     dragState === null
@@ -2374,9 +2379,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
+        const color = useThreadColorStore.getState().colors[threadKey] ?? null;
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
+              color,
               canOperate: readEnvironmentScope(
                 threadRef.environmentId,
                 AuthOrchestrationOperateScope,
@@ -2411,6 +2418,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        const picked = PROJECT_ICON_COLORS.find(
+          (option) => `color:${option.value}` === clicked.value,
+        )?.value;
+        if (picked !== undefined) {
+          useThreadColorStore.getState().setColor(threadKey, picked === color ? null : picked);
+          return;
+        }
         if (threadActionRequiresOperate(clicked.value) && !checkThreadOperations([thread])) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
@@ -2988,6 +3002,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 .threadPinning === true
                             }
                             isPinned={thread.pinnedAt != null}
+                            railColor={threadColorRails.get(threadKey)?.color ?? null}
+                            railColorAbove={threadColorRails.get(threadKey)?.above ?? null}
+                            railColorBelow={threadColorRails.get(threadKey)?.below ?? null}
                             dropVerb={
                               dragState?.activeKey === threadKey
                                 ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)

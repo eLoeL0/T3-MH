@@ -71,4 +71,25 @@ describe("LocalApi", () => {
 
     await expect(createLocalApi().dialogs.confirm("Delete this thread?")).resolves.toBe(false);
   });
+
+  it("shows menus with swatches in the DOM menu on desktop", async () => {
+    const showContextMenu = vi.fn();
+    Object.defineProperty(testWindow(), "desktopBridge", {
+      configurable: true,
+      value: { showContextMenu },
+    });
+    showContextMenuFallbackMock.mockResolvedValue("color:red");
+    const { createLocalApi } = await import("./localApi");
+
+    await expect(
+      createLocalApi().contextMenu.show([
+        {
+          id: "color",
+          label: "Thread color",
+          swatches: [{ id: "color:red", label: "Red", color: "red" }],
+        },
+      ]),
+    ).resolves.toBe("color:red");
+    expect(showContextMenu).not.toHaveBeenCalled();
+  });
 });

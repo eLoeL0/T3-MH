@@ -33,6 +33,7 @@ import {
   type SidebarListMarker,
   type SidebarSection,
   resolveSidebarDropVerb,
+  resolveThreadColorRails,
 } from "./Sidebar.logic";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
@@ -1350,5 +1351,33 @@ describe("resolveSidebarRouteReveal", () => {
         findThread,
       }),
     ).toEqual({ pendingKey: hiddenKey, widensScope: false });
+  });
+});
+
+describe("resolveThreadColorRails", () => {
+  const row = (key: string): SidebarListItem => ({ kind: "thread", key, section: "active" });
+
+  it("joins adjacent colored threads and fades between different colors", () => {
+    const rails = resolveThreadColorRails([row("a"), row("b"), row("c"), row("d")], {
+      a: "red",
+      b: "red",
+      c: "blue",
+    });
+
+    expect(rails.get("a")).toEqual({ color: "red", above: null, below: "red" });
+    expect(rails.get("b")).toEqual({ color: "red", above: "red", below: "blue" });
+    expect(rails.get("c")).toEqual({ color: "blue", above: "red", below: null });
+    expect(rails.has("d")).toBe(false);
+  });
+
+  it("breaks the rail at an uncolored thread and at a marker", () => {
+    const rails = resolveThreadColorRails(
+      [row("a"), row("b"), row("c"), { kind: "marker", marker: "settled-header" }, row("d")],
+      { a: "red", c: "red", d: "red" },
+    );
+
+    expect(rails.get("a")).toEqual({ color: "red", above: null, below: null });
+    expect(rails.get("c")).toEqual({ color: "red", above: null, below: null });
+    expect(rails.get("d")).toEqual({ color: "red", above: null, below: null });
   });
 });

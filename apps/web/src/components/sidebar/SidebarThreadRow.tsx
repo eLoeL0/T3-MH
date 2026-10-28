@@ -1,5 +1,6 @@
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
+import { ThreadColorRail } from "./ThreadColorRail";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
@@ -23,6 +24,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentMachineKind,
+  type ProjectIconColor,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -518,6 +520,9 @@ type SidebarThreadRowProps = {
   snoozeSupported: boolean;
   pinningSupported: boolean;
   isPinned: boolean;
+  railColor: ProjectIconColor | null;
+  railColorAbove: ProjectIconColor | null;
+  railColorBelow: ProjectIconColor | null;
   sortable?: SortableThreadRowBag | undefined;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
@@ -1089,6 +1094,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     )
   ) : null;
 
+  // Auto content-visibility paint-contains the li and would clip the rail where it bridges the row gap.
+  const colorRail =
+    props.railColor === null ? null : (
+      <ThreadColorRail
+        color={props.railColor}
+        above={props.railColorAbove}
+        below={props.railColorBelow}
+      />
+    );
+
   if (variant === "slim") {
     return (
       <li
@@ -1097,9 +1112,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_36px]",
+          colorRail !== null && "relative [content-visibility:visible]",
           sortable?.isDragging && "relative z-20",
         )}
       >
+        {colorRail}
         <Tooltip disabled={sortable?.isDragging}>
           <TooltipTrigger
             render={
@@ -1266,9 +1283,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       className={cn(
         "list-none py-0.5 [content-visibility:auto] [contain-intrinsic-size:auto_78px]",
         metaLineEmpty && "[contain-intrinsic-size:auto_58px]",
+        colorRail !== null && "relative [content-visibility:visible]",
         sortable?.isDragging && "relative z-20",
       )}
     >
+      {colorRail}
       <Tooltip disabled={snoozeMenuOpen || sortable?.isDragging}>
         <TooltipTrigger
           render={

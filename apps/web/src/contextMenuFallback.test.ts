@@ -235,4 +235,25 @@ describe("showContextMenuFallback", () => {
 
     await expect(selectionPromise).resolves.toBe("rename");
   });
+
+  it("resolves with the clicked swatch's id", async () => {
+    const selectionPromise = showContextMenuFallback([
+      {
+        id: "color",
+        label: "Thread color",
+        swatches: [
+          { id: "color:red", label: "Red", color: "red" },
+          { id: "color:blue", label: "Blue", color: "blue", selected: true },
+        ],
+      },
+      { id: "rename", label: "Rename", separatorBefore: true },
+    ]);
+    const blueSwatch = (document as unknown as FakeDocument)
+      .querySelectorAll("button")
+      .find((button) => button.attributes.get("aria-label") === "Blue");
+
+    blueSwatch?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    await expect(selectionPromise).resolves.toBe("color:blue");
+  });
 });
