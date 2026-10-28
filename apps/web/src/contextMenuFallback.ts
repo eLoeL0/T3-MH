@@ -1,4 +1,4 @@
-import type { ContextMenuItem, ContextMenuSwatch } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -356,65 +356,6 @@ export function showContextMenuFallback<T extends string>(
       }
     };
 
-    const createSwatchGroup = (
-      item: ContextMenuItem<T>,
-      swatches: readonly ContextMenuSwatch<T>[],
-      level: number,
-    ) => {
-      const group = document.createElement("div");
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", item.label);
-      group.className = "grid gap-1.5 px-2 py-1.5";
-      group.style.cssText = `display:grid;grid-template-columns:repeat(${Math.ceil(swatches.length / 2)},1rem);gap:0.375rem;padding:0.375rem 0.5rem;`;
-      const isDisabled = item.disabled === true;
-      for (const swatch of swatches) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.disabled = isDisabled;
-        button.setAttribute("aria-label", swatch.label);
-        button.setAttribute("aria-pressed", swatch.selected === true ? "true" : "false");
-        button.title = swatch.selected === true ? "Remove color" : swatch.label;
-        button.className = "size-4 rounded-full outline-none";
-        button.style.cssText = `width:1rem;height:1rem;padding:0;border:0;border-radius:9999px;background:${swatch.color};outline:none;cursor:default;transition:transform 100ms ease-out;`;
-        if (swatch.selected === true) {
-          button.style.boxShadow =
-            "0 0 0 2px var(--popover), 0 0 0 3.5px var(--contrast-foreground)";
-        }
-        if (isDisabled) {
-          button.style.opacity = "0.64";
-          button.style.pointerEvents = "none";
-        } else {
-          let isHovered = false;
-          let isFocused = false;
-          const updateScale = () => {
-            button.style.transform = isHovered || isFocused ? "scale(1.15)" : "";
-          };
-          button.addEventListener("mouseenter", () => {
-            closeMenusFromLevel(level + 1);
-            isHovered = true;
-            updateScale();
-          });
-          button.addEventListener("mouseleave", () => {
-            isHovered = false;
-            updateScale();
-          });
-          button.addEventListener("focus", () => {
-            isFocused = true;
-            updateScale();
-          });
-          button.addEventListener("blur", () => {
-            isFocused = false;
-            updateScale();
-          });
-          button.addEventListener("click", () => {
-            if (canDismissFromPointer) cleanup(swatch.id);
-          });
-        }
-        group.appendChild(button);
-      }
-      return group;
-    };
-
     const openMenu = (
       entries: readonly ContextMenuItem<T>[],
       preferredLeft: number,
@@ -459,11 +400,6 @@ export function showContextMenuFallback<T extends string>(
           header.className = "px-2 py-1.5 font-medium text-muted-foreground text-xs";
           header.textContent = item.label;
           inner.appendChild(header);
-          continue;
-        }
-
-        if (item.swatches && item.swatches.length > 0) {
-          inner.appendChild(createSwatchGroup(item, item.swatches, level));
           continue;
         }
 

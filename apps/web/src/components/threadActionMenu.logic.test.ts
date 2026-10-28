@@ -71,19 +71,4 @@ describe("buildThreadActionMenuItems", () => {
     );
     expect(archiveItem?.disabled).toBe(true);
   });
-
-  it("adds the color row only when the caller passes a color", () => {
-    expect(buildThreadActionMenuItems(baseState).some((item) => item.id === "color")).toBe(false);
-
-    const items = buildThreadActionMenuItems({ ...baseState, canOperate: false, color: "blue" });
-    const colorRow = items[0];
-
-    expect(colorRow?.id).toBe("color");
-    expect(colorRow?.disabled).toBeUndefined();
-    expect(items[1]?.separatorBefore).toBe(true);
-    expect(colorRow?.swatches).toHaveLength(18);
-    expect(
-      colorRow?.swatches?.filter((swatch) => swatch.selected).map((swatch) => swatch.id),
-    ).toEqual(["color:blue"]);
-  });
 });

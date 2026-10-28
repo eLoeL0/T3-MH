@@ -59,11 +59,14 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
+import { useThreadColorStore } from "../../threadColorStore";
+import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -228,6 +231,44 @@ function SidebarProviderStack(props: {
   );
 }
 
+function stopRowPropagation(event: SyntheticEvent) {
+  event.stopPropagation();
+}
+
+function ThreadColorSwatches({ threadKey }: { threadKey: string }) {
+  const current = useThreadColorStore((store) => store.colors[threadKey] ?? null);
+  const setColor = useThreadColorStore((store) => store.setColor);
+  // The popup is portaled, but React still bubbles these to the row's drag, drop, and click handlers.
+  return (
+    <div
+      role="group"
+      aria-label="Thread color"
+      onPointerDown={stopRowPropagation}
+      onClick={stopRowPropagation}
+      onKeyDown={stopRowPropagation}
+      className="grid grid-cols-[repeat(9,1rem)] gap-1.5 border-t border-border/60 pt-2 pl-0.5"
+    >
+      {PROJECT_ICON_COLORS.map((option) => {
+        const selected = option.value === current;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-label={option.label}
+            aria-pressed={selected}
+            onClick={() => setColor(threadKey, selected ? null : option.value)}
+            className={cn(
+              "size-4 cursor-pointer rounded-full outline-none transition-transform duration-100 ease-out hover:scale-115 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
+              option.swatchClassName,
+              selected && "ring-2 ring-foreground ring-offset-2 ring-offset-popover",
+            )}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 function SidebarThreadTooltip({
   thread,
   project,
@@ -266,15 +307,20 @@ function SidebarThreadTooltip({
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   return (
-    <ThreadHoverCardPopup side="right" align="start" sideOffset={4}>
+    <ThreadHoverCardPopup side="right" align="start" sideOffset={4} className="pointer-events-auto">
       <ThreadHoverCard
         title={thread.title}
         footer={
-          supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
-            <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
-              <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
-            </div>
-          ) : null
+          <>
+            {supportsMultiplePullRequests && thread.pullRequests.length > 0 ? (
+              <div className="border-t border-border/60 pt-2 pl-0.5 text-xs text-muted-foreground">
+                <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
+              </div>
+            ) : null}
+            <ThreadColorSwatches
+              threadKey={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
+            />
+          </>
         }
       >
         {projectDisplayName ? (
@@ -1134,6 +1180,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         {colorRail}
         <Tooltip disabled={sortable?.isDragging}>
           <TooltipTrigger
+            delay={250}
             render={
               <div
                 ref={rowRef}
@@ -1307,6 +1354,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       {colorRail}
       <Tooltip disabled={snoozeMenuOpen || sortable?.isDragging}>
         <TooltipTrigger
+          delay={250}
           render={
             <div
               ref={rowRef}

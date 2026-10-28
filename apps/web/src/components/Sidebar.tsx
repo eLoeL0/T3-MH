@@ -112,7 +112,6 @@ import {
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
 import { useThreadColorStore } from "../threadColorStore";
-import { PROJECT_ICON_COLORS } from "../projectIconColors";
 import {
   getThreadKeysToDeselectAfterDelete,
   useThreadSelectionStore,
@@ -2439,11 +2438,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 projectRef.projectId === thread.projectId,
             ),
           ) ?? null;
-        const color = useThreadColorStore.getState().colors[threadKey] ?? null;
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
-              color,
               canOperate: readEnvironmentScope(
                 threadRef.environmentId,
                 AuthOrchestrationOperateScope,
@@ -2478,13 +2475,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
-        const picked = PROJECT_ICON_COLORS.find(
-          (option) => `color:${option.value}` === clicked.value,
-        )?.value;
-        if (picked !== undefined) {
-          useThreadColorStore.getState().setColor(threadKey, picked === color ? null : picked);
-          return;
-        }
         if (threadActionRequiresOperate(clicked.value) && !checkThreadOperations([thread])) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
