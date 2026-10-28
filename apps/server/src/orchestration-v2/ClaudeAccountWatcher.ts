@@ -61,6 +61,11 @@ export function accountSwitchResumeCommand(input: {
   const { thread, run, accountSwitch, nowMs } = input;
   const recovery = thread.limitRecovery;
   const resetMs = thread.usageLimitResetAt ? Date.parse(thread.usageLimitResetAt) : Number.NaN;
+  // A new account lifts the limit, so resume without the per-thread opt-in unless the user opted out.
+  const optedOut =
+    recovery?.runId === run.id &&
+    recovery.resetAt === thread.usageLimitResetAt &&
+    recovery.autoResume === false;
   if (
     thread.status !== "failed" ||
     thread.lastErrorClass !== "usage_limit" ||
@@ -68,9 +73,7 @@ export function accountSwitchResumeCommand(input: {
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
     thread.pendingRuntimeRequest !== null ||
-    recovery?.autoResume !== true ||
-    recovery.runId !== run.id ||
-    recovery.resetAt !== thread.usageLimitResetAt ||
+    optedOut ||
     // A reset that already passed belongs to UsageLimitRecoveryWorker.
     !Number.isFinite(resetMs) ||
     resetMs <= nowMs ||
@@ -135,7 +138,7 @@ export const make = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const candidates = yield* projections.getLimitRecoveryCandidates({
       now: END_OF_TIME,
-      autoResume: false,
+      autoResume: true,
       snooze: false,
     });
     for (const thread of candidates) {

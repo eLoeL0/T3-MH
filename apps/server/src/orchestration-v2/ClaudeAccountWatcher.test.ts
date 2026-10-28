@@ -39,7 +39,7 @@ const limitedThread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
   pendingRuntimeRequest: null,
   latestRunCompletedAt: epoch,
   updatedAt: epoch,
-  limitRecovery: { runId, resetAt, autoResume: true },
+  limitRecovery: null,
   snoozedUntil: null,
 };
 const limitedRun = { id: runId, requestedAt: epoch, startedAt: epoch };
@@ -56,23 +56,37 @@ const resumeInput = {
   nowMs: 60_000,
 };
 
-it("resumes a limited thread that opted into auto-resume", () => {
+const expectedResume = {
+  type: "message.dispatch",
+  commandId: CommandId.make("account-resume:switch:run-account-switch"),
+  threadId,
+  manualContinuationOfRunId: runId,
+  text: "Continue where you left off.",
+  dispatchMode: { type: "start_immediately" },
+} as const;
+
+it("resumes a limited thread with no limit-recovery record", () => {
   const command = ClaudeAccountWatcher.accountSwitchResumeCommand(resumeInput);
-  assert.deepInclude(command, {
-    type: "message.dispatch",
-    commandId: CommandId.make("account-resume:switch:run-account-switch"),
-    threadId,
-    manualContinuationOfRunId: runId,
-    text: "Continue where you left off.",
-    dispatchMode: { type: "start_immediately" },
-  });
+  assert.deepInclude(command, expectedResume);
 });
 
-it("leaves threads alone without auto-resume, after the reset, or started after the switch", () => {
+it("resumes a limited thread that opted into auto-resume", () => {
+  const command = ClaudeAccountWatcher.accountSwitchResumeCommand({
+    ...resumeInput,
+    thread: { ...limitedThread, limitRecovery: { runId, resetAt, autoResume: true } },
+  });
+  assert.deepInclude(command, expectedResume);
+});
+
+it("leaves threads alone when opted out, snoozed, after the reset, or started after the switch", () => {
   const skipped = [
     {
       ...resumeInput,
       thread: { ...limitedThread, limitRecovery: { runId, resetAt, autoResume: false } },
+    },
+    {
+      ...resumeInput,
+      thread: { ...limitedThread, snoozedUntil: DateTime.makeUnsafe(Date.parse(resetAt)) },
     },
     { ...resumeInput, nowMs: Date.parse(resetAt) },
     { ...resumeInput, run: { ...limitedRun, startedAt: DateTime.makeUnsafe(120_000) } },
@@ -119,7 +133,10 @@ it.effect("acts only when the signed-in account changes", () =>
             isLive: () => Effect.succeed(false),
           }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
-            getLimitRecoveryCandidates: () => Effect.succeed([limitedThread]),
+            getLimitRecoveryCandidates: (options) =>
+              options.autoResume
+                ? Effect.succeed([limitedThread])
+                : Effect.die("account-switch resume must list unarmed threads"),
             getThreadRecords: () =>
               Effect.succeed({
                 thread: { providerInstanceId: instanceId },
