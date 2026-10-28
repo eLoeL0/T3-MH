@@ -1,11 +1,13 @@
 import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { ThreadColorRail } from "./ThreadColorRail";
+import { isHoverCardTransitActive, startHoverCardTransit } from "./hoverCardSafeTriangle";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
+import type { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -59,6 +61,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type Ref,
   type SyntheticEvent,
 } from "react";
 
@@ -283,6 +286,7 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  ref,
 }: {
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
@@ -300,6 +304,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
+  ref?: Ref<HTMLDivElement> | undefined;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const previousProviderNames = thread.providerInstanceHistory
@@ -307,7 +312,13 @@ function SidebarThreadTooltip({
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
   return (
-    <ThreadHoverCardPopup side="right" align="start" sideOffset={4} className="pointer-events-auto">
+    <ThreadHoverCardPopup
+      ref={ref}
+      side="right"
+      align="start"
+      sideOffset={4}
+      className="pointer-events-auto"
+    >
       <ThreadHoverCard
         title={thread.title}
         footer={
@@ -834,6 +845,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const isRemote = thread.environmentId !== props.currentEnvironmentId;
   const showsScratchMachine = !thread.branch && props.scratchMachineLabel !== null;
 
+  const hoverCardRef = useRef<HTMLDivElement>(null);
+  const hoverCardActionsRef = useRef<TooltipPrimitive.Root.Actions>(null);
   const detailsTooltip = (
     <SidebarThreadTooltip
       thread={thread}
@@ -849,8 +862,29 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      ref={hoverCardRef}
     />
   );
+  const handleHoverCardOpenChange = (
+    open: boolean,
+    details: TooltipPrimitive.Root.ChangeEventDetails,
+  ) => {
+    if (!open && details.reason === "trigger-hover" && isHoverCardTransitActive(threadKey)) {
+      details.cancel();
+    }
+  };
+  const handleRowPointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const card = hoverCardRef.current;
+    const list = event.currentTarget.closest("ul");
+    if (event.pointerType !== "mouse" || !card?.hasAttribute("data-open") || list === null) return;
+    startHoverCardTransit({
+      ownerKey: threadKey,
+      from: { x: event.clientX, y: event.clientY },
+      card,
+      list,
+      onAbandon: () => hoverCardActionsRef.current?.close(),
+    });
+  };
 
   const handleClick = (event: ReactMouseEvent) => {
     onThreadClick(event, threadRef);
@@ -1178,7 +1212,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         )}
       >
         {colorRail}
-        <Tooltip disabled={sortable?.isDragging}>
+        <Tooltip
+          disabled={sortable?.isDragging}
+          actionsRef={hoverCardActionsRef}
+          onOpenChange={handleHoverCardOpenChange}
+        >
           <TooltipTrigger
             delay={250}
             render={
@@ -1197,6 +1235,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 onDoubleClick={handleDoubleClick}
                 onKeyDown={handleKeyDown}
                 onContextMenu={handleContextMenu}
+                onPointerLeave={handleRowPointerLeave}
               />
             }
           >
@@ -1352,7 +1391,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
       )}
     >
       {colorRail}
-      <Tooltip disabled={snoozeMenuOpen || sortable?.isDragging}>
+      <Tooltip
+        disabled={snoozeMenuOpen || sortable?.isDragging}
+        actionsRef={hoverCardActionsRef}
+        onOpenChange={handleHoverCardOpenChange}
+      >
         <TooltipTrigger
           delay={250}
           render={
@@ -1371,6 +1414,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               onDoubleClick={handleDoubleClick}
               onKeyDown={handleKeyDown}
               onContextMenu={handleContextMenu}
+              onPointerLeave={handleRowPointerLeave}
             />
           }
         >
