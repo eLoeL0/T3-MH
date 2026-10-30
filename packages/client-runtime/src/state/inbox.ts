@@ -110,14 +110,12 @@ function placeThread(
   if (snoozed) return { tab: "later", reason: null, activity: null };
   if (settled) return { tab: "done", reason: null, activity: null };
   if (status !== null) return { tab: "needs-you", reason: status, activity: null };
-  if (thread.inbox?.filedAt != null) {
-    return {
-      tab: "needs-you",
-      reason: thread.latestRun?.status === "failed" ? "failed" : "finished",
-      activity: null,
-    };
-  }
-  return null;
+  // Like T3's own sidebar inbox, a thread stays until it is settled, not until it is seen.
+  return {
+    tab: "needs-you",
+    reason: thread.latestRun?.status === "failed" ? "failed" : "finished",
+    activity: null,
+  };
 }
 
 function isUnread(thread: EnvironmentThreadShell): boolean {

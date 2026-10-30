@@ -159,38 +159,42 @@ export function InboxPage() {
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           <div className="min-w-0 flex-1" />
-          <ToggleGroup
-            aria-label="Inbox tabs"
-            variant="segmented"
-            value={[tab]}
-            onValueChange={(next) => {
-              const value = TABS.find((entry) => entry.id === next[0])?.id;
-              if (value === undefined) return;
-              setHeld(null);
-              void navigate({
-                search: (previous) => ({
-                  ...previous,
-                  tab: value === "needs-you" ? undefined : value,
-                  thread: undefined,
-                }),
-              });
-            }}
-          >
-            {TABS.map((entry) => (
-              <Toggle key={entry.id} value={entry.id}>
-                {entry.label}
-                {entry.counted ? (
-                  <span className="text-muted-foreground tabular-nums">
-                    {entry.rows(view).length}
-                  </span>
-                ) : null}
-              </Toggle>
-            ))}
-          </ToggleGroup>
-          <Button size="xs" onClick={() => setNewTaskOpen(true)}>
-            New task
-            {newTaskShortcut ? <Kbd>{newTaskShortcut}</Kbd> : null}
-          </Button>
+          <div className="min-w-0 overflow-x-auto">
+            <ToggleGroup
+              aria-label="Inbox tabs"
+              variant="segmented"
+              value={[tab]}
+              onValueChange={(next) => {
+                const value = TABS.find((entry) => entry.id === next[0])?.id;
+                if (value === undefined) return;
+                setHeld(null);
+                void navigate({
+                  search: (previous) => ({
+                    ...previous,
+                    tab: value === "needs-you" ? undefined : value,
+                    thread: undefined,
+                  }),
+                });
+              }}
+            >
+              {TABS.map((entry) => (
+                <Toggle key={entry.id} value={entry.id}>
+                  {entry.label}
+                  {entry.counted ? (
+                    <span className="text-muted-foreground tabular-nums">
+                      {entry.rows(view).length}
+                    </span>
+                  ) : null}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          </div>
+          <div className="shrink-0">
+            <Button size="xs" onClick={() => setNewTaskOpen(true)}>
+              New task
+              {newTaskShortcut ? <Kbd>{newTaskShortcut}</Kbd> : null}
+            </Button>
+          </div>
         </WorkspacePageHeader>
         <InboxTriage
           rows={displayRows}
