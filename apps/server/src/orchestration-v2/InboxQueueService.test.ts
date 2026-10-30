@@ -559,6 +559,14 @@ describe("InboxQueueService", () => {
           assert.isTrue(first.initialMessage?.text.startsWith("Do branch"));
           assert.equal(first.initialMessage?.context?.records[0]?.kind, INBOX_BRIEF_CONTEXT_KIND);
           assert.deepEqual(first.initialMessage?.attachments, []);
+          const madeFrom = launches.map((input) =>
+            JSON.stringify(input.initialMessage?.context).includes("Your worktree was made from"),
+          );
+          assert.deepEqual(madeFrom, [true, false, false, false]);
+          assert.include(
+            JSON.stringify(first.initialMessage?.context),
+            "Your worktree was made from `main`.",
+          );
         }),
       );
     }),

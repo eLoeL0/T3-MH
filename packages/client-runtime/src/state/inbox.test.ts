@@ -5,13 +5,14 @@ import {
   ThreadId,
   type OrchestrationV2ThreadInboxSummary,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { inboxOptionReply, parseAgentReport } from "@t3tools/shared/inbox";
 import {
   buildInboxView,
-  inboxOptionReply,
   inboxTaskTitle,
-  parseAgentReport,
+  runChangedFiles,
   splitInboxTaskList,
   type InboxThreadStatus,
   type InboxView,
@@ -324,11 +325,165 @@ describe("buildInboxView order", () => {
   });
 });
 
+describe("buildInboxView summary", () => {
+  const before = "2026-06-20T09:59:00.000Z";
+  const report = (line: string, at = before) => ({ headline: null, line, at });
+  const withReport = { latestReport: report("Moved snooze into the store.") };
+  const summaries = (result: InboxView) =>
+    Object.fromEntries(
+      [...result.needsYou, ...result.inProgress, ...result.later, ...result.done].map((row) => [
+        row.thread.id,
+        row.summary,
+      ]),
+    );
+  const failedShell = (id: string, lastError: string | null) => {
+    const base = shell(id, { ...withReport, latestRun: run("2026-06-20T10:00:00.000Z", "failed") });
+    return {
+      ...base,
+      runtime: {
+        status: "failed" as const,
+        activeRunId: null,
+        providerInstanceId: base.providerInstanceId,
+        providerName: null,
+        lastError,
+        updatedAt: "2026-06-20T10:00:00.000Z",
+      },
+    };
+  };
+  const queued = (id: string, filedAt: string) =>
+    shell(id, { latestRun: null, inbox: inbox({ held: true, filedAt }) });
+
+  it("says what each row wants, first matching rule wins", () => {
+    const result = view(
+      [
+        shell("approval", withReport),
+        shell("input", withReport),
+        shell("plan", withReport),
+        shell("guest", withReport),
+        shell("start-failed", {
+          latestRun: null,
+          inbox: inbox({ held: true, filedAt: before, holdError: "no worktree" }),
+        }),
+        failedShell("failed", "Provider crashed"),
+        failedShell("failed-quiet", null),
+        shell("limited", withReport),
+        queued("queued-1", "2026-06-20T09:00:00.000Z"),
+        queued("queued-2", "2026-06-20T09:01:00.000Z"),
+        queued("queued-3", "2026-06-20T09:02:00.000Z"),
+        shell("completed", withReport),
+        shell("finished", withReport),
+        shell("later", { ...withReport, snoozedUntil: future, snoozedAt: before }),
+        shell("done", { ...withReport, settledOverride: "settled", settledAt: before }),
+        shell("silent"),
+      ],
+      {
+        approval: "approval",
+        input: "input",
+        plan: "plan",
+        guest: "guest",
+        limited: "limited",
+        completed: "completed",
+      },
+    );
+    expect(summaries(result)).toEqual({
+      approval: "Wants your approval",
+      input: "Asks you a question",
+      plan: "Has a plan for you to review",
+      guest: "A guest message waits for you",
+      "start-failed": "Could not start: no worktree",
+      failed: "Failed: Provider crashed",
+      "failed-quiet": "Moved snooze into the store.",
+      limited: "At its usage limit",
+      "queued-1": "Queued · 1st in line",
+      "queued-2": "Queued · 2nd in line",
+      "queued-3": "Queued · 3rd in line",
+      completed: "Moved snooze into the store.",
+      finished: "Moved snooze into the store.",
+      later: "Moved snooze into the store.",
+      done: "Moved snooze into the store.",
+      silent: "",
+    });
+  });
+
+  it("cuts a long start or run error to 112 characters", () => {
+    const error = `${"word ".repeat(40)}end`;
+    const result = summaries(
+      view([
+        shell("start-failed", {
+          latestRun: null,
+          inbox: inbox({ held: true, filedAt: before, holdError: error }),
+        }),
+        failedShell("failed", error),
+      ]),
+    );
+    for (const summary of [result["start-failed"]!, result.failed!]) {
+      expect(summary.length).toBeLessThanOrEqual(112);
+      expect(summary.endsWith("…")).toBe(true);
+    }
+    expect(result["start-failed"]!.startsWith("Could not start: word")).toBe(true);
+    expect(result.failed!.startsWith("Failed: word")).toBe(true);
+  });
+
+  it("running row keeps the previous report", () => {
+    const running = (id: string, reportAt: string) =>
+      shell(id, {
+        latestRun: {
+          ...run("2026-06-20T10:00:00.000Z"),
+          status: "running",
+          completedAt: null,
+        },
+        latestReport: report(`Report of ${id}.`, reportAt),
+      });
+    const result = view(
+      [running("previous", before), running("current", "2026-06-20T10:01:00.000Z")],
+      { previous: "working", current: "working" },
+    );
+    expect(summaries(result)).toEqual({ previous: "Report of previous.", current: "" });
+  });
+
+  it("hiddenKeys drops the row from needs-you and leaves the other tabs alone", () => {
+    const threads = [
+      shell("answered"),
+      shell("next"),
+      shell("running", { latestRun: { ...run(before), status: "running", completedAt: null } }),
+      shell("later", { snoozedUntil: future, snoozedAt: before }),
+    ];
+    const result = buildInboxView({
+      threads,
+      statusOf: (thread) => (thread.id === "running" ? "working" : null),
+      projectOrderByEnvironment: new Map(),
+      now: NOW,
+      hiddenKeys: new Set(
+        threads
+          .map((thread) => `${thread.environmentId}:${thread.id}`)
+          .filter((key) => !key.endsWith(":next")),
+      ),
+    });
+    expect(ids(result.needsYou)).toEqual(["next"]);
+    expect(ids(result.inProgress)).toEqual(["running"]);
+    expect(ids(result.later)).toEqual(["later"]);
+  });
+});
+
 describe("presentThreadShell", () => {
   it("keeps the inbox summary", () => {
     const summary = inbox({ priority: "high", held: true });
     expect(presentThreadShell(envA, { ...v2ThreadShell, inbox: summary }).inbox).toEqual(summary);
     expect(presentThreadShell(envA, v2ThreadShell).inbox).toBeNull();
+  });
+
+  it("keeps the report with an ISO time", () => {
+    const latestReport = {
+      headline: "Done",
+      line: "Done",
+      at: DateTime.makeUnsafe("2026-06-20T09:00:00.000Z"),
+    };
+    expect(presentThreadShell(envA, { ...v2ThreadShell, latestReport }).latestReport).toEqual({
+      headline: "Done",
+      line: "Done",
+      at: "2026-06-20T09:00:00.000Z",
+    });
+    expect(presentThreadShell(envA, v2ThreadShell).latestReport).toBeNull();
   });
 });
 
@@ -430,5 +585,35 @@ describe("inboxTaskTitle", () => {
     const title = inboxTaskTitle(`${"word ".repeat(30)}end`);
     expect(title.length).toBeLessThanOrEqual(80);
     expect(title.endsWith("word…")).toBe(true);
+  });
+});
+
+describe("runChangedFiles", () => {
+  const file = { path: "a.ts", kind: "modified", additions: 1, deletions: 0 } as const;
+
+  it("is true when a checkpoint of the run lists files", () => {
+    expect(runChangedFiles([{ runId: "run-1", files: [file] }], "run-1")).toBe(true);
+  });
+
+  it("counts the totals when the file list is cut", () => {
+    expect(
+      runChangedFiles([{ runId: "run-1", files: [], filesTotal: { count: 3 } }], "run-1"),
+    ).toBe(true);
+  });
+
+  it("is false when the run changed nothing, such as a run that only merged elsewhere", () => {
+    expect(
+      runChangedFiles(
+        [
+          { runId: "run-1", files: [file] },
+          { runId: "run-2", files: [] },
+        ],
+        "run-2",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false with no run", () => {
+    expect(runChangedFiles([{ runId: "run-1", files: [file] }], null)).toBe(false);
   });
 });

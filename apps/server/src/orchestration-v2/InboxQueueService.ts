@@ -114,7 +114,7 @@ const make = Effect.gen(function* () {
     thread: OrchestrationV2AppThread,
     workspace: OrchestrationV2InboxWorkspace,
   ) {
-    const root = { type: "root" } as const;
+    const root = { workspaceStrategy: { type: "root" }, baseBranch: null } as const;
     if (workspace === "root") return root;
     const project = yield* projects.getShell(thread.projectId);
     // A missing project falls through to launch, which reports it on the task.
@@ -124,14 +124,20 @@ const make = Effect.gen(function* () {
     if (!status.isRepo) return root;
     if (status.refName === null) {
       const head = yield* git.resolveCommit({ cwd, revision: "HEAD" });
-      return { type: "worktree", baseRef: head.commitSha, startFromOrigin: false } as const;
+      return {
+        workspaceStrategy: { type: "worktree", baseRef: head.commitSha, startFromOrigin: false },
+        baseBranch: null,
+      } as const;
     }
     const settings = yield* settingsService.getSettings;
     return {
-      type: "worktree",
-      baseRef: status.refName,
-      startFromOrigin: resolveProjectSettings(settings, thread.projectId).settings
-        .newWorktreesStartFromOrigin,
+      workspaceStrategy: {
+        type: "worktree",
+        baseRef: status.refName,
+        startFromOrigin: resolveProjectSettings(settings, thread.projectId).settings
+          .newWorktreesStartFromOrigin,
+      },
+      baseBranch: status.refName,
     } as const;
   });
 
@@ -156,10 +162,10 @@ const make = Effect.gen(function* () {
       yield* clearHold;
       return true;
     }
-    const brief = inboxBriefMessage(hold.text);
     const launched = yield* resolveWorkspace(thread, hold.workspace).pipe(
-      Effect.flatMap((workspaceStrategy) =>
-        launcher.launch({
+      Effect.flatMap(({ workspaceStrategy, baseBranch }) => {
+        const brief = inboxBriefMessage(hold.text, { baseBranch });
+        return launcher.launch({
           commandId: CommandId.make(`server:inbox-start:${threadId}:${attempt}`),
           threadId,
           reuseExistingThread: true,
@@ -172,8 +178,8 @@ const make = Effect.gen(function* () {
           initialMessage: { text: brief.text, context: brief.context, attachments: [] },
           createdBy: thread.createdBy,
           creationSource: thread.creationSource,
-        }),
-      ),
+        });
+      }),
       Effect.exit,
     );
     if (Exit.isSuccess(launched) || (yield* hasStarted(threadId))) {

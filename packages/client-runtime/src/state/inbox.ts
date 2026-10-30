@@ -1,6 +1,7 @@
 import {
   compareInboxList,
   compareInboxQueue,
+  cutInboxLine,
   inboxPriorityWeight,
   inboxScore,
   type InboxRanked,
@@ -50,6 +51,8 @@ export interface InboxRow {
   readonly filed: boolean;
   /** 1-based inside its environment's waiting line. */
   readonly queuePosition: number | null;
+  /** Line 2 of the row: what the agent did or wants, at most 112 characters. */
+  readonly summary: string;
 }
 
 export interface InboxView {
@@ -61,18 +64,6 @@ export interface InboxView {
   readonly later: ReadonlyArray<InboxRow>;
   /** Newest settled first. */
   readonly done: ReadonlyArray<InboxRow>;
-}
-
-export interface AgentReportOption {
-  readonly number: number;
-  readonly text: string;
-  readonly recommended: boolean;
-}
-
-export interface AgentReport {
-  readonly headline: string | null;
-  readonly body: string;
-  readonly options: ReadonlyArray<AgentReportOption>;
 }
 
 type Placement = Pick<InboxRow, "tab" | "reason" | "activity">;
@@ -116,6 +107,42 @@ function placeThread(
     reason: thread.latestRun?.status === "failed" ? "failed" : "finished",
     activity: null,
   };
+}
+
+const FIXED_SUMMARIES: Partial<Record<InboxReason, string>> = {
+  approval: "Wants your approval",
+  input: "Asks you a question",
+  plan: "Has a plan for you to review",
+  guest: "A guest message waits for you",
+  limited: "At its usage limit",
+};
+
+function ordinal(value: number): string {
+  const suffix =
+    value % 100 >= 11 && value % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][value % 10] ?? "th");
+  return `${value}${suffix}`;
+}
+
+function rowSummary(row: Omit<InboxRow, "summary">): string {
+  const { thread } = row;
+  const reportLine = thread.latestReport?.line ?? "";
+  const fixed = row.reason === null ? undefined : FIXED_SUMMARIES[row.reason];
+  if (fixed !== undefined) return fixed;
+  if (row.reason === "start-failed") {
+    return cutInboxLine(`Could not start: ${thread.inbox?.holdError ?? ""}`);
+  }
+  if (row.reason === "failed") {
+    const error = thread.runtime?.lastError;
+    return error ? cutInboxLine(`Failed: ${error}`) : reportLine;
+  }
+  if (row.activity === "queued") return `Queued · ${ordinal(row.queuePosition ?? 1)} in line`;
+  if (row.tab === "in-progress") {
+    // A report written during the current run is commentary, not the answer to show.
+    const runStartedAt = epoch(thread.latestRun?.startedAt ?? thread.latestRun?.requestedAt);
+    const reportAt = epoch(thread.latestReport?.at);
+    return reportAt > 0 && reportAt < runStartedAt ? reportLine : "";
+  }
+  return reportLine;
 }
 
 function isUnread(thread: EnvironmentThreadShell): boolean {
@@ -194,6 +221,8 @@ export function buildInboxView(input: {
   readonly statusOf: (thread: EnvironmentThreadShell) => InboxThreadStatus;
   readonly projectOrderByEnvironment: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly now: number;
+  /** Rows whose answer is held for undo; only Needs you leaves them out. */
+  readonly hiddenKeys?: ReadonlySet<string>;
 }): InboxView {
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(input.now));
   const needsYou: Ranked[] = [];
@@ -205,8 +234,10 @@ export function buildInboxView(input: {
     const placement = placeThread(thread, input.statusOf(thread), nowIso);
     if (placement === null) continue;
     const priority = thread.inbox?.priority ?? null;
-    const row: InboxRow = {
-      key: `${thread.environmentId}:${thread.id}`,
+    const key = `${thread.environmentId}:${thread.id}`;
+    if (placement.tab === "needs-you" && input.hiddenKeys?.has(key) === true) continue;
+    const placed = {
+      key,
       thread,
       ...placement,
       urgent: priority === "urgent",
@@ -218,6 +249,7 @@ export function buildInboxView(input: {
       filed: thread.inbox?.filedAt != null,
       queuePosition: null,
     };
+    const row: InboxRow = { ...placed, summary: rowSummary(placed) };
     const activityAt = epoch(thread.latestRun?.completedAt ?? thread.updatedAt);
     if (row.tab === "needs-you") needsYou.push(rank(row, activityAt));
     else if (row.tab === "later") later.push(row);
@@ -233,7 +265,8 @@ export function buildInboxView(input: {
   const queue = orderAcrossEnvironments(queued, compareInboxQueue, startNowFirst).map((row) => {
     const position = (positions.get(row.thread.environmentId) ?? 0) + 1;
     positions.set(row.thread.environmentId, position);
-    return { ...row, queuePosition: position };
+    const placed = { ...row, queuePosition: position };
+    return { ...placed, summary: rowSummary(placed) };
   });
 
   const wakeAt = (row: InboxRow) => epoch(row.thread.snoozedUntil);
@@ -246,57 +279,24 @@ export function buildInboxView(input: {
   };
 }
 
-const MAX_REPORT_OPTIONS = 9;
-const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
-const ANY_HEADING = /^#{1,6}\s/;
-const NUMBERED_LINE = /^\s*\d+[.)]\s+(.*)$/;
-const RECOMMENDED = /\(recommended\)/i;
-
-function boldHeadline(line: string): string | null {
-  const match = /^\*\*(.+)\*\*([.!?:;,…]*)$/.exec(line.trim());
-  if (match === null || match[1]!.includes("**")) return null;
-  const text = `${match[1]!.trim()}${match[2]}`;
-  return text.length === 0 ? null : text;
-}
-
-export function parseAgentReport(markdown: string): AgentReport {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
-  const firstIndex = lines.findIndex((line) => line.trim().length > 0);
-  const headline = firstIndex === -1 ? null : boldHeadline(lines[firstIndex]!);
-
-  let optionsStart = -1;
-  for (const [index, line] of lines.entries()) {
-    if (OPTIONS_HEADING.test(line.trim())) optionsStart = index;
-  }
-  let optionsEnd = lines.length;
-  const options: AgentReportOption[] = [];
-  if (optionsStart !== -1) {
-    for (let index = optionsStart + 1; index < lines.length; index++) {
-      const line = lines[index]!;
-      if (ANY_HEADING.test(line.trim())) {
-        optionsEnd = index;
-        break;
-      }
-      const match = NUMBERED_LINE.exec(line);
-      if (match === null || options.length >= MAX_REPORT_OPTIONS) continue;
-      const recommended = RECOMMENDED.test(match[1]!);
-      const text = match[1]!
-        .replaceAll(/\(recommended\)/gi, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (text.length > 0) options.push({ number: options.length + 1, text, recommended });
-    }
-  }
-
-  const bodyLines = lines.filter(
-    (_line, index) =>
-      !(headline !== null && index === firstIndex) &&
-      !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd),
-  );
-  return { headline, body: bodyLines.join("\n").trim(), options };
-}
-
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s+(.*)$/;
+
+/** Whether the run left a change in its folder, read from that run's checkpoints. */
+export function runChangedFiles(
+  checkpoints: ReadonlyArray<{
+    readonly runId: string | null;
+    readonly files: ReadonlyArray<unknown>;
+    readonly filesTotal?: { readonly count: number } | undefined;
+  }>,
+  runId: string | null,
+): boolean {
+  if (runId === null) return false;
+  return checkpoints.some(
+    (checkpoint) =>
+      checkpoint.runId === runId &&
+      (checkpoint.files.length > 0 || (checkpoint.filesTotal?.count ?? 0) > 0),
+  );
+}
 
 /** The items of a pasted list, or null unless every non-empty line is one of 2+ list items. */
 export function splitInboxTaskList(text: string): ReadonlyArray<string> | null {
@@ -329,8 +329,4 @@ export function inboxTaskTitle(text: string): string {
   const cut = title.slice(0, TITLE_MAX_CHARS - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > 0 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
-
-export function inboxOptionReply(option: AgentReportOption): string {
-  return `Option ${option.number}: ${option.text}`;
 }
