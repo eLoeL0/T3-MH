@@ -192,7 +192,7 @@ describe("buildInboxView membership", () => {
     });
   });
 
-  it("keeps a seen filed task in needs-you until it is done, but leaves out seen idle threads", () => {
+  it("keeps seen idle threads in needs-you until they are settled", () => {
     const filed = inbox({ filedAt: "2026-06-20T09:00:00.000Z" });
     const result = view([
       shell("finished", { inbox: filed }),
@@ -201,14 +201,16 @@ describe("buildInboxView membership", () => {
         latestRun: run("2026-06-20T10:00:00.000Z", "failed"),
       }),
       shell("idle"),
+      shell("done", { settledOverride: "settled" }),
     ]);
     expect(result.needsYou.map((row) => [row.thread.id, row.reason, row.filed])).toEqual(
       expect.arrayContaining([
         ["finished", "finished", true],
         ["broke", "failed", true],
+        ["idle", "finished", false],
       ]),
     );
-    expect(where(result, "idle")).toBeNull();
+    expect(where(result, "done")).toBe("done");
   });
 
   it("marks a row unread when its latest run completed after the last visit", () => {
