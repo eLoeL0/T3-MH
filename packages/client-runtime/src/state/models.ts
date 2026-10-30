@@ -156,6 +156,12 @@ export interface EnvironmentThreadShell {
   readonly blockedOnThreadWait?: boolean;
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
+  /** The newest completed assistant message as a headline and one plain line. */
+  readonly latestReport?: {
+    readonly headline: string | null;
+    readonly line: string;
+    readonly at: string;
+  } | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingSubagentRequest?: PendingSubagentRequest | null;
@@ -312,6 +318,14 @@ export function presentThreadShell(
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
       : { latestUserAuthoredMessageAt: nullableIso(thread.latestUserAuthoredMessageAt) }),
+    latestReport:
+      thread.latestReport == null
+        ? null
+        : {
+            headline: thread.latestReport.headline,
+            line: thread.latestReport.line,
+            at: iso(thread.latestReport.at),
+          },
     hasPendingApprovals:
       thread.pendingRuntimeRequest !== null &&
       thread.pendingRuntimeRequest.kind !== "user_input" &&
