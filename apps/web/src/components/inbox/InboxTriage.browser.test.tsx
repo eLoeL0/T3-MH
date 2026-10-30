@@ -502,7 +502,7 @@ describe("Inbox page", () => {
     await userEvent.keyboard("r");
     await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveFocus();
     await userEvent.keyboard("1");
-    await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveValue("1");
+    await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveTextContent("1");
     expect(_toast).not.toHaveBeenCalled();
   });
 
