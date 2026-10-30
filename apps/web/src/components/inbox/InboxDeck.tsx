@@ -92,22 +92,8 @@ function animateIn(slot: HTMLElement, peeks: HTMLElement | null, intent: Intent)
     return;
   }
   switch (intent.kind) {
-    case "promote": {
-      slot.animate(
-        [
-          { transform: "translateY(28px) scale(0.96)", transformOrigin: "50% 100%" },
-          { transform: "none", transformOrigin: "50% 100%" },
-        ],
-        { duration: SPRING_MS, easing: SPRING },
-      );
-      for (const child of slot.firstElementChild?.children ?? []) {
-        child.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: 220,
-          delay: 80,
-          easing: EASE_OUT,
-          fill: "backwards",
-        });
-      }
+    case "promote":
+      // The next card already sits in place under the leaving one; only the cards below it move up.
       for (const peek of peeks?.children ?? []) {
         peek.animate([{ transform: "translateY(8px) scale(0.96)" }, { transform: "none" }], {
           duration: SPRING_MS,
@@ -115,7 +101,6 @@ function animateIn(slot: HTMLElement, peeks: HTMLElement | null, intent: Intent)
         });
       }
       return;
-    }
     case "browse":
       slot.animate(
         [
@@ -202,9 +187,8 @@ export function InboxDeck({
         ghost,
         ghost.animate(
           [
-            { transform: "none", opacity: 1 },
-            { opacity: 1, offset: 0.7 },
-            { transform: `translateX(${side * 115}%) rotate(${side * 5}deg)`, opacity: 0 },
+            { transform: "none" },
+            { transform: `translateX(${side * 115}%) rotate(${side * 5}deg)` },
           ],
           { duration: FLY_MS, delay: STAMP_MS, easing: EASE_IN, fill: "forwards" },
         ),
