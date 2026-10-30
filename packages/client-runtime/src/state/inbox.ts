@@ -281,6 +281,23 @@ export function buildInboxView(input: {
 
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s+(.*)$/;
 
+/** Whether the run left a change in its folder, read from that run's checkpoints. */
+export function runChangedFiles(
+  checkpoints: ReadonlyArray<{
+    readonly runId: string | null;
+    readonly files: ReadonlyArray<unknown>;
+    readonly filesTotal?: { readonly count: number } | undefined;
+  }>,
+  runId: string | null,
+): boolean {
+  if (runId === null) return false;
+  return checkpoints.some(
+    (checkpoint) =>
+      checkpoint.runId === runId &&
+      (checkpoint.files.length > 0 || (checkpoint.filesTotal?.count ?? 0) > 0),
+  );
+}
+
 /** The items of a pasted list, or null unless every non-empty line is one of 2+ list items. */
 export function splitInboxTaskList(text: string): ReadonlyArray<string> | null {
   const lines = text

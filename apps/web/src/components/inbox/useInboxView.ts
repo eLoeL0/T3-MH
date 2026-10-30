@@ -8,14 +8,19 @@ import {
   resolveThreadLastVisitedAt,
   useSnoozeWakeClock,
 } from "../Sidebar.logic";
+import { useHeldInboxKeys } from "./inboxSendHold";
 import { inboxThreadStatus } from "./inboxStatus";
 
-/** Every environment's Inbox. Reads quiet shells, so streaming agent text does not rebuild it. */
+/**
+ * Every environment's Inbox. Reads quiet shells, so streaming agent text does not rebuild it.
+ * A row whose send is on hold leaves Needs you until the send settles or is undone.
+ */
 export function useInboxView(): InboxView {
   const shells = useQuietThreadShells();
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const serverConfigs = useServerConfigs();
   const now = useSnoozeWakeClock(shells);
+  const hiddenKeys = useHeldInboxKeys();
   const threads = shells.filter((thread) => !isSidebarSubagentThread(thread));
   const projectOrderByEnvironment = new Map<string, ReadonlyArray<string>>();
   for (const [environmentId, config] of serverConfigs) {
@@ -33,5 +38,6 @@ export function useInboxView(): InboxView {
       ),
     projectOrderByEnvironment,
     now,
+    hiddenKeys,
   });
 }

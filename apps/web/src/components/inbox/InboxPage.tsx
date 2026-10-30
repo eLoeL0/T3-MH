@@ -2,9 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { InboxRow, InboxTab, InboxView } from "@t3tools/client-runtime/state/inbox";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { InboxIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { undoLatestThreadAction } from "../../hooks/showThreadUndoNotice";
@@ -19,7 +19,6 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Kbd } from "../ui/kbd";
 import { SidebarInset } from "../ui/sidebar";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { FileTaskDialog } from "./FileTaskDialog";
@@ -29,42 +28,38 @@ import { useInboxCardModel } from "./useInboxCardModel";
 import { useInboxView } from "./useInboxView";
 
 const VISIT_AFTER_MS = 1_000;
+// A number key this soon after the card moved on by itself was meant for the card that left.
+const NUMBER_GUARD_MS = 800;
 
 const TABS: ReadonlyArray<{
   readonly id: InboxTab;
   readonly label: string;
   readonly rows: (view: InboxView) => ReadonlyArray<InboxRow>;
-  readonly counted: boolean;
   readonly empty: string;
 }> = [
   {
     id: "needs-you",
     label: "Needs you",
     rows: (view) => view.needsYou,
-    counted: true,
-    empty: "Inbox zero",
+    empty: "Nothing needs you",
   },
   {
     id: "in-progress",
     label: "In progress",
     rows: (view) => view.inProgress,
-    counted: true,
-    empty: "Nothing is in progress",
+    empty: "Nothing is running",
   },
   {
     id: "later",
     label: "Later",
     rows: (view) => view.later,
-    counted: true,
-    empty: "Nothing is snoozed",
+    empty: "Nothing is waiting for later",
   },
-  // The shell keeps only the newest settled threads, so a count would be wrong.
   {
     id: "done",
     label: "Done",
     rows: (view) => view.done,
-    counted: false,
-    empty: "Nothing is done yet",
+    empty: "Nothing closed yet. A finished thread waits in Needs you until you close it.",
   },
 ];
 
@@ -82,6 +77,7 @@ interface HeldRow {
 export function InboxPage() {
   const search = useSearch({ from: "/_chat/inbox" });
   const navigate = useNavigate({ from: "/inbox" });
+  const router = useRouter();
   const view = useInboxView();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const tab = search.tab ?? "needs-you";
@@ -89,11 +85,15 @@ export function InboxPage() {
   const rows = tabSpec.rows(view);
 
   const [storedHeld, setHeld] = useState<HeldRow | null>(null);
+  // The row selected in the list. While a card is open, `?thread=` names its row instead.
+  const [listKey, setListKey] = useState<string | null>(null);
+  const autoMovedAt = useRef(Number.NEGATIVE_INFINITY);
   const held = storedHeld?.tab === tab ? storedHeld : null;
   const heldShell = useQuietThreadShell(
     held ? scopeThreadRef(held.row.thread.environmentId, held.row.thread.id) : null,
   );
-  const wantedKey = search.thread ?? held?.row.key ?? null;
+  const cardOpen = search.thread !== undefined;
+  const wantedKey = search.thread ?? listKey ?? held?.row.key ?? null;
   const liveIndex = wantedKey === null ? -1 : rows.findIndex((row) => row.key === wantedKey);
   const keepHeld =
     liveIndex === -1 &&
@@ -123,17 +123,31 @@ export function InboxPage() {
     setHeld({ tab, index: selectedIndex, row: selected, dismissed: false });
   }
 
-  const select = (key: string | null) =>
+  // `replace`, so browser back leaves the Inbox instead of stepping through cards.
+  const showCard = (key: string | null) =>
     void navigate({
       search: (previous) => ({ ...previous, thread: key ?? undefined }),
       replace: true,
     });
+  const select = (key: string) => {
+    if (cardOpen) showCard(key);
+    else setListKey(key);
+  };
   const onActed = () => {
     const next = displayRows[selectedIndex + 1] ?? displayRows[selectedIndex - 1] ?? null;
     setHeld(selected ? { tab, index: selectedIndex, row: selected, dismissed: true } : null);
-    select(next?.key ?? null);
+    setListKey(next?.key ?? null);
+    if (!cardOpen) return;
+    autoMovedAt.current = Date.now();
+    showCard(next?.key ?? null);
   };
-  const card = useInboxCardModel(selected, onActed);
+  const onSendUndone = (key: string) => {
+    // A toast's Undo can come after the user left the Inbox; the card reopens only here.
+    if (router.state.location.pathname !== "/inbox") return;
+    setListKey(key);
+    showCard(key);
+  };
+  const card = useInboxCardModel(selected, { onActed, onSendUndone });
   const openThread = (row: InboxRow) =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -155,40 +169,10 @@ export function InboxPage() {
         <WorkspacePageHeader electron={isElectron} className="bg-background">
           <WorkspaceBreadcrumb ariaLabel="Inbox breadcrumb">
             <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">Inbox</h1>
+              <h1 className="truncate">{tabSpec.label}</h1>
             </WorkspaceBreadcrumbItem>
           </WorkspaceBreadcrumb>
           <div className="min-w-0 flex-1" />
-          <div className="min-w-0 overflow-x-auto">
-            <ToggleGroup
-              aria-label="Inbox tabs"
-              variant="segmented"
-              value={[tab]}
-              onValueChange={(next) => {
-                const value = TABS.find((entry) => entry.id === next[0])?.id;
-                if (value === undefined) return;
-                setHeld(null);
-                void navigate({
-                  search: (previous) => ({
-                    ...previous,
-                    tab: value === "needs-you" ? undefined : value,
-                    thread: undefined,
-                  }),
-                });
-              }}
-            >
-              {TABS.map((entry) => (
-                <Toggle key={entry.id} value={entry.id}>
-                  {entry.label}
-                  {entry.counted ? (
-                    <span className="text-muted-foreground tabular-nums">
-                      {entry.rows(view).length}
-                    </span>
-                  ) : null}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          </div>
           <div className="shrink-0">
             <Button size="xs" onClick={() => setNewTaskOpen(true)}>
               New task
@@ -200,17 +184,29 @@ export function InboxPage() {
           rows={displayRows}
           selectedKey={selected?.key ?? null}
           card={card}
+          cardOpen={cardOpen}
+          tabLabel={tabSpec.label}
           showUrgentHeading={tab === "needs-you"}
           keybindings={keybindings}
           empty={<InboxEmpty tab={tabSpec} workingCount={workingCount} />}
+          numberGuarded={() => Date.now() - autoMovedAt.current < NUMBER_GUARD_MS}
           onSelect={select}
+          onOpen={(key) => {
+            setListKey(key);
+            showCard(key);
+          }}
+          onBack={() => {
+            setListKey(selected?.key ?? null);
+            showCard(null);
+          }}
           onUndo={() => {
-            if (!cancelLatestInboxSend()) undoLatestThreadAction();
+            // A send still on hold reopens its own card through `onSendUndone`.
+            if (cancelLatestInboxSend() === null) undoLatestThreadAction();
           }}
           onNewTask={() => setNewTaskOpen(true)}
           onOpenThread={openThread}
         />
-        {selected ? (
+        {selected && cardOpen ? (
           <InboxVisit
             key={selected.key}
             threadRef={scopeThreadRef(selected.thread.environmentId, selected.thread.id)}

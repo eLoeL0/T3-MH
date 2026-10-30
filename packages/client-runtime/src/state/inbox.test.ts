@@ -12,6 +12,7 @@ import { inboxOptionReply, parseAgentReport } from "@t3tools/shared/inbox";
 import {
   buildInboxView,
   inboxTaskTitle,
+  runChangedFiles,
   splitInboxTaskList,
   type InboxThreadStatus,
   type InboxView,
@@ -584,5 +585,35 @@ describe("inboxTaskTitle", () => {
     const title = inboxTaskTitle(`${"word ".repeat(30)}end`);
     expect(title.length).toBeLessThanOrEqual(80);
     expect(title.endsWith("word…")).toBe(true);
+  });
+});
+
+describe("runChangedFiles", () => {
+  const file = { path: "a.ts", kind: "modified", additions: 1, deletions: 0 } as const;
+
+  it("is true when a checkpoint of the run lists files", () => {
+    expect(runChangedFiles([{ runId: "run-1", files: [file] }], "run-1")).toBe(true);
+  });
+
+  it("counts the totals when the file list is cut", () => {
+    expect(
+      runChangedFiles([{ runId: "run-1", files: [], filesTotal: { count: 3 } }], "run-1"),
+    ).toBe(true);
+  });
+
+  it("is false when the run changed nothing, such as a run that only merged elsewhere", () => {
+    expect(
+      runChangedFiles(
+        [
+          { runId: "run-1", files: [file] },
+          { runId: "run-2", files: [] },
+        ],
+        "run-2",
+      ),
+    ).toBe(false);
+  });
+
+  it("is false with no run", () => {
+    expect(runChangedFiles([{ runId: "run-1", files: [file] }], null)).toBe(false);
   });
 });
