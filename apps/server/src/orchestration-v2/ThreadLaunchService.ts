@@ -189,7 +189,7 @@ export class ThreadLaunchService extends Context.Service<
   }
 >()("t3/orchestration-v2/ThreadLaunchService") {}
 
-const isThreadLaunchError = Schema.is(ThreadLaunchError);
+export const isThreadLaunchError = Schema.is(ThreadLaunchError);
 
 function failureDetail(error: unknown): string {
   if (isThreadLaunchError(error)) {

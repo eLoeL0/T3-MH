@@ -1,0 +1,503 @@
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  type AgentReportOption,
+  type InboxRow,
+  inboxOptionReply,
+  parseAgentReport,
+} from "@t3tools/client-runtime/state/inbox";
+import {
+  type AtomCommandResult,
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  derivePendingThreadRequests,
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+} from "@t3tools/client-runtime/state/thread-requests";
+import type { PlanId, ProviderApprovalDecision, ProviderRequestKind } from "@t3tools/contracts";
+import { inboxBriefMessage } from "@t3tools/shared/inbox";
+import { useState } from "react";
+
+import { useThreadActions } from "../../hooks/useThreadActions";
+import { newMessageId } from "../../lib/utils";
+import {
+  buildPendingUserInputAnswers,
+  type PendingUserInputDraftAnswer,
+  togglePendingUserInputOptionSelection,
+} from "../../pendingUserInput";
+import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
+import { findLatestProposedPlan } from "../../session-logic";
+import { useProject, useThreadProjection } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import type { InboxCardAction, InboxCardKind, InboxCardModel, InboxCardOption } from "./InboxCard";
+import { holdInboxSend } from "./inboxSendHold";
+
+const APPROVAL_HEADLINES: Record<ProviderRequestKind, string> = {
+  command: "Allow the agent to run this command?",
+  "file-read": "Allow the agent to read this file?",
+  "file-change": "Allow the agent to change these files?",
+  "mcp-elicitation": "A tool asks for your input",
+  permission: "Allow the agent to continue?",
+};
+
+const APPROVAL_DECISIONS: ReadonlyArray<{
+  readonly label: string;
+  readonly decision: ProviderApprovalDecision;
+}> = [
+  { label: "Allow", decision: "accept" },
+  { label: "Allow for this session", decision: "acceptForSession" },
+  { label: "Decline", decision: "decline" },
+];
+
+const ANSWER_THE_REQUEST = "Answer the request first.";
+
+interface InputDraft {
+  readonly key: string;
+  readonly answers: Record<string, PendingUserInputDraftAnswer>;
+  readonly index: number;
+}
+
+function cardKind(row: InboxRow): InboxCardKind {
+  if (row.activity === "queued") return "queued";
+  if (row.activity !== null) return "working";
+  switch (row.reason) {
+    case "approval":
+    case "input":
+    case "guest":
+    case "start-failed":
+      return row.reason;
+    default:
+      return "report";
+  }
+}
+
+function reportFailure(title: string, result: AtomCommandResult<unknown, unknown>) {
+  if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
+  const error = squashAtomCommandFailure(result);
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title,
+      description: error instanceof Error ? error.message : "An error occurred.",
+    }),
+  );
+}
+
+function numbered(
+  options: ReadonlyArray<Omit<InboxCardOption, "number">>,
+): ReadonlyArray<InboxCardOption> {
+  return options.map((option, index) => ({ ...option, number: index + 1 }));
+}
+
+function option(
+  label: string,
+  run: () => void,
+  extra: {
+    readonly recommended?: boolean;
+    readonly description?: string | null;
+    readonly selected?: boolean;
+  } = {},
+): Omit<InboxCardOption, "number"> {
+  return {
+    label,
+    run,
+    recommended: extra.recommended ?? false,
+    description: extra.description ?? null,
+    selected: extra.selected ?? false,
+  };
+}
+
+/**
+ * What the focused card shows and does. `onActed` runs after an action that takes the row out of
+ * its tab, so the page can select the row that takes its place.
+ */
+export function useInboxCardModel(
+  row: InboxRow | null,
+  onActed: () => void,
+): InboxCardModel | null {
+  const thread = row?.thread ?? null;
+  const threadRef = thread ? scopeThreadRef(thread.environmentId, thread.id) : null;
+  const kind = row ? cardKind(row) : null;
+  const needsDetail = kind === "approval" || kind === "input" || kind === "report";
+  const projection = useThreadProjection(needsDetail ? threadRef : null)?.projection ?? null;
+  const project = useProject(
+    thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
+  );
+  const threadActions = useThreadActions();
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
+  const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode);
+  const respondToApproval = useOrchestrationCommand(threadEnvironment.respondToApproval);
+  const respondToUserInput = useOrchestrationCommand(threadEnvironment.respondToUserInput);
+  const setInboxPriority = useOrchestrationCommand(threadEnvironment.setInboxPriority);
+  const startInboxTaskNow = useOrchestrationCommand(threadEnvironment.startInboxTaskNow);
+  const retryInboxTask = useOrchestrationCommand(threadEnvironment.retryInboxTask);
+  const [storedDraft, setDraft] = useState<InputDraft | null>(null);
+
+  if (row === null || thread === null || threadRef === null || kind === null) return null;
+  const { environmentId } = thread;
+  const threadId = thread.id;
+
+  const runThreadAction = (
+    operation: Promise<AtomCommandResult<unknown, unknown>>,
+    failureTitle: string,
+  ) => {
+    onActed();
+    void operation.then((result) => reportFailure(failureTitle, result));
+  };
+
+  const sendReply = (text: string, label: string, plan?: { readonly planId: PlanId }) => {
+    const message = inboxBriefMessage(text);
+    const interactionMode = plan ? "default" : thread.interactionMode;
+    holdInboxSend({
+      label,
+      send: () => {
+        void (async () => {
+          const createdAt = new Date().toISOString();
+          if (interactionMode !== thread.interactionMode) {
+            const modeResult = await setInteractionMode({
+              environmentId,
+              input: { threadId, interactionMode, createdAt },
+            });
+            if (modeResult._tag === "Failure") return;
+          }
+          await startTurn({
+            environmentId,
+            input: {
+              threadId,
+              message: {
+                messageId: newMessageId(),
+                role: "user",
+                text: message.text,
+                context: message.context,
+                attachments: [],
+              },
+              modelSelection: thread.modelSelection,
+              runtimeMode: thread.runtimeMode,
+              interactionMode,
+              ...(plan ? { sourceProposedPlan: { threadId, planId: plan.planId } } : {}),
+              createdAt,
+            },
+          });
+        })();
+      },
+    });
+    if (row.tab !== "in-progress") onActed();
+  };
+
+  const requests = projection ? derivePendingThreadRequests(projection) : null;
+  const base = {
+    row,
+    kind,
+    projectName: project?.title ?? null,
+    note: null,
+    detail: null,
+    body: null,
+    cwd: thread.worktreePath ?? project?.workspaceRoot,
+    options: [] as ReadonlyArray<InboxCardOption>,
+    submit: null,
+    startNow: null,
+    setPriority: (priority: Parameters<InboxCardModel["setPriority"]>[0]) => {
+      void setInboxPriority({ environmentId, input: { threadId, priority } });
+    },
+  };
+
+  const done = ((): InboxCardModel["done"] => {
+    if (row.tab === "later") {
+      return {
+        label: "Back to inbox",
+        disabledReason: null,
+        run: () =>
+          runThreadAction(threadActions.unsnoozeThread(threadRef), "Failed to wake thread"),
+      };
+    }
+    if (row.tab === "done") {
+      return {
+        label: "Not done",
+        disabledReason: null,
+        run: () =>
+          runThreadAction(threadActions.unsettleThread(threadRef), "Failed to unsettle thread"),
+      };
+    }
+    if (kind === "queued" || kind === "start-failed") {
+      return {
+        label: "Cancel task",
+        disabledReason: null,
+        run: () => runThreadAction(threadActions.archiveThread(threadRef), "Failed to cancel task"),
+      };
+    }
+    const disabledReason =
+      kind === "approval" || kind === "input"
+        ? ANSWER_THE_REQUEST
+        : kind === "working"
+          ? "The agent is still working."
+          : null;
+    return {
+      label: "Done",
+      disabledReason,
+      run: () => runThreadAction(threadActions.settleThread(threadRef), "Failed to settle thread"),
+    };
+  })();
+
+  const reply: InboxCardAction<string> = {
+    disabledReason:
+      kind === "approval" || kind === "input"
+        ? ANSWER_THE_REQUEST
+        : kind === "queued" || kind === "start-failed"
+          ? "The task has not started yet."
+          : null,
+    run: (text) => sendReply(text, text.length > 40 ? `${text.slice(0, 40)}…` : text),
+  };
+
+  const later: InboxCardAction<string> = {
+    disabledReason:
+      thread.hasPendingApprovals ||
+      thread.hasPendingUserInput ||
+      thread.pendingSubagentRequest != null
+        ? ANSWER_THE_REQUEST
+        : (thread.pendingGuestMessageCount ?? 0) > 0
+          ? "Answer the guest message first."
+          : null,
+    run: (snoozedUntil) =>
+      runThreadAction(
+        threadActions.snoozeThread(threadRef, snoozedUntil),
+        "Failed to snooze thread",
+      ),
+  };
+
+  const common = { ...base, done, reply, later };
+
+  switch (kind) {
+    case "approval":
+      return { ...common, ...approvalCard(requests?.approvals[0] ?? null) };
+    case "input":
+      return { ...common, ...inputCard(requests?.userInputs[0] ?? null) };
+    case "guest":
+      return {
+        ...common,
+        headline: "A guest message waits for you",
+        note: "Open the thread to send or dismiss it.",
+      };
+    case "start-failed":
+      return {
+        ...common,
+        headline: "The task could not start",
+        detail: thread.inbox?.holdError ?? null,
+        options: numbered([
+          option(
+            "Try again",
+            () => {
+              void retryInboxTask({ environmentId, input: { threadId } });
+              onActed();
+            },
+            { recommended: true },
+          ),
+        ]),
+      };
+    case "queued": {
+      const startNow = thread.inbox?.startNow
+        ? null
+        : () => void startInboxTaskNow({ environmentId, input: { threadId } });
+      return {
+        ...common,
+        headline: thread.title,
+        note: startNow
+          ? `Waiting for a free slot (#${row.queuePosition ?? 1} in line).`
+          : "Starting as soon as the server picks it up.",
+        options: startNow ? numbered([option("Start now", startNow)]) : [],
+        startNow,
+      };
+    }
+    case "working":
+      return {
+        ...common,
+        headline: thread.title,
+        note:
+          row.activity === "connecting"
+            ? "The agent is connecting."
+            : row.activity === "waiting"
+              ? "The agent is waiting on background work."
+              : "The agent is working. It will show up in Needs you when it is done.",
+      };
+    case "report":
+      return { ...common, ...reportCard() };
+  }
+
+  function approvalCard(approval: ThreadPendingApproval | null) {
+    if (approval === null) {
+      return {
+        headline:
+          thread?.pendingSubagentRequest === "approval"
+            ? "A subagent asks for approval"
+            : "The agent asks for approval",
+        note: projection === null ? "Loading the request…" : "Open the thread to answer it.",
+      };
+    }
+    const live = approval.responseCapability === "live";
+    return {
+      headline: APPROVAL_HEADLINES[approval.requestKind],
+      note: live ? (approval.reason ?? null) : "This request can no longer be answered here.",
+      detail: approval.detail ?? null,
+      options: live
+        ? numbered(
+            APPROVAL_DECISIONS.map(({ label, decision }) =>
+              option(label, () => {
+                void respondToApproval({
+                  environmentId,
+                  input: { threadId, requestId: approval.requestId, decision },
+                });
+                onActed();
+              }),
+            ),
+          )
+        : [],
+    };
+  }
+
+  function inputCard(request: ThreadPendingUserInput | null) {
+    if (request === null) {
+      return {
+        headline:
+          thread?.pendingSubagentRequest === "user_input"
+            ? "A subagent has a question"
+            : "The agent has a question",
+        note: projection === null ? "Loading the question…" : "Open the thread to answer it.",
+      };
+    }
+    const draftKey = `${row?.key}:${request.requestId}`;
+    const draft: InputDraft =
+      storedDraft?.key === draftKey ? storedDraft : { key: draftKey, answers: {}, index: 0 };
+    const index = Math.min(draft.index, request.questions.length - 1);
+    const question = request.questions[index];
+    if (question === undefined || request.responseCapability === "not_resumable") {
+      return {
+        headline: "The agent has a question",
+        note: "This question can no longer be answered here.",
+      };
+    }
+    const progress =
+      request.questions.length > 1 ? ` (${index + 1} of ${request.questions.length})` : "";
+    if (question.options.length === 0) {
+      return {
+        headline: question.question,
+        note: `This question needs a written answer${progress}. Open the thread to answer it.`,
+      };
+    }
+    const submitAll = (answers: Record<string, PendingUserInputDraftAnswer>) => {
+      const resolved = buildPendingUserInputAnswers(request.questions, answers);
+      if (resolved === null) return;
+      void respondToUserInput({
+        environmentId,
+        input: { threadId, requestId: request.requestId, answers: resolved },
+      });
+      onActed();
+    };
+    const advance = (answers: Record<string, PendingUserInputDraftAnswer>) => {
+      if (index + 1 < request.questions.length) {
+        setDraft({ key: draftKey, answers, index: index + 1 });
+      } else {
+        setDraft({ key: draftKey, answers, index });
+        submitAll(answers);
+      }
+    };
+    const selected = draft.answers[question.id]?.selectedOptionValues ?? [];
+    return {
+      headline: question.question,
+      note: `${question.header}${progress}${question.multiSelect ? ". Pick any, then press Enter." : ""}`,
+      options: numbered(
+        question.options.map((entry) => {
+          const value = entry.value ?? entry.label;
+          return option(
+            entry.label,
+            () => {
+              const answers = {
+                ...draft.answers,
+                [question.id]: togglePendingUserInputOptionSelection(
+                  question,
+                  draft.answers[question.id],
+                  value,
+                ),
+              };
+              if (question.multiSelect) setDraft({ key: draftKey, answers, index });
+              else advance(answers);
+            },
+            { description: entry.description, selected: selected.includes(value) },
+          );
+        }),
+      ),
+      submit: question.multiSelect && selected.length > 0 ? () => advance(draft.answers) : null,
+    };
+  }
+
+  function reportCard() {
+    if (row === null || thread === null) return { headline: "" };
+    if (row.reason === "plan") {
+      const plan = findLatestProposedPlan(projection, thread.latestRun?.runId ?? null);
+      if (plan !== null) {
+        return {
+          headline: "The plan is ready",
+          body: plan.planMarkdown,
+          options: numbered([
+            option(
+              "Implement the plan",
+              () =>
+                sendReply(
+                  resolvePlanFollowUpSubmission({ draftText: "", planMarkdown: plan.planMarkdown })
+                    .text,
+                  "Implement the plan",
+                  { planId: plan.id },
+                ),
+              { recommended: true },
+            ),
+          ]),
+        };
+      }
+    }
+    const lastMessage = projection?.turnItems.findLast((item) => item.type === "assistant_message");
+    const report = parseAgentReport(
+      lastMessage?.type === "assistant_message" ? lastMessage.text : "",
+    );
+    const pickOption = (entry: AgentReportOption) => {
+      const text = inboxOptionReply(entry);
+      sendReply(text, text);
+    };
+    const failed = row.reason === "failed" || row.reason === "limited";
+    const fallback =
+      report.options.length > 0
+        ? report.options.map((entry) =>
+            option(entry.text, () => pickOption(entry), { recommended: entry.recommended }),
+          )
+        : failed
+          ? [
+              row.reason === "limited"
+                ? option("Continue", () => sendReply("Continue.", "Continue"), {
+                    recommended: true,
+                  })
+                : option("Try again", () => sendReply("Try again.", "Try again"), {
+                    recommended: true,
+                  }),
+            ]
+          : thread.branch !== null && thread.worktreePath !== null
+            ? [
+                option(
+                  "Ship it",
+                  () => pickOption({ number: 1, text: "Ship it", recommended: true }),
+                  { recommended: true },
+                ),
+              ]
+            : [];
+    return {
+      headline: report.headline ?? thread.title,
+      body: report.body.trim().length > 0 ? report.body : null,
+      note:
+        projection === null
+          ? "Loading the report…"
+          : lastMessage === undefined
+            ? "The agent left no message."
+            : null,
+      options: numbered(fallback),
+    };
+  }
+}

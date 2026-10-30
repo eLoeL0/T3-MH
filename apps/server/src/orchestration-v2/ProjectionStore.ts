@@ -1,4 +1,4 @@
-import { pendingGuestMessageCount } from "@t3tools/contracts";
+import { inboxSummaryOf, pendingGuestMessageCount } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
@@ -204,6 +204,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "settledOverride"
   | "pinnedAt"
   | "autoSettleDisabledAt"
+  | "inbox"
   | "snoozedUntil"
   | "snoozedAt"
   | "latestRunId"
@@ -391,6 +392,8 @@ export interface ShellSnapshotOptions {
   readonly familyOf?: ThreadId;
   readonly worktreePath?: string;
   readonly threadIds?: ReadonlyArray<ThreadId>;
+  /** Only Inbox tasks the queue reads: held ones, and filed ones with an active run. */
+  readonly inboxQueue?: boolean;
 }
 
 export interface OlderSettledThreadsQuery {
@@ -1535,6 +1538,7 @@ export function threadShellFromProjection(
     opens: projection.thread.opens ?? null,
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
+    inbox: inboxSummaryOf(projection.thread.inbox),
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -1801,6 +1805,7 @@ function shellFromState(input: {
     opens: input.state.thread.opens ?? null,
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
+    inbox: inboxSummaryOf(input.state.thread.inbox),
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -5736,6 +5741,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         familyOf,
         worktreePath,
         threadIds,
+        inboxQueue = false,
       }: ShellSnapshotOptions = {},
     ) =>
       sql<ShellThreadRow>`
@@ -5940,7 +5946,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
               worktreePath === undefined
                 ? sql``
                 : sql` AND json_extract(t.payload_json, '$.worktreePath') = ${worktreePath}`
-            }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN ${sql.in(threadIds)}`}
+            }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN ${sql.in(threadIds)}`}${
+              inboxQueue
+                ? sql` AND (
+                    json_extract(t.payload_json, '$.inbox.hold') IS NOT NULL
+                    OR (
+                      json_extract(t.payload_json, '$.inbox.filedAt') IS NOT NULL
+                      AND EXISTS (
+                        SELECT 1 FROM orchestration_v2_projection_runs inbox_active
+                        WHERE inbox_active.thread_id = t.thread_id
+                          AND inbox_active.status IN ('preparing', 'starting', 'running', 'waiting')
+                      )
+                    )
+                  )`
+                : sql``
+            }
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 
@@ -6174,6 +6194,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   pinnedAt: thread.pinnedAt ?? null,
 
                   autoSettleDisabledAt: thread.autoSettleDisabledAt ?? null,
+                  inbox: inboxSummaryOf(thread.inbox),
                   snoozedUntil: thread.snoozedUntil ?? null,
                   snoozedAt: thread.snoozedAt ?? null,
                   status,

@@ -55,6 +55,7 @@ import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow } from "./SnoozePresetsSettings";
+import { InboxSettingsSection } from "./InboxSettingsSection";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import {
   getCustomModelOptionsByInstance,
@@ -1677,6 +1678,8 @@ export function ThreadsSettingsPanel() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      {hasServerTargets && !isProjectScope ? <InboxSettingsSection /> : null}
 
       <SettingsSection id="text-generation" title="Text generation">
         <SettingsRow
