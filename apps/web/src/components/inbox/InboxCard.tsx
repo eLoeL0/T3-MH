@@ -2,7 +2,6 @@ import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { OrchestrationV2InboxPriority, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronUpIcon } from "lucide-react";
 import { useState } from "react";
@@ -18,7 +17,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
-import { Textarea } from "../ui/textarea";
+import { InboxReplyComposer, type InboxReplyMessage } from "./InboxReplyComposer";
 
 export type InboxCardKind =
   | "approval"
@@ -61,7 +60,7 @@ export interface InboxCardModel {
   /** Enter submits a multi-select answer. */
   readonly submit: (() => void) | null;
   readonly done: InboxCardAction & { readonly label: string };
-  readonly reply: InboxCardAction<string>;
+  readonly reply: InboxCardAction<InboxReplyMessage>;
   readonly later: InboxCardAction<string>;
   readonly startNow: (() => void) | null;
   readonly setPriority: (priority: OrchestrationV2InboxPriority | null) => void;
@@ -280,10 +279,11 @@ export function InboxCard(props: {
       ) : null}
 
       {props.replyOpen && model.reply.disabledReason === null ? (
-        <InboxReplyBox
-          onSend={(text) => {
+        <InboxReplyComposer
+          thread={thread}
+          onSend={(message) => {
             props.onReplyOpenChange(false);
-            model.reply.run(text);
+            model.reply.run(message);
           }}
           onCancel={() => props.onReplyOpenChange(false)}
         />
@@ -426,46 +426,5 @@ function InboxLaterMenu(props: {
         </MenuItem>
       </MenuPopup>
     </Menu>
-  );
-}
-
-function InboxReplyBox(props: {
-  readonly onSend: (text: string) => void;
-  readonly onCancel: () => void;
-}) {
-  const [text, setText] = useState("");
-  const send = () => {
-    if (text.trim().length > 0) props.onSend(text.trim());
-  };
-  return (
-    <div className="flex flex-col gap-2">
-      <Textarea
-        autoFocus
-        aria-label="Reply"
-        placeholder="Reply…"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-            event.preventDefault();
-            send();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            props.onCancel();
-          }
-        }}
-      />
-      <div className="flex items-center gap-2">
-        <Button size="sm" disabled={text.trim().length === 0} onClick={send}>
-          Send
-          <Kbd>{isMacPlatform(navigator.platform) ? "⌘↵" : "Ctrl+↵"}</Kbd>
-        </Button>
-        <Button size="sm" variant="ghost" onClick={props.onCancel}>
-          Cancel
-        </Button>
-      </div>
-    </div>
   );
 }
