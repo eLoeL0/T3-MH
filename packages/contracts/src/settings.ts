@@ -83,6 +83,13 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 3;
 
+export const MAX_INBOX_CONCURRENT = 20;
+export const InboxMaxConcurrent = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: MAX_INBOX_CONCURRENT }),
+);
+export type InboxMaxConcurrent = typeof InboxMaxConcurrent.Type;
+export const DEFAULT_INBOX_MAX_CONCURRENT: InboxMaxConcurrent = 3;
+
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
 export const SnoozePresetDay = Schema.Literals([
@@ -1204,6 +1211,12 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** How many tasks filed through the Inbox run at once; the rest wait in priority order. */
+  inboxMaxConcurrent: InboxMaxConcurrent.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_INBOX_MAX_CONCURRENT)),
+  ),
+  /** Project ids, most important first. A project's place outweighs any task's priority. */
+  inboxProjectOrder: Schema.Array(ProjectId).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -1558,6 +1571,8 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  inboxMaxConcurrent: Schema.optionalKey(InboxMaxConcurrent),
+  inboxProjectOrder: Schema.optionalKey(Schema.Array(ProjectId)),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
