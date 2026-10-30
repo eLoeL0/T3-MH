@@ -493,6 +493,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "inbox-max-concurrent",
+    title: "Inbox tasks running at once",
+    to: "/settings/threads",
+    searchTerms: ["inbox queue slots concurrency parallel filed tasks limit"],
+    scope: "environment-defaults",
+  },
+  {
+    id: "inbox-project-order",
+    title: "Inbox project order",
+    to: "/settings/threads",
+    searchTerms: ["inbox queue rank priority projects order triage"],
+    scope: "environment-defaults",
+  },
+  {
     id: "thread-notifications",
     title: "Thread notifications",
     to: "/settings/general",

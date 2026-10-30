@@ -400,6 +400,7 @@ describe("AgentAwarenessRelay", () => {
         const now = yield* DateTime.now;
         const settled = {
           ...terminal,
+          inbox: null,
           settledOverride: "settled" as const,
           settledAt: now,
           lastVisitedAt: null,

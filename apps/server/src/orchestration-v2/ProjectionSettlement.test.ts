@@ -142,6 +142,13 @@ it.effect(
     Effect.gen(function* () {
       const store = yield* ProjectionStore.ProjectionStoreV2;
       const idle = yield* createThread("idle");
+      const held = yield* createThread("inbox-held", {
+        inbox: {
+          priority: "high",
+          filedAt: DateTime.formatIso(old),
+          hold: { text: "Fix the flaky test", workspace: "worktree" },
+        },
+      });
       const completed = yield* createThread("completed");
       yield* createRun(completed);
       for (const [name, overrides] of [
@@ -245,6 +252,13 @@ it.effect(
       });
       const candidates = yield* store.getSettlementCandidates();
       const shell = yield* store.getShellSnapshot({ location: "active" });
+      // Both shell builders carry the summary; a queued task never settles before it starts.
+      assert.isTrue(shell.threads.find((thread) => thread.id === held)?.inbox?.held);
+      assert.isTrue(
+        ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(held)).inbox
+          ?.held,
+      );
+      assert.isTrue(candidates.find((thread) => thread.id === held)?.inbox?.held);
       const eligible = candidates.filter((thread) =>
         isAutoSettlementCandidate(thread, DateTime.toEpochMillis(now)),
       );
@@ -402,5 +416,27 @@ it.effect("sql: an unsettled-only shell read skips settled threads", () =>
     assert.equal(shell.archivedThreads.length, 0);
     const all = yield* store.getShellSnapshot({ location: "active" });
     assert.equal(all.threads.length, 4);
+  }).pipe(Effect.provide(layerSql)),
+);
+
+it.effect("sql: an inbox-queue shell read keeps held tasks and filed tasks that run", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const filed = (hold: boolean) => ({
+      inbox: {
+        priority: null,
+        filedAt: DateTime.formatIso(old),
+        hold: hold ? { text: "Queued task", workspace: "root" as const } : null,
+      },
+    });
+    const held = yield* createThread("inbox-queue-held", filed(true));
+    const running = yield* createThread("inbox-queue-running", filed(false));
+    yield* createRun(running, "running");
+    yield* createRun(yield* createThread("inbox-queue-finished", filed(false)));
+    yield* createRun(yield* createThread("inbox-queue-unfiled"), "running");
+    yield* createThread("inbox-queue-archived", { ...filed(true), archivedAt: old });
+
+    const shell = yield* store.getShellSnapshot({ location: "active", inboxQueue: true });
+    assert.deepEqual(new Set(shell.threads.map((thread) => thread.id)), new Set([held, running]));
   }).pipe(Effect.provide(layerSql)),
 );

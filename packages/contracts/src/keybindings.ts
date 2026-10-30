@@ -47,6 +47,39 @@ const THREAD_KEYBINDING_COMMANDS = [
   ...THREAD_JUMP_KEYBINDING_COMMANDS,
 ] as const;
 
+export const INBOX_PICK_KEYBINDING_COMMANDS = [
+  "inbox.pick1",
+  "inbox.pick2",
+  "inbox.pick3",
+  "inbox.pick4",
+  "inbox.pick5",
+  "inbox.pick6",
+  "inbox.pick7",
+  "inbox.pick8",
+  "inbox.pick9",
+] as const;
+
+const INBOX_KEYBINDING_COMMANDS = [
+  "inbox.open",
+  "inbox.next",
+  "inbox.previous",
+  "inbox.done",
+  "inbox.reply",
+  "inbox.later",
+  "inbox.undo",
+  "inbox.newTask",
+  "inbox.openThread",
+  "inbox.toggleDetails",
+  "inbox.priority",
+  "inbox.startNow",
+  "inbox.priority.urgent",
+  "inbox.priority.high",
+  "inbox.priority.medium",
+  "inbox.priority.low",
+  "inbox.priority.none",
+  ...INBOX_PICK_KEYBINDING_COMMANDS,
+] as const;
+
 const MODEL_PICKER_KEYBINDING_COMMANDS = [
   "modelPicker.toggle",
   "modelPicker.previousProvider",
@@ -113,6 +146,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "usage.period.quarter",
   ...MODEL_PICKER_KEYBINDING_COMMANDS,
   ...THREAD_KEYBINDING_COMMANDS,
+  ...INBOX_KEYBINDING_COMMANDS,
 ] as const;
 
 export const SCRIPT_RUN_COMMAND_PATTERN = Schema.TemplateLiteral([

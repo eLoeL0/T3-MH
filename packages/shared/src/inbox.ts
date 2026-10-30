@@ -27,7 +27,7 @@ const PRIORITY_WEIGHT: Readonly<Record<OrchestrationV2InboxPriority, number>> = 
 };
 
 /** One project step outweighs any priority, so the most important project never waits behind a side one. */
-export const INBOX_PROJECT_STEP = 100;
+const INBOX_PROJECT_STEP = 100;
 
 export function inboxPriorityWeight(
   priority: OrchestrationV2InboxPriority | null | undefined,
@@ -35,7 +35,7 @@ export function inboxPriorityWeight(
   return priority ? PRIORITY_WEIGHT[priority] : PRIORITY_WEIGHT.medium;
 }
 
-export function inboxProjectWeight(projectId: string, order: ReadonlyArray<string>): number {
+function inboxProjectWeight(projectId: string, order: ReadonlyArray<string>): number {
   const index = order.indexOf(projectId);
   return index === -1 ? 0 : (order.length - index) * INBOX_PROJECT_STEP;
 }

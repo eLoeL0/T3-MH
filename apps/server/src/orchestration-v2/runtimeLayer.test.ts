@@ -2380,6 +2380,78 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect(
+    "files an Inbox task on the server clock and keeps inbox updates out of updatedAt",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make("runtime-layer-inbox-thread");
+        const hold = { text: "Fix the flaky test", workspace: "worktree" as const };
+        yield* TestClock.setTime(Date.parse("2026-10-30T09:00:00.000Z"));
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("runtime-layer-inbox-create"),
+          threadId,
+          projectId: ProjectId.make("runtime-layer-inbox-project"),
+          title: "Inbox task",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          inbox: { priority: "high", filedAt: "1999-01-01T00:00:00.000Z", hold },
+        });
+        const created = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.deepEqual(created.inbox, {
+          priority: "high",
+          filedAt: "2026-10-30T09:00:00.000Z",
+          hold,
+        });
+
+        yield* TestClock.adjust("1 hour");
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("runtime-layer-inbox-priority"),
+          threadId,
+          inbox: { priority: "urgent", startNow: true },
+        });
+        const updated = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.deepEqual(updated.inbox, {
+          priority: "urgent",
+          filedAt: "2026-10-30T09:00:00.000Z",
+          hold: { ...hold, startNow: true },
+        });
+        assert.equal(
+          DateTime.toEpochMillis(updated.updatedAt),
+          DateTime.toEpochMillis(created.updatedAt),
+        );
+        const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        assert.equal(shell?.inbox?.startNow, true);
+        assert.equal(
+          DateTime.toEpochMillis(shell!.updatedAt),
+          DateTime.toEpochMillis(created.updatedAt),
+        );
+
+        yield* orchestrator.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("runtime-layer-inbox-rename"),
+          threadId,
+          title: "Renamed Inbox task",
+          inbox: { priority: "low" },
+        });
+        const renamed = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.equal(renamed.inbox?.priority, "low");
+        assert.isAbove(
+          DateTime.toEpochMillis(renamed.updatedAt),
+          DateTime.toEpochMillis(created.updatedAt),
+        );
+      }),
+  );
+
   it.effect("keeps the branch pull request when linking another pull request", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

@@ -26,6 +26,7 @@ import {
   createThread,
   deleteThread,
   editQueuedRun,
+  fileInboxTask,
   interruptThreadTurn,
   forkThreadFromRun,
   markThreadUnread,
@@ -33,11 +34,13 @@ import {
   promoteQueuedRun,
   resumeThreadQueue,
   retryWorkspacePreparation,
+  retryInboxTask,
   linkThreadPullRequest,
   respondToThreadApproval,
   respondToThreadUserInput,
   dismissThreadUserInput,
   revertThreadCheckpoint,
+  setInboxPriority,
   setThreadInteractionMode,
   setThreadRuntimeMode,
   pinThread,
@@ -46,6 +49,7 @@ import {
   setThreadAutoSettle,
   settleThread,
   snoozeThread,
+  startInboxTaskNow,
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
@@ -347,6 +351,29 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    fileInboxTask: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:file-inbox-task",
+      execute: fileInboxTask,
+      scheduler,
+    }),
+    setInboxPriority: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-inbox-priority",
+      execute: setInboxPriority,
+      scheduler,
+      concurrency,
+    }),
+    startInboxTaskNow: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:start-inbox-task-now",
+      execute: startInboxTaskNow,
+      scheduler,
+      concurrency,
+    }),
+    retryInboxTask: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:retry-inbox-task",
+      execute: retryInboxTask,
+      scheduler,
+      concurrency,
+    }),
     loadEarlierHistory: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:load-earlier-history",
       execute: loadEarlierHistory,
@@ -441,5 +468,27 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       activeOrderKey: input.orderKey,
     })),
+    setInboxPriority: optimistic.wrap(commands.setInboxPriority, (thread, input) =>
+      thread.inbox == null && input.priority === null
+        ? thread
+        : {
+            ...thread,
+            inbox: {
+              ...(thread.inbox ?? {
+                filedAt: null,
+                held: false,
+                holdError: null,
+                startNow: false,
+              }),
+              priority: input.priority,
+            },
+          },
+    ),
+    startInboxTaskNow: optimistic.wrap(commands.startInboxTaskNow, (thread) =>
+      thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, startNow: true } } : thread,
+    ),
+    retryInboxTask: optimistic.wrap(commands.retryInboxTask, (thread) =>
+      thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, holdError: null } } : thread,
+    ),
   };
 }
