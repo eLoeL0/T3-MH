@@ -253,6 +253,13 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
   );
 });
 
+/** The prompt text a skill or provider command item inserts; the provider runs it from the sent text. */
+export function composerCommandItemText(
+  item: Extract<ComposerCommandItem, { type: "skill" | "provider-slash-command" }>,
+): string {
+  return item.type === "skill" ? `$${item.skill.name} ` : `/${item.command.name} `;
+}
+
 export function composerSuggestionOptionId(listId: string, itemId: string): string {
   // JSON escapes lone UTF-16 surrogates before URI encoding without losing identity.
   return `${listId}-${encodeURIComponent(JSON.stringify(itemId))}`;
