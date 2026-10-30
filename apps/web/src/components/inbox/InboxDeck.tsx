@@ -66,6 +66,9 @@ function ghostOf(slot: HTMLElement, layer: HTMLElement): HTMLElement {
     top: `${from.top - base.top}px`,
     width: `${from.width}px`,
     height: `${from.height}px`,
+    // The card's own fill is see-through; without a solid backing the next card's text shows through.
+    background: "var(--background)",
+    borderRadius: "1rem",
   });
   layer.append(ghost);
   // A clone starts scrolled to the top; keep the message where the user left it.
@@ -200,6 +203,7 @@ export function InboxDeck({
         ghost.animate(
           [
             { transform: "none", opacity: 1 },
+            { opacity: 1, offset: 0.7 },
             { transform: `translateX(${side * 115}%) rotate(${side * 5}deg)`, opacity: 0 },
           ],
           { duration: FLY_MS, delay: STAMP_MS, easing: EASE_IN, fill: "forwards" },
