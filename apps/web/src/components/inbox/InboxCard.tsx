@@ -4,9 +4,10 @@ import type { OrchestrationV2InboxPriority, ResolvedKeybindingsConfig } from "@t
 import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronUpIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
+import { observeResize } from "../../lib/observeResize";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { InboxPageCommand } from "../../shortcuts/inboxCommands";
 import ChatMarkdown from "../ChatMarkdown";
@@ -27,6 +28,9 @@ export type InboxCardKind =
   | "queued"
   | "working"
   | "report";
+
+/** What the user did to a card that took it out of its tab. The deck stamps it on the card. */
+export type InboxOutcome = "sent" | "merged" | "done" | "later" | "approved" | "declined";
 
 export interface InboxCardOption {
   readonly number: number;
@@ -73,23 +77,6 @@ const PRIORITY_BADGE_VARIANT = {
   low: "secondary",
 } as const satisfies Record<OrchestrationV2InboxPriority, string>;
 
-const CLAMP_WORDS = 200;
-const CLAMP_LINES = 8;
-const BLOCK_LINE = /^\s*(?:```|~~~|\|)/;
-
-/**
- * The opening lines of a long report, cut before its first code block or table, or null when
- * the whole body fits. Long means over 200 words, or holding a code block or a table.
- */
-function clampedReportBody(body: string): string | null {
-  const lines = body.split("\n");
-  const blockAt = lines.findIndex((line) => BLOCK_LINE.test(line));
-  const words = body.split(/\s+/).filter((word) => word.length > 0).length;
-  if (blockAt === -1 && words <= CLAMP_WORDS) return null;
-  const end = Math.min(blockAt === -1 ? lines.length : blockAt, CLAMP_LINES);
-  return lines.slice(0, end).join("\n").trimEnd();
-}
-
 function keyLabel(keybindings: ResolvedKeybindingsConfig, command: InboxPageCommand) {
   return shortcutLabelForCommand(keybindings, command, { context: { inboxPageOpen: true } });
 }
@@ -103,9 +90,6 @@ function cardTimestamp(row: InboxRow): string {
 export function InboxCard(props: {
   readonly model: InboxCardModel;
   readonly keybindings: ResolvedKeybindingsConfig;
-  readonly tabLabel: string;
-  /** 0-based place of this card in its tab, and the number of cards. */
-  readonly position: { readonly index: number; readonly count: number };
   /** The option `↑`/`↓` selected; Enter sends it. */
   readonly highlighted: number | null;
   readonly detailsHidden: boolean;
@@ -116,11 +100,9 @@ export function InboxCard(props: {
   readonly laterMenuOpen: boolean;
   readonly onLaterMenuOpenChange: (open: boolean) => void;
   readonly onChoose: (option: InboxCardOption) => void;
-  readonly onBack: () => void;
-  readonly onMove: (delta: 1 | -1) => void;
   readonly onOpenThread: () => void;
 }) {
-  const { model, keybindings, position } = props;
+  const { model, keybindings } = props;
   const thread = model.row.thread;
   const priority = thread.inbox?.priority ?? null;
   const modelName = formatModelSlugName(thread.modelSelection.model);
@@ -149,37 +131,11 @@ export function InboxCard(props: {
   ].filter((reason) => reason !== null);
 
   return (
-    <article aria-label={`Card: ${thread.title}`} className="flex min-w-0 flex-col gap-5">
-      <header className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-        <Button size="xs" variant="ghost-muted" onClick={props.onBack}>
-          <ChevronLeftIcon aria-hidden />
-          {props.tabLabel}
-        </Button>
-        <span className="min-w-0 flex-1" />
-        <span className="tabular-nums">
-          {position.index + 1} of {position.count}
-        </span>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          aria-label="Previous card"
-          disabled={position.index <= 0}
-          onClick={() => props.onMove(-1)}
-        >
-          <ChevronUpIcon />
-        </Button>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          aria-label="Next card"
-          disabled={position.index >= position.count - 1}
-          onClick={() => props.onMove(1)}
-        >
-          <ChevronDownIcon />
-        </Button>
-      </header>
-
-      <div className="flex min-w-0 flex-col gap-1.5">
+    <article
+      aria-label={`Card: ${thread.title}`}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border bg-accent/60 p-5 shadow-sm"
+    >
+      <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
         <h2 className="text-2xl font-semibold tracking-tight text-foreground">{thread.title}</h2>
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           {[model.projectName, thread.branch, modelName]
@@ -219,7 +175,7 @@ export function InboxCard(props: {
       </div>
 
       {model.headline !== thread.title || model.note ? (
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
           {model.headline !== thread.title ? (
             <p className="text-base font-semibold text-foreground">{model.headline}</p>
           ) : null}
@@ -227,17 +183,25 @@ export function InboxCard(props: {
         </div>
       ) : null}
 
-      {model.detail ? (
-        <pre className="max-h-64 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words">
-          {model.detail}
-        </pre>
-      ) : null}
+      <InboxCardScroll>
+        {model.detail ? (
+          <pre className="rounded-md border bg-background/60 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+            {model.detail}
+          </pre>
+        ) : null}
+        {model.body && !props.detailsHidden ? (
+          <div className="min-w-0 text-sm leading-relaxed">
+            <ChatMarkdown
+              text={model.body}
+              cwd={model.cwd}
+              threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+              environmentId={thread.environmentId}
+            />
+          </div>
+        ) : null}
+      </InboxCardScroll>
 
-      {model.body && !props.detailsHidden ? (
-        <InboxCardBody body={model.body} cwd={model.cwd} thread={thread} />
-      ) : null}
-
-      <div>
+      <div className="shrink-0">
         <Button size="xs" variant="link" onClick={props.onOpenThread}>
           Show what the agent did
           <Kbd>{keyLabel(keybindings, "inbox.openThread")}</Kbd>
@@ -245,7 +209,10 @@ export function InboxCard(props: {
       </div>
 
       {model.options.length > 0 ? (
-        <ol aria-label="Options" className="flex flex-col gap-0.5 rounded-lg border p-1">
+        <ol
+          aria-label="Options"
+          className="flex min-h-0 flex-col gap-0.5 overflow-y-auto rounded-lg border bg-background p-1"
+        >
           {model.options.map((option) => {
             const highlighted = props.highlighted === option.number;
             return (
@@ -279,20 +246,22 @@ export function InboxCard(props: {
       ) : null}
 
       {props.replyOpen && model.reply.disabledReason === null ? (
-        <InboxReplyComposer
-          thread={thread}
-          onSend={(message) => {
-            props.onReplyOpenChange(false);
-            model.reply.run(message);
-          }}
-          onCancel={() => props.onReplyOpenChange(false)}
-        />
+        <div className="max-h-[40%] min-h-0 shrink-0 overflow-y-auto">
+          <InboxReplyComposer
+            thread={thread}
+            onSend={(message) => {
+              props.onReplyOpenChange(false);
+              model.reply.run(message);
+            }}
+            onCancel={() => props.onReplyOpenChange(false)}
+          />
+        </div>
       ) : (
         <button
           type="button"
           disabled={model.reply.disabledReason !== null}
           onClick={() => props.onReplyOpenChange(true)}
-          className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm text-muted-foreground hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64"
+          className="flex h-9 w-full min-w-0 shrink-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm text-muted-foreground hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64"
         >
           <span className="min-w-0 flex-1 truncate">Reply…</span>
           <span className="shrink-0 truncate text-xs">{modelName}</span>
@@ -300,7 +269,7 @@ export function InboxCard(props: {
         </button>
       )}
 
-      <footer className="flex flex-col gap-2 border-t pt-3 text-xs text-muted-foreground">
+      <footer className="flex shrink-0 flex-col gap-2 border-t pt-3 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           {model.submit ? (
             <Button size="sm" onClick={model.submit}>
@@ -335,36 +304,86 @@ export function InboxCard(props: {
   );
 }
 
-function InboxCardBody(props: {
-  readonly body: string;
-  readonly cwd: string | undefined;
-  readonly thread: InboxRow["thread"];
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const clamped = expanded ? null : clampedReportBody(props.body);
-  const { thread } = props;
+/** Sets `data-fade-top` and `data-fade-bottom` while content is hidden above or below. */
+function updateScrollFades(node: HTMLElement) {
+  node.toggleAttribute("data-fade-top", node.scrollTop > 1);
+  node.toggleAttribute(
+    "data-fade-bottom",
+    node.scrollTop + node.clientHeight < node.scrollHeight - 1,
+  );
+}
+
+const SCROLL_FADE_MASK =
+  "linear-gradient(to bottom, transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent)";
+
+/** The agent's message: the only part of the card that scrolls, with a fade where it continues. */
+function InboxCardScroll(props: { readonly children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the area and its content for size changes, to keep the fade attributes right outside React
+  useEffect(() => {
+    const node = ref.current;
+    if (node === null) return;
+    updateScrollFades(node);
+    const content = node.firstElementChild;
+    return observeResize(content ? [node, content] : node, () => updateScrollFades(node));
+  }, []);
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <div
-        className={
-          clamped === null ? undefined : "max-h-[8lh] overflow-hidden text-sm leading-relaxed"
-        }
-      >
-        <ChatMarkdown
-          text={clamped ?? props.body}
-          cwd={props.cwd}
-          threadRef={scopeThreadRef(thread.environmentId, thread.id)}
-          environmentId={thread.environmentId}
-        />
-      </div>
-      {clamped === null ? null : (
-        <div>
-          <Button size="xs" variant="link" onClick={() => setExpanded(true)}>
-            Show the whole message
-          </Button>
-        </div>
-      )}
+    <div
+      ref={ref}
+      data-inbox-scroll
+      onScroll={(event) => updateScrollFades(event.currentTarget)}
+      style={{ maskImage: SCROLL_FADE_MASK }}
+      className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [--fade-bottom:0px] [--fade-top:0px] data-fade-bottom:[--fade-bottom:28px] data-fade-top:[--fade-top:28px]"
+    >
+      <div className="flex min-w-0 flex-col gap-4">{props.children}</div>
     </div>
+  );
+}
+
+/**
+ * The line above a card: the way back to the list (outside the deck), the card's place, the
+ * buttons that browse, and anything the deck adds.
+ */
+export function InboxCardNav(props: {
+  readonly back: { readonly label: string; readonly onBack: () => void } | null;
+  /** 0-based place of the card in its tab, and the number of cards. */
+  readonly position: { readonly index: number; readonly count: number };
+  readonly onMove: (delta: 1 | -1) => void;
+  readonly children?: ReactNode;
+}) {
+  const { position } = props;
+  return (
+    <header className="flex min-w-0 shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      {props.back ? (
+        <Button size="xs" variant="ghost-muted" onClick={props.back.onBack}>
+          <ChevronLeftIcon aria-hidden />
+          {props.back.label}
+        </Button>
+      ) : null}
+      <span className="tabular-nums">
+        {position.index + 1} of {position.count}
+      </span>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label="Previous card"
+        disabled={position.index <= 0}
+        onClick={() => props.onMove(-1)}
+      >
+        <ChevronUpIcon />
+      </Button>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label="Next card"
+        disabled={position.index >= position.count - 1}
+        onClick={() => props.onMove(1)}
+      >
+        <ChevronDownIcon />
+      </Button>
+      <span className="min-w-0 flex-1" />
+      {props.children}
+    </header>
   );
 }
 
