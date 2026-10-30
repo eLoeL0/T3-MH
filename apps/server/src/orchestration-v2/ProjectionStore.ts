@@ -37,6 +37,7 @@ import type {
   OrchestrationV2ShellThreadStatus,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadReport,
   OrchestrationV2TurnItem,
   GuestShareId,
   ProviderThreadId,
@@ -86,10 +87,12 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
+import { summarizeAgentReport } from "@t3tools/shared/inbox";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import {
@@ -966,6 +969,7 @@ type ShellThreadRow = {
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
+  readonly latest_assistant_json: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -1006,6 +1010,23 @@ const encodeTimelineSources = Schema.encodeEffect(
   ),
 );
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+/** The shell report reads only the start of a message; the SQL path cuts it with `substr`. */
+const REPORT_SOURCE_MAX_CHARS = 1200;
+// A report is a hint on the row, so a row it cannot read shows none instead of failing the list.
+const decodeLatestAssistant = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ text: Schema.String, at: Schema.DateTimeUtcFromString })),
+);
+
+function threadReportOf(
+  message: { readonly text: string; readonly at: DateTime.Utc } | null,
+): OrchestrationV2ThreadReport | null {
+  if (message === null) return null;
+  return {
+    ...summarizeAgentReport(message.text.slice(0, REPORT_SOURCE_MAX_CHARS)),
+    at: message.at,
+  };
+}
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -1458,6 +1479,14 @@ export function threadShellFromProjection(
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     );
   const latestUserMessage = userMessages[0] ?? null;
+  const latestAssistantMessage =
+    projection.messages
+      .filter((message) => message.role === "assistant" && !message.streaming)
+      .toSorted(
+        (left, right) =>
+          DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt) ||
+          right.id.localeCompare(left.id),
+      )[0] ?? null;
   const pendingBackgroundTasks = derivePendingBackgroundWork({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -1524,6 +1553,11 @@ export function threadShellFromProjection(
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
     latestVisibleMessage: null,
+    latestReport: threadReportOf(
+      latestAssistantMessage === null
+        ? null
+        : { text: latestAssistantMessage.text, at: latestAssistantMessage.updatedAt },
+    ),
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt:
       userMessages.find((message) => message.createdBy === "user")?.updatedAt ?? null,
@@ -1636,6 +1670,7 @@ type ShellThreadState = {
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly latestReport: OrchestrationV2ThreadReport | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -1800,6 +1835,7 @@ function shellFromState(input: {
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
+    latestReport: input.state.latestReport,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
@@ -5908,6 +5944,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              (
+                SELECT json_object(
+                  'text', substr(json_extract(report.payload_json, '$.text'), 1, ${REPORT_SOURCE_MAX_CHARS}),
+                  'at', report.updated_at
+                )
+                FROM orchestration_v2_projection_messages report
+                WHERE report.thread_id = t.thread_id
+                  AND report.role = 'assistant' AND report.streaming = 0
+                ORDER BY report.created_at DESC, report.message_id DESC
+                LIMIT 1
+              ) AS latest_assistant_json,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -6491,6 +6538,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             row.last_error,
           ),
           pendingRuntimeRequest,
+          latestReport: threadReportOf(
+            row.latest_assistant_json === null
+              ? null
+              : Option.getOrNull(decodeLatestAssistant(row.latest_assistant_json)),
+          ),
           latestUserMessageAt:
             row.latest_user_message_at === null
               ? null

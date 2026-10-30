@@ -1,14 +1,33 @@
+import { useSyncExternalStore } from "react";
+
 import { toastManager } from "../ui/toast";
 
 const INBOX_SEND_HOLD_MS = 3_000;
 
 interface HeldSend {
+  readonly key: string;
   readonly timer: ReturnType<typeof setTimeout>;
   readonly toastId: string;
+  readonly onUndo: () => void;
 }
 
 // Module scope on purpose: a held send still goes out after the user leaves the Inbox.
 const heldSends: HeldSend[] = [];
+// A sent row stays hidden until its send settles, so it does not flash back before the
+// server moves it out of Needs you.
+const sendingKeys = new Map<string, number>();
+const listeners = new Set<() => void>();
+let heldKeys: ReadonlySet<string> = new Set();
+
+function publish() {
+  heldKeys = new Set([...heldSends.map((entry) => entry.key), ...sendingKeys.keys()]);
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
 
 function release(entry: HeldSend): boolean {
   const index = heldSends.indexOf(entry);
@@ -19,29 +38,62 @@ function release(entry: HeldSend): boolean {
   return true;
 }
 
-/** Sends after a short hold, so a wrong key can still be taken back with Undo or Z. */
-export function holdInboxSend(input: { readonly label: string; readonly send: () => void }): void {
+function cancel(entry: HeldSend): boolean {
+  if (!release(entry)) return false;
+  publish();
+  entry.onUndo();
+  return true;
+}
+
+function markSending(key: string, sending: boolean) {
+  const count = (sendingKeys.get(key) ?? 0) + (sending ? 1 : -1);
+  if (count > 0) sendingKeys.set(key, count);
+  else sendingKeys.delete(key);
+}
+
+/**
+ * Sends after a short hold, so a wrong key can still be taken back with Undo or Z. The row
+ * `key` is in `useHeldInboxKeys()` until the send settles or is cancelled.
+ */
+export function holdInboxSend(input: {
+  readonly label: string;
+  readonly key: string;
+  readonly send: () => Promise<void>;
+  readonly onUndo: () => void;
+}): void {
   let entry: HeldSend | null = null;
   const toastId = toastManager.add({
     type: "info",
-    title: `Sending “${input.label}”`,
+    title: input.label,
     timeout: INBOX_SEND_HOLD_MS,
     actionProps: {
       children: "Undo",
       onClick: () => {
-        if (entry !== null) release(entry);
+        if (entry !== null) cancel(entry);
       },
     },
   });
   const timer = setTimeout(() => {
-    if (entry !== null && release(entry)) input.send();
+    if (entry === null || !release(entry)) return;
+    markSending(input.key, true);
+    publish();
+    void input.send().finally(() => {
+      markSending(input.key, false);
+      publish();
+    });
   }, INBOX_SEND_HOLD_MS);
-  entry = { timer, toastId };
+  entry = { key: input.key, timer, toastId, onUndo: input.onUndo };
   heldSends.push(entry);
+  publish();
 }
 
-/** Cancels the newest send that is still on hold. */
-export function cancelLatestInboxSend(): boolean {
+/** Cancels the newest send that is still on hold, and returns its row key. */
+export function cancelLatestInboxSend(): string | null {
   const entry = heldSends.at(-1);
-  return entry === undefined ? false : release(entry);
+  return entry !== undefined && cancel(entry) ? entry.key : null;
+}
+
+/** Row keys whose send is on hold or still going out. */
+export function useHeldInboxKeys(): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => heldKeys);
 }

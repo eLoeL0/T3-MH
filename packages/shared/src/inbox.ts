@@ -77,8 +77,8 @@ export const INBOX_AGENT_BRIEF = `## Inbox task
 The user filed this task in the T3 Code Inbox. They do not watch you work. They read your last message as a card, among many other tasks, and answer it with one key. Work on your own until the task is done or you truly need them.
 
 Your last message is the card:
-- Line one is bold, with nothing above it. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words, no file names, no jargon.
-- Then the short version in plain sentences: what you did, what you measured, what you recommend. Under 200 words, no headings. Never give a number you did not measure.
+- Line one is bold, with nothing above it. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
+- Then the short version in plain sentences: what you did, what you measured, what you recommend. Under 200 words, no headings, no bullets. Never give a number you did not measure.
 - If anything is left for them to decide, end with this section, in these words:
 
 ## Options
@@ -86,22 +86,38 @@ Your last message is the card:
 2. A real alternative
 
 Offer one to four options and mark exactly one "(recommended)". Each option is something you would start without another question. The options answer line one.
-- If your run left a change they have not approved (edited files, a branch), offer what still needs their decision, for example "Ship it", "Change this part first" or "Throw it away". Never offer what you already did.
+- If your run left a change on your branch that they have not approved, the usual options are:
+
+## Options
+1. Merge it (recommended)
+2. Change <x> first
+3. Leave it on the branch
+
+- Never offer what you already did.
 - Reading, explaining and answering change nothing, so an answered question ends with no options.
 
-They answer with "Option N: <text>" or a written reply, in this thread. Work on your own branch. Do not merge or push until they pick an option that says so. When they pick "Ship it", land the change the way this project's own instructions say, then say what you did.`;
+They answer with "Option N: <text>" or a written reply, in this thread. Work on your own branch. Do not merge until they pick an option that says so, and never push.
+
+"Merge it" means: merge your branch into the branch your worktree was made from, in the project's main checkout, on this machine. Never push. If that checkout has uncommitted changes, or the merge conflicts, stop and change nothing. Then say so, with options. If you do not know the base branch, find it with git. If you are not sure, stop and ask, with options. Also follow the project's and the user's own git rules (for example CLAUDE.md and AGENTS.md).`;
 
 /** Puts the Inbox brief on a filed task's first message, as a context chip the agent reads in full. */
-export function inboxBriefMessage(text: string): {
+export function inboxBriefMessage(
+  text: string,
+  options?: { readonly baseBranch?: string | null },
+): {
   readonly text: string;
   readonly context: OrchestrationMessageContext;
 } {
+  const baseBranch = options?.baseBranch;
+  const instructions = baseBranch
+    ? `${INBOX_AGENT_BRIEF}\n\nYour worktree was made from \`${baseBranch}\`.`
+    : INBOX_AGENT_BRIEF;
   const record: UnknownContextRecord = {
     version: 1,
     kind: INBOX_BRIEF_CONTEXT_KIND,
     contextId: INBOX_BRIEF_CONTEXT_ID as UnknownContextRecord["contextId"],
     label: INBOX_BRIEF_LABEL,
-    payload: { instructions: INBOX_AGENT_BRIEF },
+    payload: { instructions },
   };
   const reference = formatComposerContextReference({
     kind: INBOX_BRIEF_CONTEXT_KIND as UnknownContextRecord["kind"],
@@ -109,4 +125,125 @@ export function inboxBriefMessage(text: string): {
     label: INBOX_BRIEF_LABEL,
   });
   return { text: `${text}\n\n${reference}`, context: { version: 1, records: [record] } };
+}
+
+export interface AgentReportOption {
+  readonly number: number;
+  readonly text: string;
+  readonly recommended: boolean;
+}
+
+export interface AgentReport {
+  readonly headline: string | null;
+  readonly body: string;
+  readonly options: ReadonlyArray<AgentReportOption>;
+}
+
+const MAX_REPORT_OPTIONS = 9;
+const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
+const ANY_HEADING = /^#{1,6}\s/;
+const NUMBERED_LINE = /^\s*\d+[.)]\s+(.*)$/;
+const RECOMMENDED = /\(recommended\)/i;
+
+function boldHeadline(line: string): string | null {
+  const match = /^\*\*(.+)\*\*([.!?:;,…]*)$/.exec(line.trim());
+  if (match === null || match[1]!.includes("**")) return null;
+  const text = `${match[1]!.trim()}${match[2]}`;
+  return text.length === 0 ? null : text;
+}
+
+export function parseAgentReport(markdown: string): AgentReport {
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const firstIndex = lines.findIndex((line) => line.trim().length > 0);
+  const headline = firstIndex === -1 ? null : boldHeadline(lines[firstIndex]!);
+
+  let optionsStart = -1;
+  for (const [index, line] of lines.entries()) {
+    if (OPTIONS_HEADING.test(line.trim())) optionsStart = index;
+  }
+  let optionsEnd = lines.length;
+  const options: AgentReportOption[] = [];
+  if (optionsStart !== -1) {
+    for (let index = optionsStart + 1; index < lines.length; index++) {
+      const line = lines[index]!;
+      if (ANY_HEADING.test(line.trim())) {
+        optionsEnd = index;
+        break;
+      }
+      const match = NUMBERED_LINE.exec(line);
+      if (match === null || options.length >= MAX_REPORT_OPTIONS) continue;
+      const recommended = RECOMMENDED.test(match[1]!);
+      const text = match[1]!
+        .replaceAll(/\(recommended\)/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (text.length > 0) options.push({ number: options.length + 1, text, recommended });
+    }
+  }
+
+  const bodyLines = lines.filter(
+    (_line, index) =>
+      !(headline !== null && index === firstIndex) &&
+      !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd),
+  );
+  return { headline, body: bodyLines.join("\n").trim(), options };
+}
+
+export function inboxOptionReply(option: AgentReportOption): string {
+  return `Option ${option.number}: ${option.text}`;
+}
+
+const REPORT_TEXT_MAX_CHARS = 112;
+const FENCE = /^\s*(?:```|~~~)/;
+const LIST_MARK = /^\s*(?:[-*+•]|\d+[.)])\s+/;
+const DROPPED_LINE = /^\s*(?:#{1,6}\s|\||(?:[-*_]\s*){3,}$)/;
+const SENTENCE = /^.*?[.!?…](?=\s|$)/;
+
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|~~|\*|`)(\S(?:.*?\S)?)\1/g, "$2")
+    .replace(/(?<!\w)(__|_)(\S(?:.*?\S)?)\1(?!\w)/g, "$2")
+    .replace(/`|\*\*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Cuts at a word end to 112 characters, with an ellipsis. */
+export function cutInboxLine(text: string): string {
+  if (text.length <= REPORT_TEXT_MAX_CHARS) return text;
+  const cut = text.slice(0, REPORT_TEXT_MAX_CHARS - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 0 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
+}
+
+/** The first paragraph of prose, without code, headings, tables and markdown marks. */
+function firstPlainParagraph(body: string): string {
+  const paragraph: string[] = [];
+  let inFence = false;
+  for (const line of body.split("\n")) {
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || DROPPED_LINE.test(line)) continue;
+    const isItem = LIST_MARK.test(line);
+    if (paragraph.length > 0 && (line.trim().length === 0 || isItem)) break;
+    const text = stripInlineMarkdown(line.replace(LIST_MARK, "").replace(/^\s*>\s?/, ""));
+    if (text.length > 0) paragraph.push(text);
+  }
+  return paragraph.join(" ");
+}
+
+/** The headline and one plain line for a list row, each at most 112 characters. */
+export function summarizeAgentReport(markdown: string): {
+  readonly headline: string | null;
+  readonly line: string;
+} {
+  const report = parseAgentReport(markdown);
+  const headline =
+    report.headline === null ? null : cutInboxLine(stripInlineMarkdown(report.headline)) || null;
+  if (headline !== null) return { headline, line: headline };
+  const paragraph = firstPlainParagraph(report.body);
+  return { headline: null, line: cutInboxLine(SENTENCE.exec(paragraph)?.[0] ?? paragraph) };
 }

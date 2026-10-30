@@ -1,38 +1,44 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import type { OrchestrationV2InboxPriority } from "@t3tools/contracts";
 import { INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { useProject } from "../../state/entities";
+import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { RelativeTime } from "../RelativeTime";
 import { snoozeWakeLabel } from "../Sidebar.snooze";
-import { ThreadRowLeadingStatus } from "../ThreadStatusIndicators";
-import { Badge } from "../ui/badge";
-import { PRIORITY_BADGE_VARIANT } from "./InboxCard";
+
+// Medium is the default, so the row names only the priorities that stand out.
+const PRIORITY_WORD_CLASS: Partial<Record<OrchestrationV2InboxPriority, string>> = {
+  urgent: "text-destructive-foreground",
+  high: "text-warning-foreground",
+  low: "text-muted-foreground",
+};
 
 export function InboxList(props: {
   readonly rows: ReadonlyArray<InboxRow>;
   readonly selectedKey: string | null;
   readonly showUrgentHeading: boolean;
-  readonly onSelect: (key: string) => void;
+  readonly onOpen: (key: string) => void;
 }) {
   const urgentCount = props.showUrgentHeading
     ? props.rows.filter((row) => row.urgent && row.tab === "needs-you").length
     : 0;
   return (
-    <div role="list" aria-label="Inbox threads" className="flex flex-col gap-px p-2">
+    <div role="list" aria-label="Inbox threads" className="flex flex-col px-2 py-2 sm:px-4">
       {props.rows.map((row, index) => (
         <div key={row.key} role="listitem" className="flex flex-col">
           {urgentCount > 0 && index === 0 ? <InboxListHeading>Urgent</InboxListHeading> : null}
           {urgentCount > 0 && index === urgentCount ? (
-            <div aria-hidden className="mx-2 my-2 border-t" />
+            <InboxListHeading>Everything else</InboxListHeading>
           ) : null}
           <InboxListRow
             row={row}
             selected={row.key === props.selectedKey}
-            onSelect={() => props.onSelect(row.key)}
+            onOpen={() => props.onOpen(row.key)}
           />
         </div>
       ))}
@@ -42,57 +48,58 @@ export function InboxList(props: {
 
 function InboxListHeading(props: { readonly children: string }) {
   return (
-    <h3 className="px-2 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">{props.children}</h3>
+    <h3 className="px-3 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">{props.children}</h3>
   );
 }
 
 function InboxListRow(props: {
   readonly row: InboxRow;
   readonly selected: boolean;
-  readonly onSelect: () => void;
+  readonly onOpen: () => void;
 }) {
   const { row, selected } = props;
   const thread = row.thread;
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const priority = thread.inbox?.priority ?? null;
+  const priorityClass = priority === null ? undefined : PRIORITY_WORD_CLASS[priority];
   return (
     <button
       type="button"
       data-inbox-row
       aria-current={selected ? "true" : undefined}
       ref={selected ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}
-      onClick={props.onSelect}
+      onClick={props.onOpen}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+        "relative flex w-full min-w-0 items-start gap-4 rounded-md px-3 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
         selected && "bg-accent",
       )}
     >
-      <ThreadRowLeadingStatus thread={thread} />
-      <span className="flex min-w-0 flex-1 flex-col">
+      {row.unread ? (
+        <span aria-hidden className="absolute top-4 left-1 size-1 rounded-xs bg-primary" />
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={cn(
-            "truncate",
+            "truncate text-sm",
             row.unread ? "font-semibold text-foreground" : "text-foreground/90",
           )}
         >
           {thread.title}
         </span>
-        {project ? (
-          <span className="truncate text-xs text-muted-foreground">{project.title}</span>
-        ) : null}
+        <span className="min-h-[1lh] truncate text-sm text-muted-foreground">{row.summary}</span>
       </span>
-      {priority ? (
-        <Badge size="sm" variant={PRIORITY_BADGE_VARIANT[priority]}>
-          {INBOX_PRIORITY_LABELS[priority]}
-        </Badge>
-      ) : null}
-      {row.queuePosition !== null ? (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          #{row.queuePosition}
-        </span>
-      ) : null}
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+      <span className="flex shrink-0 items-baseline gap-3 pt-0.5 text-xs text-muted-foreground tabular-nums">
+        {project ? (
+          <span className="max-w-40 truncate font-mono text-3xs tracking-wider text-muted-foreground/72 uppercase">
+            {project.title}
+          </span>
+        ) : null}
         <InboxRowTime row={row} />
+        {priority !== null && priorityClass !== undefined ? (
+          <span className={cn("font-medium", priorityClass)}>
+            {INBOX_PRIORITY_LABELS[priority]}
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -104,13 +111,25 @@ function InboxRowTime(props: { readonly row: InboxRow }) {
   if (row.tab === "later" && thread.snoozedUntil !== null) {
     return <InboxWakeTime snoozedUntil={thread.snoozedUntil} />;
   }
+  if (row.tab === "in-progress") {
+    if (row.activity === "queued") return "queued";
+    const startedAt = thread.latestRun?.startedAt ?? null;
+    return startedAt === null ? (
+      row.activity
+    ) : (
+      <InboxRunTime state={row.activity} since={startedAt} />
+    );
+  }
   const timestamp =
     row.tab === "done"
       ? (resolveSettledThreadTimestamp(thread) ?? thread.updatedAt)
-      : row.activity === "queued"
-        ? (thread.inbox?.filedAt ?? thread.createdAt)
-        : (thread.latestRun?.completedAt ?? thread.updatedAt);
+      : (thread.latestRun?.completedAt ?? thread.updatedAt);
   return <RelativeTime timestamp={timestamp} />;
+}
+
+function InboxRunTime(props: { readonly state: InboxRow["activity"]; readonly since: string }) {
+  const nowMinute = useNowMinute();
+  return `${props.state} · ${formatElapsedDurationLabel(props.since, Date.parse(`${nowMinute}:00.000Z`))}`;
 }
 
 function InboxWakeTime(props: { readonly snoozedUntil: string }) {

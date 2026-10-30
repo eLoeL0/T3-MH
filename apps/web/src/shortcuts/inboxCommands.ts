@@ -8,6 +8,9 @@ import { type CommandHandlers, registerCommands } from "./dispatcher";
 const INBOX_PAGE_COMMANDS = [
   "inbox.next",
   "inbox.previous",
+  "inbox.selectNext",
+  "inbox.selectPrevious",
+  "inbox.back",
   "inbox.done",
   "inbox.reply",
   "inbox.later",
@@ -36,7 +39,7 @@ const INBOX_PAGE_COMMANDS = [
 export type InboxPageCommand = (typeof INBOX_PAGE_COMMANDS)[number];
 
 export interface InboxCommandInput {
-  /** Enter (not O) opened the thread; a multi-select question takes Enter as submit. */
+  /** Enter (not O) ran the command: it opens the card, or sends the selected option. */
   readonly enter: boolean;
 }
 
@@ -44,7 +47,12 @@ export type InboxCommandHandlers = Partial<
   Record<InboxPageCommand, (input: InboxCommandInput) => void>
 >;
 
-const REPEATABLE = new Set<InboxPageCommand>(["inbox.next", "inbox.previous"]);
+const REPEATABLE = new Set<InboxPageCommand>([
+  "inbox.next",
+  "inbox.previous",
+  "inbox.selectNext",
+  "inbox.selectPrevious",
+]);
 // Keys typed into a menu, dialog or popup belong to it, even when it is not a text field.
 const POPUP_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot$="popup"]';
@@ -54,7 +62,7 @@ function claimsKey(event: KeyboardEvent): boolean {
   if (event.isComposing || isCommandPaletteOpen() || isModelPickerOpen()) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest(POPUP_SELECTOR)) return false;
-  // Enter on a focused control presses it; Enter on a row opens that thread.
+  // Enter on a focused control presses it; Enter on a row opens its card.
   if (
     event.key === "Enter" &&
     target?.closest(CONTROL_SELECTOR) &&

@@ -3089,6 +3089,113 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("carries the newest completed assistant report on every shell path", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const threadId = ThreadId.make("thread:projection-shell-report");
+      const at = (minute: number) =>
+        DateTime.makeUnsafe(Date.parse("2026-10-30T08:00:00.000Z") + minute * 60_000);
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-report:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: at(0),
+        payload: {
+          createdBy: "user",
+          creationSource: "web",
+          id: threadId,
+          projectId: ProjectId.make("project:projection-shell-report"),
+          title: "Report",
+          providerInstanceId,
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          activeProviderThreadId: null,
+          lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+          forkedFrom: null,
+          createdAt: at(0),
+          updatedAt: at(0),
+          archivedAt: null,
+          settledOverride: null,
+          settledAt: null,
+          lastVisitedAt: null,
+          deletedAt: null,
+        },
+      });
+      const message = (
+        key: string,
+        input: { readonly text: string; readonly minute: number; readonly streaming?: boolean },
+      ) =>
+        projectionStore.apply({
+          id: EventId.make(`event:projection-shell-report:${key}`),
+          type: "message.updated",
+          threadId,
+          occurredAt: at(input.minute),
+          payload: {
+            createdBy: "agent",
+            creationSource: "server",
+            id: MessageId.make(`message:projection-shell-report:${key}`),
+            threadId,
+            runId: null,
+            nodeId: null,
+            role: "assistant",
+            text: input.text,
+            attachments: [],
+            streaming: input.streaming ?? false,
+            createdAt: at(input.minute),
+            updatedAt: at(input.minute + 1),
+          },
+        });
+      const reports = Effect.gen(function* () {
+        const listed = (yield* projectionStore.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        const single = yield* projectionStore.getThreadShell(threadId);
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [listed, single, memory].map((shell) => {
+          const report = shell?.latestReport;
+          return report == null ? report : { ...report, at: DateTime.formatIso(report.at) };
+        });
+      });
+
+      assert.deepStrictEqual(yield* reports, [null, null, null]);
+
+      yield* message("first", { text: "**Done: tests pass**\n\nBody.", minute: 1 });
+      const first = {
+        headline: "Done: tests pass",
+        line: "Done: tests pass",
+        at: "2026-10-30T08:02:00.000Z",
+      };
+      assert.deepStrictEqual(yield* reports, [first, first, first]);
+
+      yield* message("second", { text: "Second report.", minute: 3 });
+      const second = { headline: null, line: "Second report.", at: "2026-10-30T08:04:00.000Z" };
+      assert.deepStrictEqual(yield* reports, [second, second, second]);
+
+      yield* message("streaming", { text: "**Half a thought", minute: 5, streaming: true });
+      assert.deepStrictEqual(yield* reports, [second, second, second]);
+
+      const { statements, tracer } = traceSqlStatements();
+      yield* projectionStore.getShellSnapshot().pipe(Effect.withTracer(tracer));
+      const threadQuery = statements.find((statement) =>
+        statement.includes("AS latest_assistant_json"),
+      );
+      assert.isDefined(threadQuery);
+      const reportLookups = (yield* sql.unsafe<{ readonly detail: string }>(
+        `EXPLAIN QUERY PLAN ${threadQuery}`,
+      ))
+        .map((row) => row.detail)
+        .filter((detail) => detail.startsWith("SEARCH report "));
+      assert.lengthOf(reportLookups, 1);
+      assert.include(reportLookups[0], "orchestration_v2_projection_messages_thread_created_idx");
+    }),
+  );
+
   it.effect(
     "counts each shell's own runless and live-run items, skipping rolled back and missing runs",
     () =>
