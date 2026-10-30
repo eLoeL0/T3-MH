@@ -7,8 +7,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+// The card's height and its scroll area need the real layout.
+import "~/index.css";
 
 import { act, fakeTimers, render } from "../../../test/render";
 import { Route as InboxRoute } from "../../routes/_chat.inbox";
@@ -25,20 +28,33 @@ const mocks = vi.hoisted(() => ({
   sent: [] as Array<{ readonly threadId: string; readonly text: string }>,
   settled: [] as string[],
   undos: 0,
+  // Settled rows leave Needs you, and T3's undo puts the newest one back where it was.
+  settledRows: [] as Array<{ readonly row: InboxRow; readonly index: number }>,
+  listeners: new Set<() => void>(),
 }));
+
+function publishView(view: InboxView) {
+  mocks.view = view;
+  for (const listener of mocks.listeners) listener();
+}
 
 /** Resets the shared mock state at the top of each test. */
 function setup(
   rows: ReadonlyArray<InboxRow>,
   reports: Record<string, string> = {},
   changed: ReadonlyArray<string> = [],
+  tab: keyof InboxView = "needsYou",
 ) {
-  mocks.view = { needsYou: rows, inProgress: [], later: [], done: [] };
+  mocks.view = { needsYou: [], inProgress: [], later: [], done: [], [tab]: rows };
   mocks.reports = new Map(Object.entries(reports));
   mocks.changed = new Set(changed);
   mocks.sent = [];
   mocks.settled = [];
   mocks.undos = 0;
+  mocks.settledRows = [];
+  mocks.listeners.clear();
+  // The cleared-today count lives in localStorage.
+  localStorage.clear();
   // A send that an earlier failed test left on hold would hide its row here.
   while (cancelLatestInboxSend() !== null) continue;
 }
@@ -50,7 +66,14 @@ vi.mock(import("./useInboxView"), async () => {
   return {
     useInboxView: () => {
       const held = useHeldInboxKeys();
-      return { ...mocks.view, needsYou: mocks.view.needsYou.filter((row) => !held.has(row.key)) };
+      const view = useSyncExternalStore(
+        (listener) => {
+          mocks.listeners.add(listener);
+          return () => void mocks.listeners.delete(listener);
+        },
+        () => mocks.view,
+      );
+      return { ...view, needsYou: view.needsYou.filter((row) => !held.has(row.key)) };
     },
   };
 });
@@ -90,6 +113,12 @@ vi.mock(import("../../hooks/useThreadActions"), () => ({
   useThreadActions: (() => ({
     settleThread: async (ref: { readonly threadId: string }) => {
       mocks.settled.push(ref.threadId);
+      const index = mocks.view.needsYou.findIndex((row) => row.thread.id === ref.threadId);
+      const row = mocks.view.needsYou[index];
+      if (row) {
+        mocks.settledRows.push({ row, index });
+        publishView({ ...mocks.view, needsYou: mocks.view.needsYou.filter((r) => r !== row) });
+      }
       return { _tag: "Success", value: undefined };
     },
   })) as never,
@@ -98,10 +127,16 @@ vi.mock(import("../../hooks/showThreadUndoNotice"), async (original) => ({
   ...(await original()),
   undoLatestThreadAction: () => {
     mocks.undos += 1;
+    const restored = mocks.settledRows.pop();
+    if (restored) {
+      const needsYou = [...mocks.view.needsYou];
+      needsYou.splice(restored.index, 0, restored.row);
+      publishView({ ...mocks.view, needsYou });
+    }
     return true;
   },
 }));
-// Rendered markdown is not under test; plain text keeps the clamp visible to the assertions.
+// Rendered markdown is not under test; plain text keeps the body visible to the assertions.
 vi.mock(import("../ChatMarkdown"), () => ({
   default: ((props: { readonly text: string }) => (
     <div data-testid="markdown">{props.text}</div>
@@ -120,6 +155,7 @@ function inboxRow(
     readonly reason?: InboxReason;
     readonly branch?: string;
     readonly summary?: string;
+    readonly tab?: InboxRow["tab"];
   } = {},
 ): InboxRow {
   const thread = makeThreadFixture({
@@ -139,7 +175,7 @@ function inboxRow(
   return {
     key: `${thread.environmentId}:${id}`,
     thread,
-    tab: "needs-you",
+    tab: extra.tab ?? "needs-you",
     reason: extra.reason ?? "completed",
     activity: null,
     urgent: false,
@@ -181,38 +217,62 @@ const card = (title: string) => page.getByRole("article", { name: `Card: ${title
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 describe("Inbox page", () => {
-  it("list then card: Enter opens the card in place of the list, Esc goes back", async () => {
-    const rows = [
-      inboxRow("thread-a", "First", { summary: "Snooze survives a restart now." }),
-      inboxRow("thread-b", "Second", { summary: "Found it. Merge it?" }),
-    ];
+  it("Needs you is a deck: the top card shows with no list, the next title peeks, Esc stays", async () => {
+    const rows = [inboxRow("thread-a", "First"), inboxRow("thread-b", "Second")];
     setup(rows, { "thread-a": OPTIONS_REPORT, "thread-b": OPTIONS_REPORT });
     const { screen, router } = await renderInbox();
     await using _screen = screen;
 
+    await expect.element(card("First")).toBeVisible();
+    await expect.element(page.getByText("Next · Second")).toBeVisible();
+    await expect.element(page.getByText("1 of 2")).toBeVisible();
+    expect(document.querySelector('[aria-label="Inbox threads"]')).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(card("First")).toBeVisible();
+    expect(document.querySelector('[aria-label="Inbox threads"]')).toBeNull();
+
+    await userEvent.keyboard("j");
+    await expect.element(card("Second")).toBeVisible();
+    expect(router.state.location.search).toEqual({ thread: rows[1]!.key });
+    // The last card peeks at the one before it, which comes up next.
+    await expect.element(page.getByText("Next · First")).toBeVisible();
+  });
+
+  it("?thread= chooses the top card", async () => {
+    const rows = [inboxRow("thread-a", "First"), inboxRow("thread-b", "Second")];
+    setup(rows, { "thread-a": OPTIONS_REPORT, "thread-b": OPTIONS_REPORT });
+    const { screen } = await renderInbox(openSearch(rows[1]!));
+    await using _screen = screen;
+    await expect.element(card("Second")).toBeVisible();
+    await expect.element(page.getByText("2 of 2")).toBeVisible();
+  });
+
+  it("other tabs: Enter opens one card in place of the list, Esc goes back", async () => {
+    const rows = [
+      inboxRow("thread-a", "First", { summary: "Snooze survives a restart now.", tab: "done" }),
+      inboxRow("thread-b", "Second", { summary: "Found it. Merge it?", tab: "done" }),
+    ];
+    setup(rows, { "thread-a": OPTIONS_REPORT, "thread-b": OPTIONS_REPORT }, [], "done");
+    const { screen, router } = await renderInbox("?tab=done");
+    await using _screen = screen;
+
     await expect.element(page.getByText("Snooze survives a restart now.")).toBeVisible();
-    await expect.element(page.getByText("Found it. Merge it?")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: /^First/ }))
       .toHaveAttribute("aria-current", "true");
     expect(document.querySelector("article")).toBeNull();
 
     await userEvent.keyboard("j");
-    await expect
-      .element(page.getByRole("button", { name: /^Second/ }))
-      .toHaveAttribute("aria-current", "true");
     await userEvent.keyboard("{Enter}");
     await expect.element(card("Second")).toBeVisible();
     expect(document.querySelector('[aria-label="Inbox threads"]')).toBeNull();
-    expect(router.state.location.search).toEqual({ thread: rows[1]!.key });
+    expect(document.body.textContent).not.toContain("Next ·");
+    expect(router.state.location.search).toEqual({ tab: "done", thread: rows[1]!.key });
 
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("list", { name: "Inbox threads" })).toBeVisible();
-    expect(document.querySelector("article")).toBeNull();
-    expect(router.state.location.search).toEqual({});
-    await expect
-      .element(page.getByRole("button", { name: /^Second/ }))
-      .toHaveAttribute("aria-current", "true");
+    expect(router.state.location.search).toEqual({ tab: "done" });
   });
 
   it("pick advances at once and sends after the 3 s hold", async () => {
@@ -252,6 +312,28 @@ describe("Inbox page", () => {
     await advance(5_000);
     expect(mocks.sent).toEqual([]);
     expect(mocks.undos).toBe(0);
+  });
+
+  it("Done, then Z after the hold: T3's undo brings the thread back on top and takes the clear off", async () => {
+    const rows = [inboxRow("thread-a", "First"), inboxRow("thread-b", "Second")];
+    setup(rows, { "thread-a": OPTIONS_REPORT, "thread-b": OPTIONS_REPORT });
+    const { screen, router } = await renderInbox();
+    await using _screen = screen;
+    await expect.element(card("First")).toBeVisible();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("e");
+    expect(mocks.settled).toEqual(["thread-a"]);
+    await expect.element(card("Second")).toBeVisible();
+    await expect.element(page.getByText("1 cleared today")).toBeVisible();
+    await advance(3_500);
+
+    await userEvent.keyboard("z");
+    expect(mocks.undos).toBe(1);
+    await expect.element(card("First")).toBeVisible();
+    expect(router.state.location.search).toEqual({ thread: rows[0]!.key });
+    await expect.element(page.getByText("Next · Second")).toBeVisible();
+    await expect.element(page.getByText("0 cleared today")).toBeVisible();
   });
 
   it("undo after the hold uses T3's undo and does not reopen the sent card", async () => {
@@ -305,23 +387,23 @@ describe("Inbox page", () => {
     expect(mocks.sent.at(-1)).toEqual({ threadId: "thread-b", text: "Option 2: Leave it" });
   });
 
-  it("long body is clamped until the toggle shows the whole message", async () => {
+  it("a long message scrolls inside the card, with fades that follow the overflow", async () => {
     const rows = [inboxRow("thread-a", "First")];
     setup(rows, {
-      "thread-a": "**Fixed the parser**\n\nThe cut was off by one.\n\n```ts\nconst cut = 112;\n```",
+      "thread-a": `**Fixed the parser**\n\n${"The cut was off by one. ".repeat(600)}`,
     });
-    const { screen } = await renderInbox(openSearch(rows[0]!));
+    const { screen } = await renderInbox();
     await using _screen = screen;
+    await expect.element(card("First")).toBeVisible();
 
-    const toggle = page.getByRole("button", { name: "Show the whole message" });
-    await expect.element(toggle).toBeVisible();
-    // The matcher compares the whole text, so this also proves the code block is cut.
-    await expect.element(page.getByTestId("markdown")).toHaveTextContent("The cut was off by one.");
-    await userEvent.click(toggle);
-    await expect
-      .element(page.getByTestId("markdown"))
-      .toHaveTextContent("The cut was off by one. ```ts const cut = 112; ```");
-    await expect.element(toggle).not.toBeInTheDocument();
+    const area = document.querySelector<HTMLElement>("[data-inbox-scroll]")!;
+    await expect.element(area).toHaveAttribute("data-fade-bottom");
+    await expect.element(area).not.toHaveAttribute("data-fade-top");
+    expect(document.body.textContent).not.toContain("Show the whole message");
+
+    area.scrollTop = area.scrollHeight;
+    await expect.element(area).toHaveAttribute("data-fade-top");
+    await expect.element(area).not.toHaveAttribute("data-fade-bottom");
   });
 
   it("merge offer: a worktree report with no options offers Merge it, and 2 opens the reply", async () => {
@@ -364,6 +446,9 @@ describe("Inbox page", () => {
       .element(page.getByText("Done: merged locally, and nothing needs you."))
       .toBeVisible();
     await expect.element(page.getByRole("list", { name: "Options" })).not.toBeInTheDocument();
+    // A short message fits, so the scroll area shows no fade.
+    const area = document.querySelector<HTMLElement>("[data-inbox-scroll]")!;
+    expect(area.hasAttribute("data-fade-top") || area.hasAttribute("data-fade-bottom")).toBe(false);
   });
 
   it("arrows select an option and Enter sends the selected one", async () => {
@@ -419,5 +504,34 @@ describe("Inbox page", () => {
     await userEvent.keyboard("1");
     await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveValue("1");
     expect(_toast).not.toHaveBeenCalled();
+  });
+
+  it("clears count up with a combo, and the last card leaves inbox zero with the count", async () => {
+    const rows = [
+      inboxRow("thread-a", "First"),
+      inboxRow("thread-b", "Second"),
+      inboxRow("thread-c", "Third"),
+      inboxRow("thread-d", "Fourth"),
+    ];
+    setup(rows, Object.fromEntries(rows.map((row) => [row.thread.id, OPTIONS_REPORT])));
+    const { screen } = await renderInbox();
+    await using _screen = screen;
+    await expect.element(card("First")).toBeVisible();
+    await expect.element(page.getByText("0 cleared today")).toBeVisible();
+
+    for (const title of ["Second", "Third", "Fourth"]) {
+      await userEvent.keyboard("e");
+      await expect.element(card(title)).toBeVisible();
+    }
+    await expect.element(page.getByText("3 cleared today")).toBeVisible();
+    await expect.element(page.getByText("Combo ×3")).toBeVisible();
+    await expect
+      .element(page.getByRole("progressbar", { name: "Cleared today" }))
+      .toHaveAttribute("aria-valuenow", "75");
+
+    await userEvent.keyboard("e");
+    await expect.element(page.getByRole("heading", { name: "Inbox zero" })).toBeVisible();
+    await expect.element(page.getByText("You cleared 4 today")).toBeVisible();
+    expect(document.querySelector("article:not([inert] article)")).toBeNull();
   });
 });
