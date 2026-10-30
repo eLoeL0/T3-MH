@@ -15,17 +15,17 @@ import {
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
+import {
+  buildPendingUserInputAnswers,
+  type PendingUserInputDraftAnswer,
+  togglePendingUserInputOptionSelection,
+} from "@t3tools/client-runtime/state/pending-user-input";
 import type { PlanId, ProviderApprovalDecision, ProviderRequestKind } from "@t3tools/contracts";
 import { inboxBriefMessage } from "@t3tools/shared/inbox";
 import { useState } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { newMessageId } from "../../lib/utils";
-import {
-  buildPendingUserInputAnswers,
-  type PendingUserInputDraftAnswer,
-  togglePendingUserInputOptionSelection,
-} from "../../pendingUserInput";
 import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
 import { findLatestProposedPlan } from "../../session-logic";
 import { useProject, useThreadProjection } from "../../state/entities";
