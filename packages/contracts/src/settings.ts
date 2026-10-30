@@ -83,12 +83,12 @@ export const SidebarAutoSettleAfterDays = Schema.Number.check(
 export type SidebarAutoSettleAfterDays = typeof SidebarAutoSettleAfterDays.Type;
 const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 3;
 
-export const MAX_INBOX_CONCURRENT = 20;
+const MAX_INBOX_CONCURRENT = 20;
 export const InboxMaxConcurrent = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: MAX_INBOX_CONCURRENT }),
 );
 export type InboxMaxConcurrent = typeof InboxMaxConcurrent.Type;
-export const DEFAULT_INBOX_MAX_CONCURRENT: InboxMaxConcurrent = 3;
+const DEFAULT_INBOX_MAX_CONCURRENT: InboxMaxConcurrent = 3;
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;

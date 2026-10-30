@@ -24,7 +24,8 @@ import { PREFERRED_HIGHLIGHTER } from "../../lib/syntaxHighlighting";
 import ChatMarkdown from "../ChatMarkdown";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
-import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import { InboxIcon, MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
+import { INBOX_AGENT_BRIEF, INBOX_BRIEF_CONTEXT_KIND } from "@t3tools/shared/inbox";
 import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
@@ -275,7 +276,32 @@ interface UserMessageContextRenderContext {
   onOpenFile: (file: ChatFileAttachment) => void;
 }
 
+function InboxBriefChip(props: { label: string; copyMarkdown: string }) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <UserMessageContextPopover
+      copyMarkdown={props.copyMarkdown}
+      accessibleLabel={props.label}
+      kind="neutral"
+      icon={<InboxIcon />}
+      label={props.label}
+    >
+      <div className="max-h-80 overflow-y-auto text-sm">
+        <ChatMarkdown
+          text={INBOX_AGENT_BRIEF}
+          cwd={ctx.markdownCwd}
+          threadRef={ctx.threadRef ?? undefined}
+          parseRawHtml={false}
+        />
+      </div>
+    </UserMessageContextPopover>
+  );
+}
+
 function UnavailableUserMessageContextChip(props: UserMessageContextRenderContext) {
+  if (props.reference.kind === INBOX_BRIEF_CONTEXT_KIND) {
+    return <InboxBriefChip label={props.reference.label} copyMarkdown={props.copyMarkdown} />;
+  }
   return (
     <UnresolvedChip
       label={props.reference.label}

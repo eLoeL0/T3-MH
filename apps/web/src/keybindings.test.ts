@@ -894,3 +894,65 @@ describe("Usage shortcuts", () => {
     );
   });
 });
+
+describe("Inbox shortcuts", () => {
+  const inboxPageRules = DEFAULT_RESOLVED_KEYBINDINGS.filter(
+    (rule) => rule.command.startsWith("inbox.") && rule.command !== "inbox.open",
+  );
+
+  it("guards every Inbox page default with the page and editable focus", () => {
+    assert.isAbove(inboxPageRules.length, 0);
+    const guard = {
+      type: "and",
+      left: whenIdentifier("inboxPageOpen"),
+      right: whenNot(whenIdentifier("editableFocus")),
+    } satisfies KeybindingWhenNode;
+    for (const rule of inboxPageRules) {
+      assert.deepEqual(rule.whenAst, guard, rule.command);
+    }
+  });
+
+  it("keeps single keys off the page and in text fields", () => {
+    const later = event({ key: "l" });
+    assert.strictEqual(
+      resolveShortcutCommand(later, DEFAULT_RESOLVED_KEYBINDINGS, {
+        context: { inboxPageOpen: true },
+      }),
+      "inbox.later",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(later, DEFAULT_RESOLVED_KEYBINDINGS, {
+        context: { usagePageOpen: true },
+      }),
+      "usage.limits",
+    );
+    assert.isNull(
+      resolveShortcutCommand(later, DEFAULT_RESOLVED_KEYBINDINGS, {
+        context: { inboxPageOpen: true, editableFocus: true },
+      }),
+    );
+    assert.isNull(resolveShortcutCommand(event({ key: "3" }), DEFAULT_RESOLVED_KEYBINDINGS));
+  });
+
+  it.each([
+    ["MacIntel", { key: "ˆ", code: "KeyI", metaKey: true, altKey: true, shiftKey: true }],
+    ["Linux", { key: "I", code: "KeyI", ctrlKey: true, altKey: true, shiftKey: true }],
+    ["Win32", { key: "I", code: "KeyI", ctrlKey: true, altKey: true, shiftKey: true }],
+  ] as const)("opens the Inbox from anywhere on %s", (platform, overrides) => {
+    assert.strictEqual(
+      resolveShortcutCommand(event(overrides), DEFAULT_RESOLVED_KEYBINDINGS, { platform }),
+      "inbox.open",
+    );
+  });
+
+  it("does not take the DevTools chord", () => {
+    assert.notStrictEqual(
+      resolveShortcutCommand(
+        event({ key: "I", code: "KeyI", ctrlKey: true, shiftKey: true }),
+        DEFAULT_RESOLVED_KEYBINDINGS,
+        { platform: "Linux" },
+      ),
+      "inbox.open",
+    );
+  });
+});

@@ -13,6 +13,9 @@ import {
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
+  type OrchestrationV2InboxPriority,
+  type OrchestrationV2InboxWorkspace,
+  type OrchestrationV2ThreadInboxUpdate,
   type PlanId,
   type ProjectId,
   type ProjectIconOverride,
@@ -23,7 +26,7 @@ import {
   type RunId,
   type RuntimeMode,
   type RuntimeRequestId,
-  type ThreadId,
+  ThreadId,
   type ThreadEnvMode,
   type UploadChatAttachment,
   type GuestMessageId,
@@ -31,6 +34,7 @@ import {
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Crypto from "effect/Crypto";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { getInitialServerConfig, request } from "../rpc/client.ts";
@@ -397,6 +401,82 @@ export const createThread = Effect.fn("EnvironmentCommands.createThread")(functi
     branch: input.branch,
     worktreePath: input.worktreePath,
   });
+});
+
+export interface FileInboxTaskInput extends CommandMetadata {
+  readonly threadId?: ThreadId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly text: string;
+  readonly priority: OrchestrationV2InboxPriority | null;
+  readonly workspace: OrchestrationV2InboxWorkspace;
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+}
+
+/** Files a task that waits in the Inbox queue; the server starts its first run when a slot frees. */
+export const fileInboxTask = Effect.fn("EnvironmentCommands.fileInboxTask")(function* (
+  input: FileInboxTaskInput,
+) {
+  const commandId = yield* allocateCommandId(input);
+  const threadId =
+    input.threadId ??
+    ThreadId.make(yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie));
+  const filedAt = DateTime.formatIso(yield* DateTime.now);
+  yield* dispatch({
+    type: "thread.create",
+    commandId,
+    createdBy: "user",
+    creationSource: input.creationSource ?? "web",
+    threadId,
+    projectId: input.projectId,
+    title: input.title,
+    modelSelection: input.modelSelection,
+    runtimeMode: input.runtimeMode,
+    interactionMode: input.interactionMode,
+    branch: null,
+    worktreePath: null,
+    inbox: {
+      priority: input.priority,
+      filedAt,
+      hold: { text: input.text, workspace: input.workspace },
+    },
+  });
+  return threadId;
+});
+
+const updateThreadInbox = (input: ThreadCommandInput, inbox: OrchestrationV2ThreadInboxUpdate) =>
+  allocateCommandId(input).pipe(
+    Effect.flatMap((commandId) =>
+      dispatch({ type: "thread.metadata.update", commandId, threadId: input.threadId, inbox }),
+    ),
+  );
+
+export interface SetInboxPriorityInput extends ThreadCommandInput {
+  readonly priority: OrchestrationV2InboxPriority | null;
+}
+
+export const setInboxPriority = Effect.fn("EnvironmentCommands.setInboxPriority")(function* (
+  input: SetInboxPriorityInput,
+) {
+  return yield* updateThreadInbox(input, { priority: input.priority });
+});
+
+export type StartInboxTaskNowInput = ThreadCommandInput;
+
+export const startInboxTaskNow = Effect.fn("EnvironmentCommands.startInboxTaskNow")(function* (
+  input: StartInboxTaskNowInput,
+) {
+  return yield* updateThreadInbox(input, { startNow: true });
+});
+
+export type RetryInboxTaskInput = ThreadCommandInput;
+
+export const retryInboxTask = Effect.fn("EnvironmentCommands.retryInboxTask")(function* (
+  input: RetryInboxTaskInput,
+) {
+  return yield* updateThreadInbox(input, { holdError: null });
 });
 
 function simpleThreadCommand(

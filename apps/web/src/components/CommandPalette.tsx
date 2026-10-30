@@ -61,6 +61,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  InboxIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -108,6 +109,8 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
+import { INBOX_PALETTE_ACTIONS } from "./CommandPaletteInboxItems";
+import { runInboxCommand } from "./inbox/inboxCommandBus";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -1504,6 +1507,44 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/usage" });
     },
   });
+
+  actionItems.push(
+    {
+      kind: "action",
+      value: "action:inbox",
+      searchTerms: ["inbox", "triage", "tasks", "queue", "needs you"],
+      title: "Open Inbox",
+      icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "inbox.open",
+      run: async () => {
+        await navigate({ to: "/inbox" });
+      },
+    },
+    {
+      kind: "action",
+      value: "action:inbox-file-task",
+      searchTerms: ["file", "task", "inbox", "queue", "new task"],
+      title: "File a task",
+      icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/inbox", search: { new: true } });
+      },
+    },
+  );
+  if (pathname === "/inbox") {
+    for (const action of INBOX_PALETTE_ACTIONS) {
+      actionItems.push({
+        kind: "action",
+        value: `action:inbox-row:${action.command}`,
+        searchTerms: ["inbox", ...action.searchTerms],
+        title: action.title,
+        icon: action.icon,
+        run: async () => {
+          runInboxCommand(action.command);
+        },
+      });
+    }
+  }
 
   for (const direction of [1, -1] as const) {
     const title = direction === 1 ? "Focus Next Workspace Area" : "Focus Previous Workspace Area";
