@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { InboxIcon } from "lucide-react";
 
@@ -11,6 +11,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export function SidebarInboxButton() {
   const navigate = useNavigate();
+  const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const isActive = useLocation({ select: (location) => location.pathname === "/inbox" });
@@ -20,7 +21,13 @@ export function SidebarInboxButton() {
 
   const handleClick = () => {
     if (isMobile) setOpenMobile(false);
-    void navigate({ to: "/inbox" });
+    if (!isActive) {
+      void navigate({ to: "/inbox" });
+    } else if (router.history.canGoBack()) {
+      router.history.back();
+    } else {
+      void navigate({ to: "/" });
+    }
   };
 
   return (
