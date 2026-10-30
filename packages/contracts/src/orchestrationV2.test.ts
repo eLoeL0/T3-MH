@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 
 import { NodeId, RunAttemptId, TrimmedNonEmptyString } from "./index.ts";
 import {
+  applyInboxUpdate,
+  inboxSummaryOf,
   latestProviderTurnForAttempt,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderThread,
@@ -628,5 +630,46 @@ describe("latestProviderTurnForAttempt", () => {
     ];
     expect(latestProviderTurnForAttempt(turns, RunAttemptId.make("goal-attempt"))?.id).toBe("last");
     expect(latestProviderTurnForAttempt(turns, null)).toBeUndefined();
+  });
+});
+
+describe("inbox helpers", () => {
+  const hold = { text: "Fix the login", workspace: "worktree" as const };
+  const filed = { priority: "high" as const, filedAt: "2026-04-20T00:00:00.000Z", hold };
+
+  it("bumps the attempt only when a set start error is cleared", () => {
+    const failed = applyInboxUpdate(filed, { holdError: "no branch" });
+    expect(failed?.hold).toEqual({ ...hold, error: "no branch" });
+    const retried = applyInboxUpdate(failed, { holdError: null });
+    expect(retried?.hold).toEqual({ ...hold, error: null, attempt: 1 });
+    expect(applyInboxUpdate(retried, { holdError: null })?.hold?.attempt).toBe(1);
+    expect(applyInboxUpdate(filed, { holdError: null })?.hold).toEqual({ ...hold, error: null });
+  });
+
+  it("returns null once nothing is left in the record", () => {
+    expect(applyInboxUpdate(null, { priority: null })).toBeNull();
+    expect(
+      applyInboxUpdate({ priority: "low", filedAt: null, hold: null }, { priority: null }),
+    ).toBeNull();
+    expect(applyInboxUpdate(null, { priority: "urgent" })).toEqual({
+      priority: "urgent",
+      filedAt: null,
+      hold: null,
+    });
+    expect(applyInboxUpdate(filed, { hold: null, startNow: true })).toEqual({
+      ...filed,
+      hold: null,
+    });
+  });
+
+  it("summarizes the hold without its text", () => {
+    expect(inboxSummaryOf(applyInboxUpdate(filed, { startNow: true }))).toEqual({
+      priority: "high",
+      filedAt: "2026-04-20T00:00:00.000Z",
+      held: true,
+      holdError: null,
+      startNow: true,
+    });
+    expect(inboxSummaryOf(null)).toBeNull();
   });
 });

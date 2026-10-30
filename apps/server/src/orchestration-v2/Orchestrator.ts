@@ -20,6 +20,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import {
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  applyInboxUpdate,
   type ChatAttachment,
   CommandId,
   type GuestMessageId,
@@ -2529,6 +2530,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.linkOrigin === undefined || command.delegatedFrom === undefined
         ? {}
         : { delegatedFrom: command.delegatedFrom }),
+      // The queue orders by filedAt, so a skewed client clock must not jump the line.
+      ...(command.inbox === undefined
+        ? {}
+        : {
+            inbox: {
+              ...command.inbox,
+              filedAt: command.inbox.filedAt === null ? null : DateTime.formatIso(now),
+            },
+          }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -3409,7 +3419,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            ...(command.inbox === undefined
+              ? {}
+              : { inbox: applyInboxUpdate(thread.inbox, command.inbox) }),
+            // Inbox bookkeeping (priority, queue state) must not reorder the sidebar.
+            updatedAt:
+              command.inbox !== undefined &&
+              command.title === undefined &&
+              command.regenerateTitle === undefined &&
+              command.branch === undefined &&
+              command.worktreePath === undefined &&
+              command.limitRecovery === undefined &&
+              command.linkedPullRequest === undefined
+                ? thread.updatedAt
+                : now,
           };
         }
         case "thread.pull-request.link":

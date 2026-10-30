@@ -2,6 +2,7 @@ import {
   type KeybindingRule,
   type KeybindingShortcut,
   type KeybindingWhenNode,
+  INBOX_PICK_KEYBINDING_COMMANDS,
   MAX_KEYBINDINGS_COUNT,
   MAX_WHEN_EXPRESSION_DEPTH,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
@@ -144,6 +145,8 @@ type WhenToken =
   | { type: "lparen" }
   | { type: "rparen" };
 
+const INBOX_PAGE_WHEN = "inboxPageOpen && !editableFocus";
+
 export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+b", command: "sidebar.toggle" },
   { key: "f6", command: "workspace.focusNext" },
@@ -236,6 +239,25 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+2", command: "usage.period.week", when: "usagePageOpen" },
   { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen" },
   { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
+  { key: "mod+alt+shift+i", command: "inbox.open", when: "!terminalFocus" },
+  { key: "j", command: "inbox.next", when: INBOX_PAGE_WHEN },
+  { key: "arrowdown", command: "inbox.next", when: INBOX_PAGE_WHEN },
+  { key: "k", command: "inbox.previous", when: INBOX_PAGE_WHEN },
+  { key: "arrowup", command: "inbox.previous", when: INBOX_PAGE_WHEN },
+  { key: "e", command: "inbox.done", when: INBOX_PAGE_WHEN },
+  { key: "r", command: "inbox.reply", when: INBOX_PAGE_WHEN },
+  { key: "l", command: "inbox.later", when: INBOX_PAGE_WHEN },
+  { key: "z", command: "inbox.undo", when: INBOX_PAGE_WHEN },
+  { key: "n", command: "inbox.newTask", when: INBOX_PAGE_WHEN },
+  { key: "o", command: "inbox.openThread", when: INBOX_PAGE_WHEN },
+  { key: "enter", command: "inbox.openThread", when: INBOX_PAGE_WHEN },
+  { key: "s", command: "inbox.toggleDetails", when: INBOX_PAGE_WHEN },
+  { key: "p", command: "inbox.priority", when: INBOX_PAGE_WHEN },
+  ...INBOX_PICK_KEYBINDING_COMMANDS.map((command, index) => ({
+    key: `${index + 1}`,
+    command,
+    when: INBOX_PAGE_WHEN,
+  })),
 ];
 
 function normalizeKeyToken(token: string): string {

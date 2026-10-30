@@ -413,6 +413,97 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
 );
 export type OrchestrationV2LimitRecoveryUpdate = typeof OrchestrationV2LimitRecoveryUpdate.Type;
 
+export const OrchestrationV2InboxPriority = Schema.Literals(["urgent", "high", "medium", "low"]);
+export type OrchestrationV2InboxPriority = typeof OrchestrationV2InboxPriority.Type;
+
+/** `worktree` starts from the project root's current branch, resolved when the task starts. */
+export const OrchestrationV2InboxWorkspace = Schema.Literals(["worktree", "root"]);
+export type OrchestrationV2InboxWorkspace = typeof OrchestrationV2InboxWorkspace.Type;
+
+/** Leaves room for the Inbox brief inside the provider's input limit. */
+export const INBOX_TASK_MAX_CHARS = 100_000;
+
+/** A filed task waiting for an Inbox slot. The server clears it once the task's first run starts. */
+export const OrchestrationV2ThreadInboxHold = Schema.Struct({
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(INBOX_TASK_MAX_CHARS)),
+  workspace: OrchestrationV2InboxWorkspace,
+  /** Starts the task without waiting for a free slot. */
+  startNow: Schema.optional(Schema.Boolean),
+  /** Why the last start failed. The task waits for the user until this is cleared. */
+  error: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Counts cleared failures, so each start attempt gets its own command ids. */
+  attempt: Schema.optional(NonNegativeInt),
+});
+export type OrchestrationV2ThreadInboxHold = typeof OrchestrationV2ThreadInboxHold.Type;
+
+export const OrchestrationV2ThreadInbox = Schema.Struct({
+  priority: Schema.NullOr(OrchestrationV2InboxPriority),
+  /** Set when the task was filed through the Inbox; only those count toward its slot limit. */
+  filedAt: Schema.NullOr(IsoDateTime),
+  hold: Schema.NullOr(OrchestrationV2ThreadInboxHold),
+});
+export type OrchestrationV2ThreadInbox = typeof OrchestrationV2ThreadInbox.Type;
+
+/** The shell form: the held prompt stays in the thread aggregate, off the list wire. */
+export const OrchestrationV2ThreadInboxSummary = Schema.Struct({
+  priority: Schema.NullOr(OrchestrationV2InboxPriority),
+  filedAt: Schema.NullOr(IsoDateTime),
+  held: Schema.Boolean,
+  holdError: Schema.NullOr(Schema.String),
+  startNow: Schema.Boolean,
+});
+export type OrchestrationV2ThreadInboxSummary = typeof OrchestrationV2ThreadInboxSummary.Type;
+
+export const OrchestrationV2ThreadInboxUpdate = Schema.Struct({
+  priority: Schema.optional(Schema.NullOr(OrchestrationV2InboxPriority)),
+  /** Only clears the hold; a hold is set when the task is filed with `thread.create`. */
+  hold: Schema.optional(Schema.Null),
+  startNow: Schema.optional(Schema.Literal(true)),
+  holdError: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type OrchestrationV2ThreadInboxUpdate = typeof OrchestrationV2ThreadInboxUpdate.Type;
+
+export function inboxSummaryOf(
+  inbox: OrchestrationV2ThreadInbox | null | undefined,
+): OrchestrationV2ThreadInboxSummary | null {
+  if (!inbox) return null;
+  return {
+    priority: inbox.priority,
+    filedAt: inbox.filedAt,
+    held: inbox.hold !== null,
+    holdError: inbox.hold?.error ?? null,
+    startNow: inbox.hold?.startNow === true,
+  };
+}
+
+/** A record left with nothing in it becomes null. */
+export function applyInboxUpdate(
+  inbox: OrchestrationV2ThreadInbox | null | undefined,
+  update: OrchestrationV2ThreadInboxUpdate,
+): OrchestrationV2ThreadInbox | null {
+  const current: OrchestrationV2ThreadInbox = inbox ?? {
+    priority: null,
+    filedAt: null,
+    hold: null,
+  };
+  let hold = update.hold === null ? null : current.hold;
+  if (hold !== null && update.startNow === true) hold = { ...hold, startNow: true };
+  if (hold !== null && update.holdError !== undefined) {
+    const retry = update.holdError === null && hold.error != null;
+    hold = {
+      ...hold,
+      error: update.holdError,
+      ...(retry ? { attempt: (hold.attempt ?? 0) + 1 } : {}),
+    };
+  }
+  const next: OrchestrationV2ThreadInbox = {
+    priority: update.priority === undefined ? current.priority : update.priority,
+    filedAt: current.filedAt,
+    hold,
+  };
+  return next.priority === null && next.filedAt === null && next.hold === null ? null : next;
+}
+
 /**
  * `score` is an open count that halves every two weeks, as of `openedAt`.
  * `picks` stores lowercase palette queries, newest first.
@@ -477,6 +568,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  inbox: Schema.optional(Schema.NullOr(OrchestrationV2ThreadInbox)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -2080,6 +2172,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  inbox: Schema.optional(Schema.NullOr(OrchestrationV2ThreadInboxSummary)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -2864,6 +2957,8 @@ export const OrchestrationV2Command = Schema.Union([
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Files the thread as an Inbox task; a `hold` waits for a slot before its first run. */
+    inbox: Schema.optional(OrchestrationV2ThreadInbox),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -2990,6 +3085,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    inbox: Schema.optional(OrchestrationV2ThreadInboxUpdate),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),

@@ -1,4 +1,8 @@
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
+import {
+  inboxSummaryOf,
+  type OrchestrationV2ProviderTurn,
+  type RunAttemptId,
+} from "@t3tools/contracts";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -1513,6 +1517,7 @@ export function presentThreadShellFromProjection(
   return {
     ...presentThreadShell(environmentId, {
       ...projection.thread,
+      inbox: inboxSummaryOf(projection.thread.inbox),
       lastVisitedAt,
       latestRunId: latestRun?.runId ?? null,
       activeRunId: runtime?.activeRunId ?? null,
