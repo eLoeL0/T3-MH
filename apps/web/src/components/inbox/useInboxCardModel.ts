@@ -34,6 +34,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { InboxCardAction, InboxCardKind, InboxCardModel, InboxCardOption } from "./InboxCard";
 import { holdInboxSend } from "./inboxSendHold";
+import type { InboxReplyMessage } from "./InboxReplyComposer";
 
 const APPROVAL_HEADLINES: Record<ProviderRequestKind, string> = {
   command: "Allow the agent to run this command?",
@@ -160,8 +161,17 @@ export function useInboxCardModel(
   };
 
   /** `what` names the answer in the toast: "Option 2" or "Reply". */
-  const sendReply = (text: string, what: string, plan?: { readonly planId: PlanId }) => {
-    const message = inboxBriefMessage(text);
+  const sendReply = (
+    text: string,
+    what: string,
+    plan?: { readonly planId: PlanId },
+    added?: Pick<InboxReplyMessage, "context" | "attachments">,
+  ) => {
+    const brief = inboxBriefMessage(text);
+    const context = {
+      ...brief.context,
+      records: [...(added?.context?.records ?? []), ...brief.context.records],
+    };
     const interactionMode = plan ? "default" : thread.interactionMode;
     const key = row.key;
     holdInboxSend({
@@ -186,9 +196,9 @@ export function useInboxCardModel(
             message: {
               messageId: newMessageId(),
               role: "user",
-              text: message.text,
-              context: message.context,
-              attachments: [],
+              text: brief.text,
+              context,
+              attachments: [...(added?.attachments ?? [])],
             },
             modelSelection: thread.modelSelection,
             runtimeMode: thread.runtimeMode,
@@ -259,14 +269,14 @@ export function useInboxCardModel(
     };
   })();
 
-  const reply: InboxCardAction<string> = {
+  const reply: InboxCardAction<InboxReplyMessage> = {
     disabledReason:
       kind === "approval" || kind === "input"
         ? ANSWER_THE_REQUEST
         : kind === "queued" || kind === "start-failed"
           ? "The task has not started yet."
           : null,
-    run: (text) => sendReply(text, "Reply"),
+    run: (message) => sendReply(message.text, "Reply", undefined, message),
   };
 
   const later: InboxCardAction<string> = {
