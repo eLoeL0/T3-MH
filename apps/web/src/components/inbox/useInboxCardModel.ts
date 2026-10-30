@@ -1,10 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  type AgentReportOption,
-  type InboxRow,
-  inboxOptionReply,
-  parseAgentReport,
-} from "@t3tools/client-runtime/state/inbox";
+import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -21,7 +16,12 @@ import {
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import type { PlanId, ProviderApprovalDecision, ProviderRequestKind } from "@t3tools/contracts";
-import { inboxBriefMessage } from "@t3tools/shared/inbox";
+import {
+  type AgentReportOption,
+  inboxBriefMessage,
+  inboxOptionReply,
+  parseAgentReport,
+} from "@t3tools/shared/inbox";
 import { useState } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";

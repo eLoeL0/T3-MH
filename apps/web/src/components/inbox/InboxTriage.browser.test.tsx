@@ -32,6 +32,7 @@ function inboxRow(id: string, title: string): InboxRow {
     unread: false,
     filed: false,
     queuePosition: null,
+    summary: "Wants your approval",
   };
 }
 
