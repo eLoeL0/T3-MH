@@ -1,11 +1,13 @@
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type InboxCommandHandlers, installInboxCommands } from "../../shortcuts/inboxCommands";
 import { toastManager } from "../ui/toast";
-import { InboxCard, type InboxCardModel, type InboxCardOption } from "./InboxCard";
+import { InboxCard, InboxCardNav, type InboxCardModel, type InboxCardOption } from "./InboxCard";
+import { InboxDeck, type InboxDeckHandle } from "./InboxDeck";
+import type { InboxCombo } from "./inboxProgress";
 import { InboxList } from "./InboxList";
 
 interface CardUiState {
@@ -25,8 +27,8 @@ const CLOSED: Omit<CardUiState, "key"> = {
 };
 
 /**
- * The Inbox main area: the list, or the card of the selected row in its place, and the keys that
- * work on them.
+ * The Inbox main area and the keys that work on it. Needs you is a deck of cards. The other tabs
+ * show the list, or the card of the selected row in its place.
  */
 export function InboxTriage(props: {
   readonly rows: ReadonlyArray<InboxRow>;
@@ -34,6 +36,9 @@ export function InboxTriage(props: {
   /** The selected row's model. The card shows only while `cardOpen`. */
   readonly card: InboxCardModel | null;
   readonly cardOpen: boolean;
+  /** Needs you: the deck, with the user's progress in its header. */
+  readonly deck: { readonly cleared: number; readonly combo: InboxCombo | null } | null;
+  readonly deckRef: RefObject<InboxDeckHandle | null>;
   readonly tabLabel: string;
   readonly showUrgentHeading: boolean;
   readonly empty: ReactNode;
@@ -47,7 +52,7 @@ export function InboxTriage(props: {
   readonly onNewTask: () => void;
   readonly onOpenThread: (row: InboxRow) => void;
 }) {
-  const { rows, card } = props;
+  const { rows, card, deck, deckRef } = props;
   const cardOpen = props.cardOpen && card !== null;
   const cardKey = card?.row.key ?? null;
   const [storedUi, setStoredUi] = useState<CardUiState>({ key: cardKey, ...CLOSED });
@@ -58,7 +63,9 @@ export function InboxTriage(props: {
 
   const move = (delta: 1 | -1) => {
     const next = rows[index === -1 ? 0 : index + delta];
-    if (next) props.onSelect(next.key);
+    if (!next) return;
+    if (cardOpen && deck !== null) deckRef.current?.browse(delta);
+    props.onSelect(next.key);
   };
   const highlight = (delta: 1 | -1) => {
     const count = card?.options.length ?? 0;
@@ -135,8 +142,15 @@ export function InboxTriage(props: {
         else card.submit?.();
       }
     },
-    // Esc in the list belongs to whatever else listens for it.
-    ...(cardOpen ? { "inbox.back": props.onBack } : {}),
+    // Esc in the list belongs to whatever else listens for it. The deck has no list: there Esc
+    // only closes the reply box; an open menu closes itself.
+    ...(deck === null
+      ? cardOpen
+        ? { "inbox.back": props.onBack }
+        : {}
+      : ui.replyOpen
+        ? { "inbox.back": () => setUi({ replyOpen: false }) }
+        : {}),
   };
   const readHandlers = useStableCallback(() => handlers);
   const readKeybindings = useStableCallback(() => props.keybindings);
@@ -146,40 +160,59 @@ export function InboxTriage(props: {
     [readHandlers, readKeybindings],
   );
 
+  const position = { index: Math.max(index, 0), count: rows.length };
+  const cardView = cardOpen ? (
+    <InboxCard
+      key={card.row.key}
+      model={card}
+      keybindings={props.keybindings}
+      highlighted={ui.highlighted}
+      detailsHidden={detailsHidden}
+      replyOpen={ui.replyOpen}
+      onReplyOpenChange={(open) => setUi({ replyOpen: open })}
+      priorityMenuOpen={ui.priorityMenuOpen}
+      onPriorityMenuOpenChange={(open) => setUi({ priorityMenuOpen: open })}
+      laterMenuOpen={ui.laterMenuOpen}
+      onLaterMenuOpenChange={(open) => setUi({ laterMenuOpen: open })}
+      onChoose={choose}
+      onOpenThread={() => props.onOpenThread(card.row)}
+    />
+  ) : null;
+
+  if (deck !== null) {
+    return (
+      <InboxDeck
+        ref={deckRef}
+        rows={rows}
+        index={index}
+        cleared={deck.cleared}
+        combo={deck.combo}
+        onMove={move}
+      >
+        {rows.length === 0 ? props.empty : cardView}
+      </InboxDeck>
+    );
+  }
+
   if (rows.length === 0) return <div className="flex min-h-0 flex-1">{props.empty}</div>;
 
-  return (
+  return cardView ? (
+    <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-2 px-4 pt-2 pb-3">
+      <InboxCardNav
+        back={{ label: props.tabLabel, onBack: props.onBack }}
+        position={position}
+        onMove={move}
+      />
+      {cardView}
+    </div>
+  ) : (
     <div className="scrollbar-gutter-both min-h-0 min-w-0 flex-1 overflow-y-auto">
-      {cardOpen ? (
-        <div className="mx-auto w-full max-w-3xl px-6 pt-4 pb-12">
-          <InboxCard
-            key={card.row.key}
-            model={card}
-            keybindings={props.keybindings}
-            tabLabel={props.tabLabel}
-            position={{ index: Math.max(index, 0), count: rows.length }}
-            highlighted={ui.highlighted}
-            detailsHidden={detailsHidden}
-            replyOpen={ui.replyOpen}
-            onReplyOpenChange={(open) => setUi({ replyOpen: open })}
-            priorityMenuOpen={ui.priorityMenuOpen}
-            onPriorityMenuOpenChange={(open) => setUi({ priorityMenuOpen: open })}
-            laterMenuOpen={ui.laterMenuOpen}
-            onLaterMenuOpenChange={(open) => setUi({ laterMenuOpen: open })}
-            onChoose={choose}
-            onBack={props.onBack}
-            onMove={move}
-            onOpenThread={() => props.onOpenThread(card.row)}
-          />
-        </div>
-      ) : (
-        <InboxList
-          rows={rows}
-          selectedKey={props.selectedKey}
-          showUrgentHeading={props.showUrgentHeading}
-          onOpen={props.onOpen}
-        />
-      )}
+      <InboxList
+        rows={rows}
+        selectedKey={props.selectedKey}
+        showUrgentHeading={props.showUrgentHeading}
+        onOpen={props.onOpen}
+      />
     </div>
   );
 }
