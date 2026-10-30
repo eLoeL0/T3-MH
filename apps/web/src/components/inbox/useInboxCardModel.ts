@@ -1,5 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
+import { type InboxRow, runChangedFiles } from "@t3tools/client-runtime/state/inbox";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -99,6 +99,7 @@ function option(
     readonly recommended?: boolean;
     readonly description?: string | null;
     readonly selected?: boolean;
+    readonly opensReply?: boolean;
   } = {},
 ): Omit<InboxCardOption, "number"> {
   return {
@@ -107,17 +108,27 @@ function option(
     recommended: extra.recommended ?? false,
     description: extra.description ?? null,
     selected: extra.selected ?? false,
+    ...(extra.opensReply ? { opensReply: true } : {}),
   };
+}
+
+function mergeItReply(branch: string): string {
+  return `${inboxOptionReply({ number: 1, text: "Merge it", recommended: true })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
 }
 
 /**
  * What the focused card shows and does. `onActed` runs after an action that takes the row out of
- * its tab, so the page can select the row that takes its place.
+ * its tab, so the page can show the row that takes its place. `onSendUndone` runs when a held
+ * send is taken back, so the page can show that row's card again.
  */
 export function useInboxCardModel(
   row: InboxRow | null,
-  onActed: () => void,
+  callbacks: {
+    readonly onActed: () => void;
+    readonly onSendUndone: (key: string) => void;
+  },
 ): InboxCardModel | null {
+  const { onActed, onSendUndone } = callbacks;
   const thread = row?.thread ?? null;
   const threadRef = thread ? scopeThreadRef(thread.environmentId, thread.id) : null;
   const kind = row ? cardKind(row) : null;
@@ -148,43 +159,50 @@ export function useInboxCardModel(
     void operation.then((result) => reportFailure(failureTitle, result));
   };
 
-  const sendReply = (text: string, label: string, plan?: { readonly planId: PlanId }) => {
+  /** `what` names the answer in the toast: "Option 2" or "Reply". */
+  const sendReply = (text: string, what: string, plan?: { readonly planId: PlanId }) => {
     const message = inboxBriefMessage(text);
     const interactionMode = plan ? "default" : thread.interactionMode;
+    const key = row.key;
     holdInboxSend({
-      label,
-      send: () => {
-        void (async () => {
-          const createdAt = new Date().toISOString();
-          if (interactionMode !== thread.interactionMode) {
-            const modeResult = await setInteractionMode({
-              environmentId,
-              input: { threadId, interactionMode, createdAt },
-            });
-            if (modeResult._tag === "Failure") return;
-          }
-          await startTurn({
+      label: `${what} sent → ${thread.title} · Z undo`,
+      key,
+      send: async () => {
+        const createdAt = new Date().toISOString();
+        if (interactionMode !== thread.interactionMode) {
+          const modeResult = await setInteractionMode({
             environmentId,
-            input: {
-              threadId,
-              message: {
-                messageId: newMessageId(),
-                role: "user",
-                text: message.text,
-                context: message.context,
-                attachments: [],
-              },
-              modelSelection: thread.modelSelection,
-              runtimeMode: thread.runtimeMode,
-              interactionMode,
-              ...(plan ? { sourceProposedPlan: { threadId, planId: plan.planId } } : {}),
-              createdAt,
-            },
+            input: { threadId, interactionMode, createdAt },
           });
-        })();
+          if (modeResult._tag === "Failure") {
+            reportFailure("Failed to send the answer", modeResult);
+            return;
+          }
+        }
+        const result = await startTurn({
+          environmentId,
+          input: {
+            threadId,
+            message: {
+              messageId: newMessageId(),
+              role: "user",
+              text: message.text,
+              context: message.context,
+              attachments: [],
+            },
+            modelSelection: thread.modelSelection,
+            runtimeMode: thread.runtimeMode,
+            interactionMode,
+            ...(plan ? { sourceProposedPlan: { threadId, planId: plan.planId } } : {}),
+            createdAt,
+          },
+        });
+        reportFailure("Failed to send the answer", result);
       },
+      onUndo: () => onSendUndone(key),
     });
-    if (row.tab !== "in-progress") onActed();
+    // Only Needs you moves on: an answer from another tab keeps its card open.
+    if (row.tab === "needs-you") onActed();
   };
 
   const requests = projection ? derivePendingThreadRequests(projection) : null;
@@ -248,7 +266,7 @@ export function useInboxCardModel(
         : kind === "queued" || kind === "start-failed"
           ? "The task has not started yet."
           : null,
-    run: (text) => sendReply(text, text.length > 40 ? `${text.slice(0, 40)}…` : text),
+    run: (text) => sendReply(text, "Reply"),
   };
 
   const later: InboxCardAction<string> = {
@@ -446,7 +464,7 @@ export function useInboxCardModel(
                 sendReply(
                   resolvePlanFollowUpSubmission({ draftText: "", planMarkdown: plan.planMarkdown })
                     .text,
-                  "Implement the plan",
+                  "Option 1",
                   { planId: plan.id },
                 ),
               { recommended: true },
@@ -459,10 +477,8 @@ export function useInboxCardModel(
     const report = parseAgentReport(
       lastMessage?.type === "assistant_message" ? lastMessage.text : "",
     );
-    const pickOption = (entry: AgentReportOption) => {
-      const text = inboxOptionReply(entry);
-      sendReply(text, text);
-    };
+    const pickOption = (entry: AgentReportOption) =>
+      sendReply(inboxOptionReply(entry), `Option ${entry.number}`);
     const failed = row.reason === "failed" || row.reason === "limited";
     const fallback =
       report.options.length > 0
@@ -472,21 +488,17 @@ export function useInboxCardModel(
         : failed
           ? [
               row.reason === "limited"
-                ? option("Continue", () => sendReply("Continue.", "Continue"), {
+                ? option("Continue", () => sendReply("Continue.", "Option 1"), {
                     recommended: true,
                   })
-                : option("Try again", () => sendReply("Try again.", "Try again"), {
+                : option("Try again", () => sendReply("Try again.", "Option 1"), {
                     recommended: true,
                   }),
             ]
-          : thread.branch !== null && thread.worktreePath !== null
-            ? [
-                option(
-                  "Ship it",
-                  () => pickOption({ number: 1, text: "Ship it", recommended: true }),
-                  { recommended: true },
-                ),
-              ]
+          : thread.branch !== null &&
+              thread.worktreePath !== null &&
+              runChangedFiles(projection?.checkpoints ?? [], thread.latestRun?.runId ?? null)
+            ? mergeOffer(thread.branch)
             : [];
     return {
       headline: report.headline ?? thread.title,
@@ -499,5 +511,13 @@ export function useInboxCardModel(
             : null,
       options: numbered(fallback),
     };
+  }
+
+  /** The app's own offer when a worktree run ends with no options. The agent does the merge. */
+  function mergeOffer(branch: string) {
+    return [
+      option("Merge it", () => sendReply(mergeItReply(branch), "Option 1"), { recommended: true }),
+      option("Change something first", () => {}, { opensReply: true }),
+    ];
   }
 }
