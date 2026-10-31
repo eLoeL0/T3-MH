@@ -195,6 +195,8 @@ export function InboxReplyComposer(props: {
     threadPullRequests: undefined,
     planModeUiEnabled: false,
     compactSlashCommandAvailable: false,
+    sideChatAvailable: false,
+    sideChatDisabledReason: null,
     selectedProvider: providerEntry?.driverKind ?? ProviderDriverKind.make("unconfigured"),
     selectedProviderSkills: skills,
     selectedProviderSlashCommands: slashCommands,
