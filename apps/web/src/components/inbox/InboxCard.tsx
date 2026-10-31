@@ -133,7 +133,7 @@ export function InboxCard(props: {
   return (
     <article
       aria-label={`Card: ${thread.title}`}
-      className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border bg-accent/60 p-5 shadow-sm"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-sm"
     >
       <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
         <h2 className="text-2xl font-semibold tracking-tight text-foreground">{thread.title}</h2>
