@@ -3450,7 +3450,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton ? (
-                  <div className={props.dense ? "order-1" : "me-2"}>{composerAttachButton}</div>
+                  <div
+                    className={
+                      props.dense ? "order-1 flex h-8 items-center [&_svg]:translate-y-0" : "me-2"
+                    }
+                  >
+                    {composerAttachButton}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
