@@ -4,7 +4,7 @@ import { buildInboxView, type InboxView } from "@t3tools/client-runtime/state/in
 import { useQuietThreadShells, useServerConfigs } from "../../state/entities";
 import { useUiStateStore } from "../../uiStateStore";
 import {
-  isSidebarSubagentThread,
+  isSidebarHiddenThread,
   resolveThreadLastVisitedAt,
   useSnoozeWakeClock,
 } from "../Sidebar.logic";
@@ -21,7 +21,7 @@ export function useInboxView(): InboxView {
   const serverConfigs = useServerConfigs();
   const now = useSnoozeWakeClock(shells);
   const hiddenKeys = useHeldInboxKeys();
-  const threads = shells.filter((thread) => !isSidebarSubagentThread(thread));
+  const threads = shells.filter((thread) => !isSidebarHiddenThread(thread));
   const projectOrderByEnvironment = new Map<string, ReadonlyArray<string>>();
   for (const [environmentId, config] of serverConfigs) {
     projectOrderByEnvironment.set(environmentId, config.settings.inboxProjectOrder);
