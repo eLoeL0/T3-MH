@@ -49,7 +49,7 @@ import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
@@ -69,6 +69,7 @@ import {
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
+  LayoutGridIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -233,7 +234,9 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
 import { Button } from "./ui/button";
+import { isMobileViewport } from "./ui/sidebar";
 import { stackedThreadToast, toastManager } from "./ui/toast";
+import { toggleSessionGrid } from "../sessionGridActions";
 import { suggestAppAccessForRemote } from "./sourceControlAppAccessToast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
 import { ComposerHandleContext, useComposerHandleContext } from "../composerHandleContext";
@@ -376,6 +379,7 @@ function OpenCommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const navigate = useNavigate();
+  const router = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
   // Keyed by palette session: the intent and restored search only seed this
@@ -1492,6 +1496,20 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.pullRequest className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/pull-requests", search: readPullRequestListPreferences() });
+      },
+    });
+  }
+
+  if (!isMobileViewport()) {
+    actionItems.push({
+      kind: "action",
+      value: "action:toggle-session-grid",
+      searchTerms: ["grid", "session grid", "side by side", "panes", "split sessions"],
+      title: "Toggle session grid",
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "grid.toggle",
+      run: async () => {
+        toggleSessionGrid(router);
       },
     });
   }

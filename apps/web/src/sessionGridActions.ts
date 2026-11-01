@@ -1,0 +1,56 @@
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { AnyRouter } from "@tanstack/react-router";
+import { flushSync } from "react-dom";
+
+import { isMobileViewport } from "./components/ui/sidebar";
+import { toastManager } from "./components/ui/toast";
+import { useComposerDraftStore } from "./composerDraftStore";
+import { resolveGridToggle } from "./sessionGrid.logic";
+import { useSessionGridStore } from "./sessionGridStore";
+import { readShownGridKeys, useSidebarOrderStore } from "./sidebarOrderStore";
+import {
+  buildThreadRouteParams,
+  resolveActiveThreadRouteRef,
+  resolveThreadRouteTarget,
+} from "./threadRoutes";
+
+export function readRouteThreadKey(router: AnyRouter): string | null {
+  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
+  const draft =
+    target?.kind === "draft"
+      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
+      : null;
+  const ref = resolveActiveThreadRouteRef(target, draft);
+  return ref === null ? null : scopedThreadKey(ref);
+}
+
+export function toggleSessionGrid(router: AnyRouter): void {
+  if (isMobileViewport() || !useSidebarOrderStore.getState().published) return;
+  const grid = useSessionGridStore.getState();
+  const routeKey = readRouteThreadKey(router);
+  const toggle = resolveGridToggle({ open: grid.open, shown: readShownGridKeys(), routeKey });
+  if (toggle.hint) {
+    grid.setOpen(false);
+    toastManager.add({
+      type: "info",
+      title: "No sessions in the grid",
+      description: 'Hover a session in the sidebar and choose "Add to grid".',
+    });
+    return;
+  }
+  if (!toggle.open) {
+    grid.setOpen(false);
+    return;
+  }
+  // Opening freezes the sidebar, and only the frozen order says which sessions are shown.
+  flushSync(() => grid.setOpen(true));
+  const { navigateTo } = resolveGridToggle({
+    open: false,
+    shown: readShownGridKeys(),
+    routeKey,
+  });
+  const ref = navigateTo === null ? null : parseScopedThreadKey(navigateTo);
+  if (ref !== null) {
+    void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  }
+}
