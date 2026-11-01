@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  applySidebarDividerOrder,
   placeSidebarDividers,
   resolveSidebarDividerAnchor,
   type SidebarDivider,
@@ -47,5 +48,30 @@ describe("resolveSidebarDividerAnchor", () => {
 
   it("anchors nothing in an empty list", () => {
     expect(resolveSidebarDividerAnchor([], 5)).toEqual({ beforeKey: null, afterKey: null });
+  });
+});
+
+describe("applySidebarDividerOrder", () => {
+  const line = (id: string): SidebarDivider => ({ ...divider(null, null), id });
+  const row = (key: string) => ({ kind: "thread", key, section: "active" }) as const;
+  const item = (id: string) => ({ kind: "divider", id }) as const;
+
+  it("stores new gaps and order, skipping shelves and keeping lines outside the list", () => {
+    const applied = applySidebarDividerOrder(
+      [line("hidden"), line("one"), line("two")],
+      [
+        row("a"),
+        item("two"),
+        item("one"),
+        row("b"),
+        { kind: "marker", marker: "settled-header" },
+        row("s"),
+      ],
+    );
+    expect(applied.map(({ id, beforeKey, afterKey }) => [id, beforeKey, afterKey])).toEqual([
+      ["hidden", null, null],
+      ["two", "b", "a"],
+      ["one", "b", "a"],
+    ]);
   });
 });
