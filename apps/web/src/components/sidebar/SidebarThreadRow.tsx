@@ -43,6 +43,7 @@ import {
   CircleDotDashedIcon,
   ClockIcon,
   GitBranchIcon,
+  LayoutGridIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -68,6 +69,7 @@ import {
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
+import { useSessionGridStore } from "../../sessionGridStore";
 import { useThreadColorStore } from "../../threadColorStore";
 import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
@@ -272,6 +274,38 @@ function ThreadColorSwatches({ threadKey }: { threadKey: string }) {
   );
 }
 
+function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
+  const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
+  const toggleMember = useSessionGridStore((store) => store.toggleMember);
+  return (
+    <button
+      type="button"
+      aria-pressed={isMember}
+      onPointerDown={stopRowPropagation}
+      onKeyDown={stopRowPropagation}
+      onClick={(event) => {
+        event.stopPropagation();
+        toggleMember(threadKey);
+      }}
+      className="flex w-full cursor-pointer items-center gap-2 border-t border-border/60 pt-2 pl-0.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
+    >
+      <LayoutGridIcon aria-hidden className="size-3 shrink-0" />
+      {isMember ? "Remove from grid" : "Add to grid"}
+    </button>
+  );
+}
+
+function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
+  const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
+  return isMember ? (
+    <LayoutGridIcon
+      aria-label="In session grid"
+      role="img"
+      className="size-3 shrink-0 text-muted-foreground/65"
+    />
+  ) : null;
+}
+
 function SidebarThreadTooltip({
   thread,
   project,
@@ -328,6 +362,9 @@ function SidebarThreadTooltip({
                 <ThreadPullRequestsMiniList pullRequests={thread.pullRequests} />
               </div>
             ) : null}
+            <SessionGridMemberButton
+              threadKey={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
+            />
             <ThreadColorSwatches
               threadKey={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
             />
@@ -1354,6 +1391,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {title}
               {multiline ? titleLineProviderStack : null}
               {pinIndicator}
+              <SessionGridMemberMarker threadKey={threadKey} />
               {multiline ? null : terminalStatusIcon}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
@@ -1538,6 +1576,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
               {pinIndicator}
+              <SessionGridMemberMarker threadKey={threadKey} />
               {props.projectDisplayName ? (
                 <span
                   className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
