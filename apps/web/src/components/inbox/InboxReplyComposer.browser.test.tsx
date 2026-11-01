@@ -120,7 +120,7 @@ describe("InboxReplyComposer", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect.element(page.getByRole("option", { name: /babysit/i })).not.toBeInTheDocument();
-    await expect.element(editor().getByText("Babysit")).toBeVisible();
+    await expect.element(editor().getByText("babysit")).toBeVisible();
     expect(onSend).not.toHaveBeenCalled();
 
     await userEvent.keyboard("the PR{Enter}");
