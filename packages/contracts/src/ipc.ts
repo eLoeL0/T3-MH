@@ -282,6 +282,12 @@ export interface DesktopUpdateState {
   errorContext: "check" | "download" | "install" | null;
   canRetry: boolean;
   notAppliedVersion?: string;
+  /** Who publishes this fork build's updates. Null on every other build. */
+  releasedBy: string | null;
+  automaticChecksEnabled: boolean;
+  upstreamNoticeEnabled: boolean;
+  upstreamRelease: { version: string; url: string } | null;
+  isForkBuild: boolean;
 }
 
 export interface DesktopUpdateReleaseNote {
@@ -323,6 +329,11 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   errorContext: Schema.NullOr(Schema.Literals(["check", "download", "install"])),
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
+  releasedBy: Schema.NullOr(Schema.String),
+  automaticChecksEnabled: Schema.Boolean,
+  upstreamNoticeEnabled: Schema.Boolean,
+  upstreamRelease: Schema.NullOr(Schema.Struct({ version: Schema.String, url: Schema.String })),
+  isForkBuild: Schema.Boolean,
 });
 
 export const DesktopCliCommandStateSchema = Schema.Struct({
@@ -1111,6 +1122,8 @@ export interface DesktopBridge {
     channel: DesktopUpdateChannel,
     minimumVersion?: string,
   ) => Promise<DesktopUpdateState>;
+  setAutomaticUpdateChecks: (enabled: boolean) => Promise<DesktopUpdateState>;
+  setUpstreamReleaseNotice: (enabled: boolean) => Promise<DesktopUpdateState>;
   checkForUpdate: () => Promise<DesktopUpdateCheckResult>;
   downloadUpdate: () => Promise<DesktopUpdateActionResult>;
   /** With a version, installs only that downloaded build. */

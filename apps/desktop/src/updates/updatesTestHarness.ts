@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -40,12 +41,18 @@ export interface UpdatesHarnessOptions {
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
+  /** Ships `fork-update.json`, as a fork build does. */
+  readonly forkUpdateConfig?: { readonly repository: string; readonly releasedBy: string };
+  readonly savedSettings?: Partial<DesktopAppSettings.DesktopSettings>;
+  /** Tag that upstream's `releases/latest` answers with. Without it the request fails. */
+  readonly upstreamTag?: string;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let checkCount = 0;
   let quitAndInstallCount = 0;
   let downloadCount = 0;
+  let upstreamRequestCount = 0;
   let allowDowngrade = false;
   const checkAllowedDowngrade: boolean[] = [];
   let fullChangelog = false;
@@ -198,10 +205,15 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     ...(options.savedChannel === undefined
       ? {}
       : { updateChannel: options.savedChannel, updateChannelConfiguredByUser: true }),
+    ...options.savedSettings,
   };
   const setUpdateChannelError = options.setUpdateChannelError;
   const layerSettings =
-    setUpdateChannelError || options.beforeSetUpdateChannel || options.savedChannel
+    setUpdateChannelError ||
+    options.beforeSetUpdateChannel ||
+    options.savedChannel ||
+    options.savedSettings ||
+    options.forkUpdateConfig
       ? Layer.succeed(DesktopAppSettings.DesktopAppSettings, {
           get: Effect.sync(() => testSettings),
           load: Effect.sync(() => testSettings),
@@ -224,6 +236,16 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
                     }),
                   ),
                 ),
+          setAutomaticUpdateChecks: (enabled) =>
+            Effect.sync(() => {
+              testSettings = { ...testSettings, automaticUpdateChecksEnabled: enabled };
+              return { settings: testSettings, changed: true };
+            }),
+          setUpstreamReleaseNotice: (enabled) =>
+            Effect.sync(() => {
+              testSettings = { ...testSettings, upstreamReleaseNoticeEnabled: enabled };
+              return { settings: testSettings, changed: true };
+            }),
           setWslBackendEnabled: () => Effect.die("unexpected WSL backend toggle"),
           setWslDistro: () => Effect.die("unexpected WSL distro change"),
           setLocalEnvironmentEnabled: () => Effect.die("unexpected local environment toggle"),
@@ -244,6 +266,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
+      if (path === "/missing/resources/fork-update.json" && options.forkUpdateConfig) {
+        return Effect.succeed(JSON.stringify(options.forkUpdateConfig));
+      }
       return path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(
@@ -269,8 +294,24 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
   });
 
+  const layerHttpClient = Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        upstreamRequestCount += 1;
+        return HttpClientResponse.fromWeb(
+          request,
+          options.upstreamTag === undefined
+            ? new Response(null, { status: 503 })
+            : Response.json({ tag_name: options.upstreamTag }),
+        );
+      }),
+    ),
+  );
+
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(layerFileSystem),
+    Layer.provide(layerHttpClient),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerWindow),
     Layer.provideMerge(layerBackend),
@@ -297,6 +338,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     installRecords,
     previousInstallRecord: () => previousInstallRecord,
     downloadCount: () => downloadCount,
+    upstreamRequestCount: () => upstreamRequestCount,
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
     /** Whether each feed check could offer an older release, and the flag now. */

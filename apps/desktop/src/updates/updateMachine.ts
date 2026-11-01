@@ -37,6 +37,11 @@ export function createInitialDesktopUpdateState(
     message: null,
     errorContext: null,
     canRetry: false,
+    releasedBy: null,
+    automaticChecksEnabled: true,
+    upstreamNoticeEnabled: false,
+    upstreamRelease: null,
+    isForkBuild: false,
   };
 }
 
@@ -83,6 +88,24 @@ export function reduceDesktopUpdateStateOnCheckFailure(
     downloadPercent: null,
     errorContext: "check",
     canRetry: true,
+  };
+}
+
+/** Undoes `reduceDesktopUpdateStateOnCheckStart`, so a failed background check shows nothing. */
+export function reduceDesktopUpdateStateOnQuietCheckFailure(
+  state: DesktopUpdateState,
+  beforeCheck: DesktopUpdateState,
+): DesktopUpdateState {
+  return {
+    ...state,
+    status: beforeCheck.status,
+    checkedAt: beforeCheck.checkedAt,
+    releaseNotes: beforeCheck.releaseNotes,
+    omittedReleaseCount: beforeCheck.omittedReleaseCount,
+    message: beforeCheck.message,
+    downloadPercent: beforeCheck.downloadPercent,
+    errorContext: beforeCheck.errorContext,
+    canRetry: beforeCheck.canRetry,
   };
 }
 
