@@ -4,6 +4,7 @@ import { ArrowRightIcon } from "lucide-react";
 import {
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateReleaseUrl,
+  getForkUpdateTitle,
 } from "./desktopUpdate.logic";
 import { toastManager } from "./ui/toast";
 
@@ -44,11 +45,64 @@ function ReleaseNotesLink({
   );
 }
 
+const UPSTREAM_NOTICE_DISMISSED_KEY = "t3code:upstream-release-notice-dismissed";
+let shownUpstreamVersion: string | null = null;
+
+function readDismissedUpstreamVersion(): string | null {
+  try {
+    return localStorage.getItem(UPSTREAM_NOTICE_DISMISSED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveDismissedUpstreamVersion(version: string): void {
+  try {
+    localStorage.setItem(UPSTREAM_NOTICE_DISMISSED_KEY, version);
+  } catch {
+    // Without storage the notice returns on the next launch, which is harmless.
+  }
+}
+
+export function showUpstreamReleaseToast(
+  shell: DesktopUpdateShell,
+  release: NonNullable<DesktopUpdateState["upstreamRelease"]>,
+): void {
+  if (
+    shownUpstreamVersion === release.version ||
+    readDismissedUpstreamVersion() === release.version
+  ) {
+    return;
+  }
+  shownUpstreamVersion = release.version;
+  toastManager.add({
+    type: "info",
+    timeout: 0,
+    title: "Official T3 Code has a new release",
+    description: (
+      <>
+        Version {release.version}
+        <ReleaseNotesLink releaseUrl={release.url} shell={shell} />
+      </>
+    ),
+    data: { onClose: () => saveDismissedUpstreamVersion(release.version) },
+  });
+}
+
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  onUpdate?: () => void,
 ): void {
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
+  if (onUpdate) {
+    toastManager.add({
+      type: "success",
+      title: state.releasedBy ? getForkUpdateTitle(state.releasedBy) : "Update downloaded",
+      actionProps: { children: "Update", onClick: onUpdate },
+    });
+    return;
+  }
   toastManager.add({
     type: "success",
     title: "Update downloaded",

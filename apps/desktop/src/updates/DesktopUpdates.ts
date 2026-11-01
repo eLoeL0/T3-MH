@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { HttpClient } from "effect/http";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -34,7 +35,9 @@ import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
+import { FORK_UPDATE_CONFIG_FILE, readForkUpdateConfig } from "./forkRelease.ts";
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
+import { fetchUpstreamReleaseNotice } from "./upstreamRelease.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -47,6 +50,7 @@ import {
   reduceDesktopUpdateStateOnDownloadStart,
   reduceDesktopUpdateStateOnInstallFailure,
   reduceDesktopUpdateStateOnNoUpdate,
+  reduceDesktopUpdateStateOnQuietCheckFailure,
   reduceDesktopUpdateStateOnUpdateAvailable,
   resolveNotAppliedInstallVersion,
 } from "./updateMachine.ts";
@@ -55,6 +59,8 @@ const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
 const AUTO_UPDATE_POLL_INTERVAL = "4 minutes";
+const FORK_UPDATE_POLL_INTERVAL = "6 hours";
+const UPSTREAM_NOTICE_TIMEOUT = Duration.seconds(15);
 const PREPARED_INSTALL_CHECK_WAIT = Duration.seconds(90);
 
 type UpdateAction = "check" | "download" | "install" | "install-recovery" | "channel";
@@ -190,6 +196,12 @@ export class DesktopUpdates extends Context.Service<
       options?: { readonly minimumVersion?: string | undefined },
     ) => Effect.Effect<DesktopUpdateState, DesktopUpdateSetChannelError>;
     /** `allowDowngrade` is for a guarded track switch, which checked that older release. */
+    readonly setAutomaticChecks: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopUpdateState, DesktopAppSettings.DesktopSettingsWriteError>;
+    readonly setUpstreamNotice: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopUpdateState, DesktopAppSettings.DesktopSettingsWriteError>;
     readonly check: (
       reason: string,
       options?: { readonly allowDowngrade?: boolean },
@@ -352,6 +364,16 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
+  const httpClient = yield* HttpClient.HttpClient;
+  const forkConfig = yield* readForkUpdateConfig(
+    fileSystem,
+    environment.path.join(environment.resourcesPath, FORK_UPDATE_CONFIG_FILE),
+  );
+  const isForkBuild = Option.isSome(forkConfig);
+  const forkStateFields = {
+    isForkBuild,
+    releasedBy: Option.isSome(forkConfig) ? forkConfig.value.releasedBy : null,
+  };
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
@@ -376,13 +398,14 @@ export const make = Effect.gen(function* () {
             : desktopUpdateChannelOf(environment.appVersion) === state.channel),
       ),
     );
-  const updateStateRef = yield* Ref.make<DesktopUpdateState>(
-    createInitialDesktopUpdateState(
+  const updateStateRef = yield* Ref.make<DesktopUpdateState>({
+    ...createInitialDesktopUpdateState(
       environment.appVersion,
       environment.runtimeInfo,
       environment.defaultDesktopSettings.updateChannel,
     ),
-  );
+    ...forkStateFields,
+  });
 
   const stateChanges = yield* PubSub.sliding<DesktopUpdateState>(16);
   // Serialize writes and publishes against subscription so snapshots cannot overlap the first change.
@@ -431,7 +454,10 @@ export const make = Effect.gen(function* () {
       : false;
 
   const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
-    Effect.map((appUpdateYmlConfig) => Option.isSome(appUpdateYmlConfig) || config.mockUpdates),
+    Effect.map(
+      (appUpdateYmlConfig) =>
+        Option.isSome(appUpdateYmlConfig) || config.mockUpdates || isForkBuild,
+    ),
   );
 
   const resolveDisabledReason = Effect.gen(function* () {
@@ -525,6 +551,16 @@ export const make = Effect.gen(function* () {
           ElectronUpdaterCheckForUpdatesError: Effect.fn(
             "desktop.updates.handleCheckForUpdatesFailure",
           )(function* (error) {
+            if (isForkBuild && (reason === "startup" || reason === "poll")) {
+              yield* updateState((current) =>
+                reduceDesktopUpdateStateOnQuietCheckFailure(current, state),
+              );
+              yield* logUpdaterWarning("background update check failed", {
+                errorTag: error._tag,
+                cause: describeUpdateErrorCause(error.cause),
+              });
+              return true;
+            }
             const failedAt = yield* currentIsoTimestamp;
             yield* updateState((current) =>
               reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
@@ -656,9 +692,12 @@ export const make = Effect.gen(function* () {
   );
 
   const baseUpdateState = (channel: DesktopUpdateChannel, disabledReason: Option.Option<string>) =>
-    Ref.get(notAppliedVersionRef).pipe(
-      Effect.map((notAppliedVersion) => ({
+    Effect.all([Ref.get(notAppliedVersionRef), desktopSettings.get]).pipe(
+      Effect.map(([notAppliedVersion, settings]) => ({
         ...createBaseUpdateState(channel, disabledReason, environment),
+        ...forkStateFields,
+        automaticChecksEnabled: settings.automaticUpdateChecksEnabled,
+        upstreamNoticeEnabled: settings.upstreamReleaseNoticeEnabled,
         ...Option.match(notAppliedVersion, {
           onNone: () => ({}),
           onSome: (version) => ({ notAppliedVersion: version }),
@@ -839,9 +878,37 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const refreshUpstreamRelease = fetchUpstreamReleaseNotice(environment.appVersion).pipe(
+    Effect.provideService(HttpClient.HttpClient, httpClient),
+    Effect.timeoutOption(UPSTREAM_NOTICE_TIMEOUT),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => logUpdaterWarning("the upstream release check timed out"),
+        onSome: (upstreamRelease) =>
+          updateState((state) => ({ ...state, upstreamRelease })).pipe(Effect.asVoid),
+      }),
+    ),
+    Effect.catch((error) =>
+      logUpdaterWarning("could not check for an upstream release", {
+        cause: describeUpdateErrorCause(error),
+      }),
+    ),
+  );
+
+  const runScheduledCheck = Effect.fn("desktop.updates.runScheduledCheck")(function* (
+    reason: "startup" | "poll",
+  ) {
+    if (isForkBuild) {
+      const settings = yield* desktopSettings.get;
+      if (settings.upstreamReleaseNoticeEnabled) yield* refreshUpstreamRelease;
+      if (!settings.automaticUpdateChecksEnabled) return;
+    }
+    yield* checkForUpdates(reason);
+  });
+
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
     yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
-      Effect.andThen(checkForUpdates("startup")),
+      Effect.andThen(runScheduledCheck("startup")),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.void;
@@ -855,8 +922,8 @@ export const make = Effect.gen(function* () {
       }),
       Effect.forkScoped,
     );
-    yield* Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(
-      Effect.andThen(checkForUpdates("poll")),
+    yield* Effect.sleep(isForkBuild ? FORK_UPDATE_POLL_INTERVAL : AUTO_UPDATE_POLL_INTERVAL).pipe(
+      Effect.andThen(runScheduledCheck("poll")),
       Effect.forever,
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
@@ -1091,8 +1158,9 @@ export const make = Effect.gen(function* () {
       }
 
       const settings = yield* desktopSettings.get;
+      const channel = isForkBuild ? "latest" : settings.updateChannel;
       const disabledReason = yield* resolveDisabledReason;
-      yield* setState(yield* baseUpdateState(settings.updateChannel, disabledReason));
+      yield* setState(yield* baseUpdateState(channel, disabledReason));
       if (Option.isSome(disabledReason)) {
         return;
       }
@@ -1100,7 +1168,7 @@ export const make = Effect.gen(function* () {
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
-      yield* applyAutoUpdaterChannel(settings.updateChannel);
+      yield* applyAutoUpdaterChannel(channel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
@@ -1141,6 +1209,7 @@ export const make = Effect.gen(function* () {
       options?: { readonly minimumVersion?: string | undefined },
     ) {
       yield* Effect.annotateCurrentSpan({ channel: nextChannel });
+      if (isForkBuild) return yield* Ref.get(updateStateRef);
       // A background check holds the updater only briefly, so wait it out instead of refusing.
       const activeAction = yield* tryStartChannelChange.pipe(
         Effect.repeat({
@@ -1194,6 +1263,24 @@ export const make = Effect.gen(function* () {
         );
         return yield* Ref.get(updateStateRef);
       }).pipe(Effect.ensuring(finishUpdateAction("channel")));
+    }),
+    setAutomaticChecks: Effect.fn("desktop.updates.setAutomaticChecks")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+      yield* desktopSettings.setAutomaticUpdateChecks(enabled);
+      return yield* updateState((state) => ({ ...state, automaticChecksEnabled: enabled }));
+    }),
+    setUpstreamNotice: Effect.fn("desktop.updates.setUpstreamNotice")(function* (enabled) {
+      yield* Effect.annotateCurrentSpan({ enabled });
+      yield* desktopSettings.setUpstreamReleaseNotice(enabled);
+      yield* updateState((state) => ({
+        ...state,
+        upstreamNoticeEnabled: enabled,
+        upstreamRelease: enabled ? state.upstreamRelease : null,
+      }));
+      if (enabled && isForkBuild && (yield* Ref.get(updaterConfiguredRef))) {
+        yield* refreshUpstreamRelease;
+      }
+      return yield* Ref.get(updateStateRef);
     }),
     check: Effect.fn("desktop.updates.check")(function* (
       reason: string,

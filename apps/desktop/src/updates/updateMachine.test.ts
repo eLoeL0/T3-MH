@@ -8,6 +8,7 @@ import {
   reduceDesktopUpdateStateOnDownloadFailure,
   reduceDesktopUpdateStateOnInstallFailure,
   reduceDesktopUpdateStateOnNoUpdate,
+  reduceDesktopUpdateStateOnQuietCheckFailure,
 } from "./updateMachine.ts";
 
 const runtimeInfo = {
@@ -17,6 +18,26 @@ const runtimeInfo = {
 } as const;
 
 describe("updateMachine", () => {
+  it("undoes the check start on a quiet failure and keeps settings changed since", () => {
+    const beforeCheck = {
+      ...createInitialDesktopUpdateState("1.0.0", runtimeInfo, "latest"),
+      enabled: true,
+      status: "available" as const,
+      availableVersion: "1.1.0",
+      releaseNotes: [{ version: "1.1.0", items: ["fix"], totalItems: 1 }],
+      canRetry: false,
+      checkedAt: "2026-11-01T08:00:00.000Z",
+    };
+    const checking = reduceDesktopUpdateStateOnCheckStart(beforeCheck, "2026-11-01T09:00:00.000Z");
+
+    const restored = reduceDesktopUpdateStateOnQuietCheckFailure(
+      { ...checking, automaticChecksEnabled: false },
+      beforeCheck,
+    );
+
+    expect(restored).toEqual({ ...beforeCheck, automaticChecksEnabled: false });
+  });
+
   it("preserves an already-downloaded update while checking the feed", () => {
     const downloadedState = {
       ...createInitialDesktopUpdateState("1.0.0", runtimeInfo, "latest"),
