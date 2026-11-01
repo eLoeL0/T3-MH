@@ -69,6 +69,8 @@ import {
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
+import { useRouter } from "@tanstack/react-router";
+import { removeGridSession } from "../../sessionGridActions";
 import { useSessionGridStore } from "../../sessionGridStore";
 import { useThreadColorStore } from "../../threadColorStore";
 import { PROJECT_ICON_COLORS } from "../../projectIconColors";
@@ -276,7 +278,7 @@ function ThreadColorSwatches({ threadKey }: { threadKey: string }) {
 
 function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
   const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
-  const toggleMember = useSessionGridStore((store) => store.toggleMember);
+  const router = useRouter();
   return (
     <button
       type="button"
@@ -285,7 +287,8 @@ function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
       onKeyDown={stopRowPropagation}
       onClick={(event) => {
         event.stopPropagation();
-        toggleMember(threadKey);
+        if (isMember) removeGridSession(router, threadKey);
+        else useSessionGridStore.getState().toggleMember(threadKey);
       }}
       className="flex w-full cursor-pointer items-center gap-2 border-t border-border/60 pt-2 pl-0.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
     >

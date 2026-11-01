@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { isMobileViewport } from "./components/ui/sidebar";
 import { toastManager } from "./components/ui/toast";
 import { useComposerDraftStore } from "./composerDraftStore";
-import { resolveGridToggle } from "./sessionGrid.logic";
+import { isGridActive, resolveGridRemoval, resolveGridToggle } from "./sessionGrid.logic";
 import { useSessionGridStore } from "./sessionGridStore";
 import { readShownGridKeys, useSidebarOrderStore } from "./sidebarOrderStore";
 import {
@@ -53,4 +53,32 @@ export function toggleSessionGrid(router: AnyRouter): void {
   if (ref !== null) {
     void router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
   }
+}
+
+export function removeGridSession(router: AnyRouter, threadKey: string): void {
+  const grid = useSessionGridStore.getState();
+  const shown = readShownGridKeys();
+  const routeKey = readRouteThreadKey(router);
+  const { navigateTo, close } = resolveGridRemoval({
+    threadKey,
+    active: isGridActive({ open: grid.open, shownKeys: shown, routeKey }),
+    shown,
+    routeKey,
+  });
+  if (close) grid.setOpen(false);
+  const ref = navigateTo === null ? null : parseScopedThreadKey(navigateTo);
+  if (ref === null) {
+    grid.toggleMember(threadKey);
+    return;
+  }
+  void router
+    .navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(ref),
+      replace: true,
+    })
+    .then(() => {
+      const current = useSessionGridStore.getState();
+      if (current.members.includes(threadKey)) current.toggleMember(threadKey);
+    });
 }

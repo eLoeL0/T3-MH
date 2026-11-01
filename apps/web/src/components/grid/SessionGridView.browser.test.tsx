@@ -1,0 +1,322 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "../../index.css";
+
+import { act, render } from "../../../test/render";
+import { attachTimelineViewport } from "../chat/timelineViewport";
+import { ComposerHandleContext } from "../../composerHandleContext";
+import { removeGridSession } from "../../sessionGridActions";
+import { useSessionGridStore } from "../../sessionGridStore";
+import { clearSidebarOrder, publishSidebarOrder } from "../../sidebarOrderStore";
+import { threadColorCss, useThreadColorStore } from "../../threadColorStore";
+import { ThreadRouteView } from "../ThreadRouteView";
+import { SessionGridView } from "./SessionGridView";
+
+const mocks = vi.hoisted(() => ({
+  renders: new Map<string, number>(),
+  sharedComposerRef: { current: null },
+}));
+
+vi.mock("../ChatView", async () => {
+  const { use } = await import("react");
+  const { BackgroundThreadContext } = await import("../chat/backgroundThread");
+  const { ComposerHandleContext } = await import("../../composerHandleContext");
+  return {
+    default: function MockChatView(props: { threadId: string; gridPane?: unknown }) {
+      const background = use(BackgroundThreadContext);
+      const composerRef = use(ComposerHandleContext);
+      mocks.renders.set(props.threadId, (mocks.renders.get(props.threadId) ?? 0) + 1);
+      return (
+        <textarea
+          aria-label={`composer ${props.threadId}`}
+          data-background={String(background)}
+          data-grid-pane={String(props.gridPane !== undefined)}
+          data-shared-composer={String(composerRef === mocks.sharedComposerRef)}
+        />
+      );
+    },
+  };
+});
+
+const key = (thread: string) =>
+  scopedThreadKey(scopeThreadRef(EnvironmentId.make("env"), ThreadId.make(thread)));
+
+async function setup(input: {
+  members: string[];
+  order?: string[];
+  rows?: number;
+  cols?: number;
+  open?: boolean;
+}) {
+  await page.viewport(1400, 900);
+  mocks.renders.clear();
+  const members = input.members.map(key);
+  const orderKeys = (input.order ?? input.members).map(key);
+  useThreadColorStore.setState({ colors: {} });
+  useSessionGridStore.setState({
+    members,
+    rows: input.rows ?? 2,
+    cols: input.cols ?? 2,
+    open: input.open ?? true,
+  });
+  clearSidebarOrder();
+  publishSidebarOrder({ orderKeys, existingKeys: new Set(orderKeys), locations: new Map() });
+}
+
+const pane = (container: HTMLElement, thread: string) =>
+  container.querySelector<HTMLElement>(`[data-session-grid-pane="${key(thread)}"]`)!;
+const panes = (container: HTMLElement) =>
+  [...container.querySelectorAll<HTMLElement>("[data-session-grid-pane]")].map(
+    (element) => element.dataset.sessionGridPane,
+  );
+
+function sizedContainer(width: number) {
+  const container = document.createElement("div");
+  container.style.width = `${width}px`;
+  container.style.height = "600px";
+  return container;
+}
+
+it("places panes in sidebar order, with no empty cells and a stable DOM order", async () => {
+  await setup({ members: ["b", "a"], order: ["a", "b"] });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />, {
+    container: sizedContainer(900),
+  });
+  expect(panes(screen.container)).toEqual([key("a"), key("b")]);
+  const left = pane(screen.container, "a").getBoundingClientRect();
+  const right = pane(screen.container, "b").getBoundingClientRect();
+  expect(left.left).toBeLessThan(right.left);
+  expect(left.top).toBe(right.top);
+  // Two panes in a 2x2 pick fill one row: no placeholder and no empty space.
+  expect(right.bottom - left.top).toBeGreaterThan(500);
+
+  const nodeA = pane(screen.container, "a");
+  const composerB = screen.container.querySelector<HTMLTextAreaElement>(
+    '[aria-label="composer b"]',
+  )!;
+  composerB.focus();
+  await act(() =>
+    publishSidebarOrder({
+      orderKeys: [key("b"), key("a")],
+      existingKeys: new Set([key("a"), key("b")]),
+      locations: new Map(),
+    }),
+  );
+  // Visual order swaps, but DOM order holds, so a move cannot drop focus or reload an iframe.
+  expect(panes(screen.container)).toEqual([key("a"), key("b")]);
+  expect(pane(screen.container, "a")).toBe(nodeA);
+  expect(document.activeElement).toBe(composerB);
+  expect(pane(screen.container, "b").getBoundingClientRect().left).toBeLessThan(
+    pane(screen.container, "a").getBoundingClientRect().left,
+  );
+});
+
+it("stretches the last row to the full width", async () => {
+  await setup({ members: ["a", "b", "c", "d", "e"], rows: 2, cols: 3 });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />, {
+    container: sizedContainer(1200),
+  });
+  const firstRow = pane(screen.container, "a").getBoundingClientRect();
+  const lastRow = pane(screen.container, "d").getBoundingClientRect();
+  const end = pane(screen.container, "e").getBoundingClientRect();
+  expect(lastRow.width).toBeGreaterThan(firstRow.width);
+  expect(lastRow.top).toBeGreaterThan(firstRow.top);
+  expect(end.right).toBeCloseTo(pane(screen.container, "c").getBoundingClientRect().right, 0);
+});
+
+it("gives shortcuts to the route pane only, and to none under a modal page", async () => {
+  await setup({ members: ["a", "b"] });
+  await using screen = await render(<SessionGridView focusedKey={key("b")} background={false} />);
+  const background = (thread: string) =>
+    screen.container.querySelector<HTMLElement>(`[aria-label="composer ${thread}"]`)!.dataset
+      .background;
+  expect(pane(screen.container, "b").hasAttribute("data-focused")).toBe(true);
+  expect(pane(screen.container, "a").hasAttribute("data-focused")).toBe(false);
+  expect(background("b")).toBe("false");
+  expect(background("a")).toBe("true");
+  await screen.rerender(<SessionGridView focusedKey={key("b")} background />);
+  expect(background("b")).toBe("true");
+});
+
+it("hands the shared composer handle to the route pane only", async () => {
+  await setup({ members: ["a", "b"] });
+  function Tree({ focused }: { focused: string }) {
+    return (
+      <ComposerHandleContext value={mocks.sharedComposerRef}>
+        <SessionGridView focusedKey={key(focused)} background={false} />
+      </ComposerHandleContext>
+    );
+  }
+  await using screen = await render(<Tree focused="a" />);
+  const shared = (thread: string) =>
+    screen.container.querySelector<HTMLElement>(`[aria-label="composer ${thread}"]`)!.dataset
+      .sharedComposer;
+  expect([shared("a"), shared("b")]).toEqual(["true", "false"]);
+  await screen.rerender(<Tree focused="b" />);
+  expect([shared("a"), shared("b")]).toEqual(["false", "true"]);
+});
+
+it("shows how many sessions stay outside the grid", async () => {
+  await setup({ members: ["a", "b", "c", "d", "e", "f", "g"] });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />);
+  expect(panes(screen.container)).toHaveLength(4);
+  await expect.element(screen.getByText("+3 outside the grid")).toBeInTheDocument();
+});
+
+it("uses the session colour on the pane, and nothing without a colour", async () => {
+  await setup({ members: ["a", "b"] });
+  useThreadColorStore.setState({ colors: { [key("a")]: "rose" } });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />);
+  expect(pane(screen.container, "a").style.getPropertyValue("--session-color")).toBe(
+    threadColorCss("rose"),
+  );
+  expect(pane(screen.container, "b").style.getPropertyValue("--session-color")).toBe("");
+});
+
+it("keeps a minimum pane size and scrolls", async () => {
+  const threads = Array.from({ length: 25 }, (_, index) => `t${index}`);
+  await setup({ members: threads, rows: 5, cols: 5 });
+  await using screen = await render(<SessionGridView focusedKey={key("t0")} background={false} />, {
+    container: sizedContainer(600),
+  });
+  const box = pane(screen.container, "t0").getBoundingClientRect();
+  expect(box.width).toBeGreaterThanOrEqual(320);
+  expect(box.height).toBeGreaterThanOrEqual(240);
+  const scroller = pane(screen.container, "t0").parentElement!;
+  expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+});
+
+it("moves the route only on a user press or Tab into a pane", async () => {
+  await setup({ members: ["a", "b", "c"], rows: 2, cols: 2 });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />, {
+    router: "/env/a",
+  });
+  const pathname = () => screen.router!.state.location.pathname;
+  const composer = (thread: string) =>
+    screen.container.querySelector<HTMLTextAreaElement>(`[aria-label="composer ${thread}"]`)!;
+
+  // A pane that takes focus by itself must not move the route.
+  await act(() => composer("c").focus());
+  expect(pathname()).toBe("/env/a");
+
+  await userEvent.click(composer("b"));
+  await vi.waitFor(() => expect(pathname()).toBe("/env/b"));
+
+  await screen.rerender(<SessionGridView focusedKey={key("b")} background={false} />);
+  composer("b").focus();
+  await userEvent.tab();
+  await vi.waitFor(() => expect(pathname()).toBe("/env/c"));
+});
+
+it("re-renders only the two panes that swap focus", async () => {
+  await setup({ members: ["a", "b", "c"] });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />);
+  const before = mocks.renders.get("c");
+  const beforeA = mocks.renders.get("a") ?? 0;
+  await screen.rerender(<SessionGridView focusedKey={key("b")} background={false} />);
+  expect(mocks.renders.get("c")).toBe(before);
+  expect(mocks.renders.get("a")).toBe(beforeA + 1);
+});
+
+it("removes a pane without moving the route when it is not the focused one", async () => {
+  await setup({ members: ["a", "b"] });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />, {
+    router: "/env/a",
+  });
+  await userEvent.click(
+    pane(screen.container, "b").querySelector<HTMLElement>('[aria-label="Remove from grid"]')!,
+  );
+  expect(useSessionGridStore.getState().members).toEqual([key("a")]);
+  expect(screen.router!.state.location.pathname).toBe("/env/a");
+});
+
+function fakeRouter(thread: string) {
+  const navigate = vi.fn(async () => undefined);
+  return {
+    navigate,
+    router: {
+      navigate,
+      state: { matches: [{ params: { environmentId: "env", threadId: thread } }] },
+    } as unknown as AnyRouter,
+  };
+}
+
+it("moves the route before it drops the focused member, so the grid stays up", async () => {
+  await setup({ members: ["a", "b", "c"] });
+  const { navigate, router } = fakeRouter("b");
+  let membersAtNavigate: string[] = [];
+  navigate.mockImplementation(async () => {
+    membersAtNavigate = useSessionGridStore.getState().members;
+    return undefined;
+  });
+  removeGridSession(router, key("b"));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: { environmentId: "env", threadId: "c" },
+      replace: true,
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(useSessionGridStore.getState().members).toEqual([key("a"), key("c")]),
+  );
+  expect(membersAtNavigate).toContain(key("b"));
+  expect(useSessionGridStore.getState().open).toBe(true);
+});
+
+it("closes the grid when the last pane is removed", async () => {
+  await setup({ members: ["a"] });
+  const { navigate, router } = fakeRouter("a");
+  removeGridSession(router, key("a"));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(useSessionGridStore.getState()).toMatchObject({ members: [], open: false });
+});
+
+it("hears scroll keys in the focused pane's timeline only", async () => {
+  await setup({ members: ["a"] });
+  const makeTimeline = (focused: boolean) => {
+    const root = document.createElement("div");
+    root.dataset.sessionGridPane = "x";
+    if (focused) root.dataset.focused = "";
+    const scrollNode = root.appendChild(document.createElement("div"));
+    document.body.append(root);
+    const timeline = attachTimelineViewport(scrollNode);
+    const heard = vi.fn();
+    timeline.subscribe(heard);
+    return { root, timeline, heard };
+  };
+  const focused = makeTimeline(true);
+  const unfocused = makeTimeline(false);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+  expect(focused.heard).toHaveBeenCalledTimes(1);
+  expect(unfocused.heard).not.toHaveBeenCalled();
+  for (const timeline of [focused, unfocused]) {
+    timeline.timeline.dispose();
+    timeline.root.remove();
+  }
+});
+
+it("paints the grid only while the route is a shown pane of a published order", async () => {
+  await setup({ members: ["a", "b"] });
+  clearSidebarOrder();
+  const target = {
+    kind: "server",
+    threadRef: scopeThreadRef(EnvironmentId.make("env"), ThreadId.make("a")),
+  } as const;
+  await using screen = await render(<ThreadRouteView target={target} />);
+  expect(panes(screen.container)).toEqual([]);
+
+  const publish = (orderKeys: string[]) =>
+    act(() =>
+      publishSidebarOrder({ orderKeys, existingKeys: new Set(orderKeys), locations: new Map() }),
+    );
+  await publish([key("a"), key("b")]);
+  expect(panes(screen.container)).toEqual([key("a"), key("b")]);
+
+  // The route left the shown set: the grid must not hold on to a session it cannot show.
+  await publish([key("b")]);
+  expect(panes(screen.container)).toEqual([]);
+});

@@ -59,6 +59,21 @@ export function isSidebarFrozenForGrid(input: {
   return input.open && input.memberCount > 0;
 }
 
+/** The route must leave a removed pane first, or the grid drops out with panes left. */
+export function resolveGridRemoval(input: {
+  readonly threadKey: string;
+  readonly active: boolean;
+  readonly shown: readonly string[];
+  readonly routeKey: string | null;
+}): { readonly navigateTo: string | null; readonly close: boolean } {
+  if (!input.active || input.routeKey !== input.threadKey) {
+    return { navigateTo: null, close: false };
+  }
+  const index = input.shown.indexOf(input.threadKey);
+  const next = input.shown[index + 1] ?? input.shown[index - 1] ?? null;
+  return { navigateTo: next, close: next === null };
+}
+
 export function resolveGridToggle(input: {
   readonly open: boolean;
   readonly shown: readonly string[];

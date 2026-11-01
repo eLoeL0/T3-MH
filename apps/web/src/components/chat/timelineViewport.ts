@@ -92,6 +92,8 @@ export function attachTimelineViewport(scrollNode: HTMLElement): TimelineViewpor
       direction === null ||
       consumed ||
       !(event.target instanceof Node) ||
+      // Focus on body reaches every timeline, but only the focused grid pane owns the keys.
+      scrollNode.closest("[data-session-grid-pane]:not([data-focused])") !== null ||
       (!scrollNode.contains(event.target) &&
         event.target !== document.body &&
         event.target !== document.documentElement) ||
