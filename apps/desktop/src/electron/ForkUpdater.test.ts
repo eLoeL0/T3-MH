@@ -225,6 +225,8 @@ const withFixture = <A, E>(
                   shellEnvironmentInstalls += 1;
                   return true;
                 }),
+                awaitDiscovery: Effect.succeed(true),
+                updates: Stream.empty,
               }),
             ),
           ),
