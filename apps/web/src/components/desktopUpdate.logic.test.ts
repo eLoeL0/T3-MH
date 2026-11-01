@@ -4,6 +4,7 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import {
   canCheckForUpdate,
   getDesktopUpdateButtonTooltip,
+  getDesktopUpdateInstallConfirmationMessage,
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   resolveDesktopUpdateButtonAction,
@@ -26,7 +27,31 @@ const baseState: DesktopUpdateState = {
   message: null,
   errorContext: null,
   canRetry: false,
+  releasedBy: null,
+  automaticChecksEnabled: true,
+  upstreamNoticeEnabled: false,
+  upstreamRelease: null,
+  isForkBuild: false,
 };
+
+describe("fork update copy", () => {
+  it("names the releaser only when the build has one", () => {
+    const available = { ...baseState, status: "available", availableVersion: "1.0.1" } as const;
+    expect(getDesktopUpdateButtonTooltip({ ...available, releasedBy: "Martin" })).toBe(
+      "Martin updated the app",
+    );
+    expect(getDesktopUpdateButtonTooltip(available)).toBe("Update 1.0.1 ready to download");
+  });
+
+  it("adds the resume note to the install warning on fork builds only", () => {
+    const versions = { availableVersion: "1.0.1", downloadedVersion: "1.0.1" };
+    const upstream = getDesktopUpdateInstallConfirmationMessage(versions);
+    expect(upstream).not.toContain("Interrupted threads");
+    expect(getDesktopUpdateInstallConfirmationMessage({ ...versions, isForkBuild: true })).toBe(
+      `${upstream}\n\nInterrupted threads continue after the restart when that setting is on.`,
+    );
+  });
+});
 
 describe("desktop update button state", () => {
   it("keeps retry action available after a download error", () => {

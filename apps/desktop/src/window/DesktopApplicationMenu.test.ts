@@ -66,6 +66,8 @@ const layerDesktopUpdates = Layer.succeed(DesktopUpdates.DesktopUpdates, {
   disabledReason: Effect.succeedNone,
   configure: Effect.void,
   setChannel: () => Effect.die("unexpected setChannel"),
+  setAutomaticChecks: () => Effect.die("unexpected setAutomaticChecks"),
+  setUpstreamNotice: () => Effect.die("unexpected setUpstreamNotice"),
   check: () => Effect.die("unexpected check"),
   download: Effect.die("unexpected download"),
   install: Effect.die("unexpected install"),

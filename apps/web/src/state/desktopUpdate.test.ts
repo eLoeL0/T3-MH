@@ -22,6 +22,11 @@ const baseState: DesktopUpdateState = {
   message: null,
   errorContext: null,
   canRetry: false,
+  releasedBy: null,
+  automaticChecksEnabled: true,
+  upstreamNoticeEnabled: false,
+  upstreamRelease: null,
+  isForkBuild: false,
 };
 
 afterEach(() => {

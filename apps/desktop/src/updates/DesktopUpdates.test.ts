@@ -962,4 +962,238 @@ describe("describeUpdateErrorCause", () => {
     });
     assert.equal(DesktopUpdates.describeUpdateErrorCause(unreadable), "UnknownError");
   });
+
+  describe("fork builds", () => {
+    const forkUpdateConfig = { repository: "owner/repo", releasedBy: "Martin" };
+    const appVersion = "0.1.6-martin.41";
+    const signInMessage = "Run `gh auth login` with the account Martin invited";
+    const failingCheck = Effect.fail(
+      new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
+        channel: null,
+        cause: new Error("gh is not signed in"),
+        userMessage: signInMessage,
+      }),
+    );
+
+    const advance = (duration: Duration.Input) =>
+      TestClock.adjust(duration).pipe(Effect.andThen(flushCallbacks));
+
+    it.effect("polls every 6 hours with a fork config", () => {
+      const harness = makeHarness({ forkUpdateConfig, appVersion });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.checkCount(), 1);
+          yield* advance("5 minutes");
+          assert.equal(harness.checkCount(), 1);
+          yield* advance("6 hours");
+          assert.equal(harness.checkCount(), 2);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("polls every 4 minutes without a fork config", () => {
+      const harness = makeHarness();
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.checkCount(), 1);
+          yield* advance("4 minutes");
+          assert.equal(harness.checkCount(), 2);
+          const state = yield* updates.getState;
+          assert.isFalse(state.isForkBuild);
+          assert.isNull(state.releasedBy);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("skips scheduled checks while automatic checks are off", () => {
+      const harness = makeHarness({
+        forkUpdateConfig,
+        appVersion,
+        savedSettings: { automaticUpdateChecksEnabled: false },
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          assert.isFalse((yield* updates.getState).automaticChecksEnabled);
+
+          yield* advance("15 seconds");
+          yield* advance("6 hours");
+          assert.equal(harness.checkCount(), 0);
+
+          yield* updates.check("web-ui");
+          assert.equal(harness.checkCount(), 1);
+
+          const state = yield* updates.setAutomaticChecks(true);
+          assert.isTrue(state.automaticChecksEnabled);
+          yield* advance("6 hours");
+          assert.equal(harness.checkCount(), 2);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("shows no error from a background check but explains a manual one", () => {
+      const harness = makeHarness({ forkUpdateConfig, appVersion, checkForUpdates: failingCheck });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.checkCount(), 1);
+
+          const quiet = yield* updates.getState;
+          assert.equal(quiet.status, "idle");
+          assert.isNull(quiet.message);
+          assert.isNull(quiet.errorContext);
+          assert.isNull(quiet.checkedAt);
+
+          const { state } = yield* updates.check("web-ui");
+          assert.equal(state.status, "error");
+          assert.equal(state.message, signInMessage);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("keeps a background check failure visible without a fork config", () => {
+      const harness = makeHarness({ checkForUpdates: failingCheck });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal((yield* updates.getState).status, "error");
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("treats a fork config as an update feed and still requires a packaged feed", () =>
+      Effect.gen(function* () {
+        const env = { T3CODE_DESKTOP_MOCK_UPDATES: "false" };
+        const stateOf = (options: Parameters<typeof makeHarness>[0]) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const updates = yield* DesktopUpdates.DesktopUpdates;
+              yield* updates.configure;
+              return yield* updates.getState;
+            }),
+          ).pipe(Effect.provide(makeHarness(options).layer));
+
+        const fork = yield* stateOf({ env, forkUpdateConfig, appVersion });
+        assert.equal(fork.status, "idle");
+        assert.isTrue(fork.isForkBuild);
+        assert.equal(fork.releasedBy, "Martin");
+
+        const upstream = yield* stateOf({ env });
+        assert.equal(upstream.status, "disabled");
+
+        const disabled = yield* stateOf({
+          env: { ...env, T3CODE_DISABLE_AUTO_UPDATE: "true" },
+          forkUpdateConfig,
+          appVersion,
+        });
+        assert.equal(disabled.status, "disabled");
+      }),
+    );
+
+    it.effect("offers fork releases even with a saved Nightly track, which it ignores", () => {
+      const harness = makeHarness({
+        forkUpdateConfig,
+        appVersion,
+        savedSettings: { updateChannel: "nightly", updateChannelConfiguredByUser: true },
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          assert.equal((yield* updates.getState).channel, "latest");
+
+          harness.emit("update-available", { version: "0.1.6-martin.42" });
+          yield* flushCallbacks;
+          assert.equal((yield* updates.getState).availableVersion, "0.1.6-martin.42");
+
+          const state = yield* updates.setChannel("nightly");
+          assert.equal(state.channel, "latest");
+          assert.equal(state.availableVersion, "0.1.6-martin.42");
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("reports a newer upstream release only while the notice is on", () => {
+      const harness = makeHarness({ forkUpdateConfig, appVersion, upstreamTag: "v0.1.7" });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.upstreamRequestCount(), 0);
+
+          const enabled = yield* updates.setUpstreamNotice(true);
+          assert.isTrue(enabled.upstreamNoticeEnabled);
+          assert.deepEqual(enabled.upstreamRelease, {
+            version: "0.1.7",
+            url: "https://github.com/pingdotgg/t3code/releases/tag/v0.1.7",
+          });
+          assert.equal(harness.upstreamRequestCount(), 1);
+
+          yield* advance("6 hours");
+          assert.equal(harness.upstreamRequestCount(), 2);
+
+          const disabled = yield* updates.setUpstreamNotice(false);
+          assert.isNull(disabled.upstreamRelease);
+          yield* advance("6 hours");
+          assert.equal(harness.upstreamRequestCount(), 2);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("only logs a failed upstream release check", () => {
+      const harness = makeHarness({
+        forkUpdateConfig,
+        appVersion,
+        savedSettings: { upstreamReleaseNoticeEnabled: true },
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.upstreamRequestCount(), 1);
+          assert.equal(harness.checkCount(), 1);
+          const state = yield* updates.getState;
+          assert.isNull(state.upstreamRelease);
+          assert.isNull(state.message);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+
+    it.effect("never asks upstream without a fork config", () => {
+      const harness = makeHarness({
+        upstreamTag: "v9.0.0",
+        savedSettings: { upstreamReleaseNoticeEnabled: true },
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          yield* advance("15 seconds");
+          assert.equal(harness.upstreamRequestCount(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    });
+  });
 });

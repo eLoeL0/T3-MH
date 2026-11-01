@@ -26,6 +26,11 @@ function makeState(overrides: Partial<DesktopUpdateState> = {}): DesktopUpdateSt
     message: null,
     errorContext: null,
     canRetry: false,
+    releasedBy: null,
+    automaticChecksEnabled: true,
+    upstreamNoticeEnabled: false,
+    upstreamRelease: null,
+    isForkBuild: false,
     omittedReleaseCount: 0,
     ...overrides,
   };

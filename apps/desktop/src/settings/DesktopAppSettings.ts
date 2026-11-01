@@ -26,6 +26,8 @@ import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
 export interface DesktopSettings {
+  readonly automaticUpdateChecksEnabled: boolean;
+  readonly upstreamReleaseNoticeEnabled: boolean;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
@@ -64,6 +66,8 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
 } as const;
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
+  automaticUpdateChecksEnabled: true,
+  upstreamReleaseNoticeEnabled: false,
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
   mainWindowBounds: null,
@@ -86,6 +90,8 @@ const DesktopWindowBoundsDocument = Schema.Struct({
 });
 
 const DesktopSettingsDocument = Schema.Struct({
+  automaticUpdateChecksEnabled: Schema.optionalKey(Schema.Boolean),
+  upstreamReleaseNoticeEnabled: Schema.optionalKey(Schema.Boolean),
   localEnvironmentEnabled: Schema.optionalKey(Schema.Boolean),
   linuxPasswordStore: Schema.optionalKey(Schema.Unknown),
   mainWindowBounds: Schema.optionalKey(Schema.NullOr(DesktopWindowBoundsDocument)),
@@ -160,6 +166,12 @@ export class DesktopAppSettings extends Context.Service<
     readonly setUpdateChannel: (
       channel: DesktopUpdateChannel,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setAutomaticUpdateChecks: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setUpstreamReleaseNotice: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslBackendEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -215,6 +227,8 @@ function normalizeDesktopSettingsDocument(
     (parsed.wslBackendEnabled === undefined && parsed.wslMode === "wsl");
 
   return {
+    automaticUpdateChecksEnabled: parsed.automaticUpdateChecksEnabled !== false,
+    upstreamReleaseNoticeEnabled: parsed.upstreamReleaseNoticeEnabled === true,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
@@ -239,6 +253,12 @@ function toDesktopSettingsDocument(
 ): DesktopSettingsDocument {
   const document: Mutable<DesktopSettingsDocument> = {};
 
+  if (settings.automaticUpdateChecksEnabled !== defaults.automaticUpdateChecksEnabled) {
+    document.automaticUpdateChecksEnabled = settings.automaticUpdateChecksEnabled;
+  }
+  if (settings.upstreamReleaseNoticeEnabled !== defaults.upstreamReleaseNoticeEnabled) {
+    document.upstreamReleaseNoticeEnabled = settings.upstreamReleaseNoticeEnabled;
+  }
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -336,6 +356,18 @@ function setUpdateChannel(
         updateChannel: requestedChannel,
         updateChannelConfiguredByUser: true,
       };
+}
+
+function setAutomaticUpdateChecks(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.automaticUpdateChecksEnabled === enabled
+    ? settings
+    : { ...settings, automaticUpdateChecksEnabled: enabled };
+}
+
+function setUpstreamReleaseNotice(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.upstreamReleaseNoticeEnabled === enabled
+    ? settings
+    : { ...settings, upstreamReleaseNoticeEnabled: enabled };
 }
 
 function setWslBackendEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
@@ -549,6 +581,20 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setUpdateChannel(settings, channel));
     }),
+    setAutomaticUpdateChecks: Effect.fn("desktop.settings.setAutomaticUpdateChecks")(
+      function* (enabled) {
+        yield* Effect.annotateCurrentSpan({ enabled });
+
+        return yield* persist((settings) => setAutomaticUpdateChecks(settings, enabled));
+      },
+    ),
+    setUpstreamReleaseNotice: Effect.fn("desktop.settings.setUpstreamReleaseNotice")(
+      function* (enabled) {
+        yield* Effect.annotateCurrentSpan({ enabled });
+
+        return yield* persist((settings) => setUpstreamReleaseNotice(settings, enabled));
+      },
+    ),
     setWslBackendEnabled: Effect.fn("desktop.settings.setWslBackendEnabled")(function* (enabled) {
       yield* Effect.annotateCurrentSpan({ enabled });
 
@@ -618,6 +664,16 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setUpdateChannel: Effect.fn("DesktopAppSettings.setUpdateChannel")(function (channel) {
           return update((settings) => setUpdateChannel(settings, channel));
         }),
+        setAutomaticUpdateChecks: Effect.fn("DesktopAppSettings.setAutomaticUpdateChecks")(
+          function (enabled) {
+            return update((settings) => setAutomaticUpdateChecks(settings, enabled));
+          },
+        ),
+        setUpstreamReleaseNotice: Effect.fn("DesktopAppSettings.setUpstreamReleaseNotice")(
+          function (enabled) {
+            return update((settings) => setUpstreamReleaseNotice(settings, enabled));
+          },
+        ),
         setWslBackendEnabled: Effect.fn("DesktopAppSettings.setWslBackendEnabled")(
           function (enabled) {
             return update((settings) => setWslBackendEnabled(settings, enabled));
