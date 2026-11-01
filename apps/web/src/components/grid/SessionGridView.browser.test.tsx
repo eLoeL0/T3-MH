@@ -199,9 +199,18 @@ it("keeps a minimum pane size and scrolls", async () => {
   });
   const box = pane(screen.container, "t0").getBoundingClientRect();
   expect(box.width).toBeGreaterThanOrEqual(320);
-  expect(box.height).toBeGreaterThanOrEqual(240);
+  expect(box.height).toBeGreaterThanOrEqual(320);
   const scroller = pane(screen.container, "t0").parentElement!;
   expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+});
+
+it("fits three columns without sideways scroll when the width allows it", async () => {
+  await setup({ members: ["a", "b", "c"], rows: 3, cols: 3 });
+  await using screen = await render(<SessionGridView focusedKey={key("a")} background={false} />, {
+    container: sizedContainer(1024),
+  });
+  const scroller = pane(screen.container, "a").parentElement!;
+  expect(scroller.scrollWidth).toBe(scroller.clientWidth);
 });
 
 it("moves the route only on a user press or Tab into a pane", async () => {

@@ -24,7 +24,8 @@ import { SessionGridButton } from "./GridSizePicker";
 import { SessionGridPane } from "./SessionGridPane";
 
 const MIN_PANE_WIDTH_PX = 320;
-const MIN_PANE_HEIGHT_PX = 240;
+const MIN_PANE_HEIGHT_PX = 320;
+const PANE_GAP_PX = 8;
 // useSensor memoizes on options identity, so these stay outside the component.
 const PANE_SENSOR_OPTIONS = { distance: 6, onAttach: () => {}, onFinish: () => {} };
 
@@ -141,7 +142,7 @@ export function SessionGridView({
         <div
           className="grid min-h-0 flex-1 gap-2 overflow-auto p-2"
           style={{
-            gridTemplateColumns: `repeat(${layout.tracks}, minmax(${Math.ceil(MIN_PANE_WIDTH_PX / narrowestSpan)}px, 1fr))`,
+            gridTemplateColumns: `repeat(${layout.tracks}, minmax(${Math.ceil((MIN_PANE_WIDTH_PX - (narrowestSpan - 1) * PANE_GAP_PX) / narrowestSpan)}px, 1fr))`,
             gridTemplateRows: `repeat(${layout.rows}, minmax(${MIN_PANE_HEIGHT_PX}px, 1fr))`,
           }}
         >
