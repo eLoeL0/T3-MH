@@ -1,17 +1,60 @@
+import {
+  DndContext,
+  DragOverlay,
+  pointerWithin,
+  useDndContext,
+  useSensor,
+  useSensors,
+  type CollisionDetection,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
-import { computeGridLayout, orderGridThreads } from "../../sessionGrid.logic";
+import { computeGridLayout, isPaneMoveAllowed, orderGridThreads } from "../../sessionGrid.logic";
 import { useSessionGridStore } from "../../sessionGridStore";
 import { useSidebarOrderStore } from "../../sidebarOrderStore";
+import { useQuietThreadShell } from "../../state/entities";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
+import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SessionGridButton } from "./GridSizePicker";
 import { SessionGridPane } from "./SessionGridPane";
 
 const MIN_PANE_WIDTH_PX = 320;
 const MIN_PANE_HEIGHT_PX = 240;
+// useSensor memoizes on options identity, so these stay outside the component.
+const PANE_SENSOR_OPTIONS = { distance: 6, onAttach: () => {}, onFinish: () => {} };
+
+const paneCollisionDetection: CollisionDetection = (args) => {
+  const { locations } = useSidebarOrderStore.getState();
+  const from = locations.get(String(args.active.id));
+  return pointerWithin({
+    ...args,
+    droppableContainers: args.droppableContainers.filter(({ id }) => {
+      const to = locations.get(String(id));
+      return id !== args.active.id && !!from && !!to && isPaneMoveAllowed(from, to);
+    }),
+  });
+};
+
+function handlePaneDragEnd({ active, over }: DragEndEvent) {
+  if (over) useSidebarOrderStore.getState().movePane?.(String(active.id), String(over.id));
+}
+
+function PaneDragPreview() {
+  const { active } = useDndContext();
+  const threadRef = active ? parseScopedThreadKey(String(active.id)) : null;
+  const shell = useQuietThreadShell(threadRef);
+  if (active === null) return null;
+  return (
+    <div className="flex h-8 cursor-grabbing items-center truncate rounded-lg border bg-popover px-2 font-medium text-popover-foreground text-xs shadow-lg">
+      {shell?.title}
+    </div>
+  );
+}
 
 function gridPlacements(spans: readonly number[], tracks: number) {
   let row = 1;
@@ -37,9 +80,10 @@ export function SessionGridView({
   const { members, rows, cols } = useSessionGridStore(
     useShallow(({ members, rows, cols }) => ({ members, rows, cols })),
   );
-  const { orderKeys, existingKeys } = useSidebarOrderStore(
-    useShallow(({ orderKeys, existingKeys }) => ({ orderKeys, existingKeys })),
+  const { orderKeys, existingKeys, canDrag } = useSidebarOrderStore(
+    useShallow(({ orderKeys, existingKeys, canDrag }) => ({ orderKeys, existingKeys, canDrag })),
   );
+  const paneDragSensors = useSensors(useSensor(SidebarPointerSensor, PANE_SENSOR_OPTIONS));
   const ordered = orderGridThreads(orderKeys, members, existingKeys);
   const layout = computeGridLayout(ordered.length, rows, cols);
   const shown = ordered.slice(0, layout.shown);
@@ -89,29 +133,39 @@ export function SessionGridView({
           <SessionGridButton />
         </div>
       </div>
-      <div
-        className="grid min-h-0 flex-1 gap-2 overflow-auto p-2"
-        style={{
-          gridTemplateColumns: `repeat(${layout.tracks}, minmax(${Math.ceil(MIN_PANE_WIDTH_PX / narrowestSpan)}px, 1fr))`,
-          gridTemplateRows: `repeat(${layout.rows}, minmax(${MIN_PANE_HEIGHT_PX}px, 1fr))`,
-        }}
+      <DndContext
+        sensors={paneDragSensors}
+        collisionDetection={paneCollisionDetection}
+        onDragEnd={handlePaneDragEnd}
       >
-        {stableKeys.map((threadKey) => {
-          const placement = placements[shown.indexOf(threadKey)];
-          return placement ? (
-            <SessionGridPane
-              key={threadKey}
-              threadKey={threadKey}
-              focused={threadKey === focusedKey}
-              background={background}
-              gridRow={placement.gridRow}
-              gridColumn={placement.gridColumn}
-              controlsSlot={controlsSlot}
-              tabPressedRef={tabPressedRef}
-            />
-          ) : null;
-        })}
-      </div>
+        <div
+          className="grid min-h-0 flex-1 gap-2 overflow-auto p-2"
+          style={{
+            gridTemplateColumns: `repeat(${layout.tracks}, minmax(${Math.ceil(MIN_PANE_WIDTH_PX / narrowestSpan)}px, 1fr))`,
+            gridTemplateRows: `repeat(${layout.rows}, minmax(${MIN_PANE_HEIGHT_PX}px, 1fr))`,
+          }}
+        >
+          {stableKeys.map((threadKey) => {
+            const placement = placements[shown.indexOf(threadKey)];
+            return placement ? (
+              <SessionGridPane
+                key={threadKey}
+                threadKey={threadKey}
+                focused={threadKey === focusedKey}
+                background={background}
+                canDrag={canDrag.has(threadKey)}
+                gridRow={placement.gridRow}
+                gridColumn={placement.gridColumn}
+                controlsSlot={controlsSlot}
+                tabPressedRef={tabPressedRef}
+              />
+            ) : null;
+          })}
+        </div>
+        <DragOverlay dropAnimation={null}>
+          <PaneDragPreview />
+        </DragOverlay>
+      </DndContext>
     </div>
   );
 }

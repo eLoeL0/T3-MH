@@ -1,10 +1,12 @@
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { parseScopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
-import { useRef, type CSSProperties, type RefObject } from "react";
+import { useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 
 import { ComposerHandleContext, useComposerHandleContext } from "../../composerHandleContext";
 import { removeGridSession } from "../../sessionGridActions";
+import { cn } from "../../lib/utils";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { threadColorCss, useThreadColorStore } from "../../threadColorStore";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -14,10 +16,55 @@ import type { ChatComposerHandle } from "../chat/ChatComposer";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 
+// These two own the dnd-kit subscriptions, so a drag never re-renders the pane's ChatView.
+function PaneHeader({
+  threadKey,
+  canDrag,
+  children,
+}: {
+  threadKey: string;
+  canDrag: boolean;
+  children: ReactNode;
+}) {
+  const { listeners, setNodeRef } = useDraggable({ id: threadKey, disabled: !canDrag });
+  return (
+    <header
+      ref={setNodeRef}
+      className={cn(
+        "flex h-8 shrink-0 items-center gap-2 border-border border-b px-2",
+        canDrag && "cursor-grab active:cursor-grabbing",
+      )}
+      data-session-grid-pane-header
+      data-session-grid-pane-handle={canDrag ? "" : undefined}
+      {...listeners}
+    >
+      {children}
+    </header>
+  );
+}
+
+function PaneDropZone({ threadKey }: { threadKey: string }) {
+  const { active, isOver, setNodeRef } = useDroppable({ id: threadKey });
+  // Catching the pointer while a drag runs keeps embedded iframes from swallowing its moves.
+  return (
+    <div
+      ref={setNodeRef}
+      aria-hidden
+      className={cn(
+        "absolute inset-0 z-20 rounded-lg",
+        active === null && "pointer-events-none",
+        isOver && "ring-2 ring-ring ring-inset",
+      )}
+      data-session-grid-drop-over={isOver ? "" : undefined}
+    />
+  );
+}
+
 export function SessionGridPane({
   threadKey,
   focused,
   background,
+  canDrag,
   gridRow,
   gridColumn,
   controlsSlot,
@@ -26,6 +73,7 @@ export function SessionGridPane({
   threadKey: string;
   focused: boolean;
   background: boolean;
+  canDrag: boolean;
   gridRow: string;
   gridColumn: string;
   controlsSlot: HTMLElement | null;
@@ -80,10 +128,8 @@ export function SessionGridPane({
         if (tabPressedRef.current) focusPane();
       }}
     >
-      <header
-        className="flex h-8 shrink-0 items-center gap-2 border-border border-b px-2"
-        data-session-grid-pane-header
-      >
+      <PaneDropZone threadKey={threadKey} />
+      <PaneHeader threadKey={threadKey} canDrag={canDrag}>
         {project ? <ProjectFavicon project={project} className="size-3.5" /> : null}
         <span className="min-w-0 flex-1 truncate font-medium text-xs">{shell?.title}</span>
         <Button
@@ -91,11 +137,12 @@ export function SessionGridPane({
           data-grid-pane-remove
           size="icon-xs"
           variant="ghost"
+          onPointerDown={(event) => event.stopPropagation()}
           onClick={() => removeGridSession(router, threadKey)}
         >
           <XIcon />
         </Button>
-      </header>
+      </PaneHeader>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ComposerHandleContext value={focused ? sharedComposerRef : paneComposerRef}>
           <BackgroundThreadContext value={background || !focused}>
