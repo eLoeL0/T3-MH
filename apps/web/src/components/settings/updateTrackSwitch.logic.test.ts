@@ -25,6 +25,11 @@ function fakeBridge(offer: string | null | Error) {
     message: null,
     errorContext: null,
     canRetry: false,
+    releasedBy: null,
+    automaticChecksEnabled: true,
+    upstreamNoticeEnabled: false,
+    upstreamRelease: null,
+    isForkBuild: false,
   };
   return {
     saved,

@@ -1090,6 +1090,11 @@ export const DESKTOP_EXTRA_RESOURCES = [
     to: "resource-monitor",
   },
 ] as const;
+const FORK_UPDATE_RESOURCE_NAME = "fork-update.json";
+const FORK_UPDATE_EXTRA_RESOURCE = {
+  from: `apps/desktop/prod-resources/${FORK_UPDATE_RESOURCE_NAME}`,
+  to: FORK_UPDATE_RESOURCE_NAME,
+} as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
     from: "apps/desktop/prod-resources/hyprland-capture",
@@ -2705,6 +2710,33 @@ export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig"
   };
 });
 
+const resolveForkUpdateConfig = Effect.fn("resolveForkUpdateConfig")(function* (
+  platform: typeof BuildPlatform.Type,
+) {
+  if (platform !== "mac") return undefined;
+  const repository = yield* Config.String("T3CODE_FORK_UPDATE_REPOSITORY").pipe(Config.option);
+  const trimmedRepository = Option.getOrUndefined(repository)?.trim();
+  if (!trimmedRepository) return undefined;
+  return {
+    repository: trimmedRepository,
+    releasedBy: yield* Config.String("T3CODE_FORK_RELEASED_BY"),
+  };
+});
+
+export const stageForkUpdateConfig = Effect.fn("stageForkUpdateConfig")(function* (
+  stageProdResourcesDir: string,
+  platform: typeof BuildPlatform.Type,
+) {
+  const forkUpdate = yield* resolveForkUpdateConfig(platform);
+  if (!forkUpdate) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.writeFileString(
+    path.join(stageProdResourcesDir, FORK_UPDATE_RESOURCE_NAME),
+    `${yield* encodeJsonString(forkUpdate)}\n`,
+  );
+});
+
 export function resolveDesktopUpdateChannel(version: string): "latest" | "nightly" {
   return /-nightly\.\d{8}\.\d+$/.test(version) ? "nightly" : "latest";
 }
@@ -2770,6 +2802,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
+  const forkUpdate = yield* resolveForkUpdateConfig(platform);
   const buildConfig: Record<string, unknown> = {
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
@@ -2796,6 +2829,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
+      ...(forkUpdate ? [FORK_UPDATE_EXTRA_RESOURCE] : []),
     ],
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
@@ -2856,6 +2890,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      // Without an identity electron-builder leaves Electron's stale seal on the changed bundle.
+      // Hardened runtime would need the camera and microphone entitlements only signed builds get.
+      ...(forkUpdate && !signed ? { identity: "-", hardenedRuntime: false } : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
@@ -3793,6 +3830,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
   yield* fs.copy(stageResourcesDir, stageProdResourcesDir);
+  yield* stageForkUpdateConfig(stageProdResourcesDir, options.platform);
 
   const configuredMacPasskeySigning =
     options.platform === "mac" && options.signed

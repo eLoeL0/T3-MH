@@ -203,6 +203,7 @@ export function InboxReplyComposer(props: {
     selectedProviderSkills: skills,
     selectedProviderSlashCommands: slashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
+    workspaceSkillsScanning,
     questionAttachmentTarget: null,
   });
   // `/model` changes the thread, which a reply cannot carry.
