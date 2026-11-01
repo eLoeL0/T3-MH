@@ -4,7 +4,7 @@ import type { InboxRow, InboxTab, InboxView } from "@t3tools/client-runtime/stat
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { InboxIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { undoLatestThreadAction } from "../../hooks/showThreadUndoNotice";
@@ -16,12 +16,25 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { ThreadVisitWatermark } from "../chat/ThreadVisitWatermark";
 import { Button } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Kbd } from "../ui/kbd";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { FileTaskDialog } from "./FileTaskDialog";
+import type { InboxOutcome } from "./InboxCard";
+import { type InboxDeckHandle, InboxZero } from "./InboxDeck";
+import {
+  type InboxCombo,
+  type InboxProgress,
+  loadInboxProgress,
+  nextCombo,
+  recordClear,
+  recordInboxZero,
+  undoClear,
+  undoCombo,
+  updateInboxProgress,
+} from "./inboxProgress";
 import { InboxTriage } from "./InboxTriage";
 import { cancelLatestInboxSend } from "./inboxSendHold";
 import { useInboxCardModel } from "./useInboxCardModel";
@@ -74,6 +87,18 @@ interface HeldRow {
   readonly dismissed: boolean;
 }
 
+/** An answer the user can still take back, and whether it counted as cleared. */
+interface ActedRow {
+  readonly outcome: InboxOutcome;
+  readonly cleared: boolean;
+}
+
+function workingNote(workingCount: number): string {
+  return workingCount === 0
+    ? "No agent is working right now."
+    : `${workingCount} ${workingCount === 1 ? "agent is" : "agents are"} working. They come back here when they need you.`;
+}
+
 export function InboxPage() {
   const search = useSearch({ from: "/_chat/inbox" });
   const navigate = useNavigate({ from: "/inbox" });
@@ -88,11 +113,23 @@ export function InboxPage() {
   // The row selected in the list. While a card is open, `?thread=` names its row instead.
   const [listKey, setListKey] = useState<string | null>(null);
   const autoMovedAt = useRef(Number.NEGATIVE_INFINITY);
+  const deckRef = useRef<InboxDeckHandle>(null);
+  const acted = useRef(new Map<string, ActedRow>());
+  // The row of the newest Done or Later, which T3's own undo restores after the send hold.
+  const lastThreadAction = useRef<string | null>(null);
+  const [progress, setProgress] = useState(() => loadInboxProgress());
+  const [combo, setCombo] = useState<InboxCombo | null>(null);
+  // A row that T3's undo is bringing back; its card goes on top once the row is back.
+  const [returning, setReturning] = useState<{
+    readonly key: string;
+    readonly outcome: InboxOutcome;
+  } | null>(null);
   const held = storedHeld?.tab === tab ? storedHeld : null;
   const heldShell = useQuietThreadShell(
     held ? scopeThreadRef(held.row.thread.environmentId, held.row.thread.id) : null,
   );
-  const cardOpen = search.thread !== undefined;
+  const deck = tab === "needs-you";
+  const cardOpen = deck || search.thread !== undefined;
   const wantedKey = search.thread ?? listKey ?? held?.row.key ?? null;
   const liveIndex = wantedKey === null ? -1 : rows.findIndex((row) => row.key === wantedKey);
   const keepHeld =
@@ -133,21 +170,64 @@ export function InboxPage() {
     if (cardOpen) showCard(key);
     else setListKey(key);
   };
-  const onActed = () => {
+  // Read, change and write in one go, so an undo after the user left the Inbox still counts.
+  const changeProgress = (change: (progress: InboxProgress, now: Date) => InboxProgress) =>
+    setProgress(updateInboxProgress(change));
+  /** Takes one clear off if the row's answer counted, and returns what the answer was. */
+  const takeBack = (key: string): InboxOutcome | null => {
+    const entry = acted.current.get(key);
+    acted.current.delete(key);
+    if (entry?.cleared) {
+      changeProgress(undoClear);
+      setCombo(undoCombo);
+    }
+    return entry?.outcome ?? null;
+  };
+  const onActed = (outcome: InboxOutcome) => {
     const next = displayRows[selectedIndex + 1] ?? displayRows[selectedIndex - 1] ?? null;
+    if (selected !== null) {
+      const cleared = selected.tab === "needs-you" && outcome !== "later";
+      acted.current.set(selected.key, { outcome, cleared });
+      if (outcome === "done" || outcome === "later") lastThreadAction.current = selected.key;
+      if (cleared) {
+        changeProgress(recordClear);
+        setCombo(nextCombo(combo));
+      }
+    }
+    if (deck) {
+      deckRef.current?.leave(outcome);
+      if (next === null) changeProgress(recordInboxZero);
+    }
     setHeld(selected ? { tab, index: selectedIndex, row: selected, dismissed: true } : null);
     setListKey(next?.key ?? null);
     if (!cardOpen) return;
+    // oxlint-disable-next-line react/purity -- runs in an event handler (oxc#27309)
     autoMovedAt.current = Date.now();
     showCard(next?.key ?? null);
   };
   const onSendUndone = (key: string) => {
+    const outcome = takeBack(key);
     // A toast's Undo can come after the user left the Inbox; the card reopens only here.
     if (router.state.location.pathname !== "/inbox") return;
+    deckRef.current?.enter(outcome);
     setListKey(key);
     showCard(key);
   };
   const card = useInboxCardModel(selected, { onActed, onSendUndone });
+  const returnedKey =
+    returning !== null && rows.some((row) => row.key === returning.key) ? returning.key : null;
+  if (returning !== null && returnedKey !== null && search.thread === returnedKey) {
+    setReturning(null);
+    setListKey(returnedKey);
+  }
+  const showReturned = useEffectEvent((key: string) => {
+    deckRef.current?.enter(returning?.outcome ?? null);
+    showCard(key);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- T3's undo restores the thread on the server some time after Z; its card goes on top when the row is back in this tab
+  useEffect(() => {
+    if (returnedKey !== null) showReturned(returnedKey);
+  }, [returnedKey]);
   const openThread = (row: InboxRow) =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -185,10 +265,22 @@ export function InboxPage() {
           selectedKey={selected?.key ?? null}
           card={card}
           cardOpen={cardOpen}
+          deckRef={deckRef}
+          deck={deck ? { cleared: progress.cleared, combo } : null}
           tabLabel={tabSpec.label}
           showUrgentHeading={tab === "needs-you"}
           keybindings={keybindings}
-          empty={<InboxEmpty tab={tabSpec} workingCount={workingCount} />}
+          empty={
+            deck ? (
+              <InboxZero
+                cleared={progress.cleared}
+                streak={progress.lastZeroDay === progress.day ? progress.zeroStreak : 0}
+                note={workingNote(workingCount)}
+              />
+            ) : (
+              <InboxEmpty tab={tabSpec} />
+            )
+          }
           numberGuarded={() => Date.now() - autoMovedAt.current < NUMBER_GUARD_MS}
           onSelect={select}
           onOpen={(key) => {
@@ -201,7 +293,12 @@ export function InboxPage() {
           }}
           onUndo={() => {
             // A send still on hold reopens its own card through `onSendUndone`.
-            if (cancelLatestInboxSend() === null) undoLatestThreadAction();
+            if (cancelLatestInboxSend() !== null) return;
+            const key = lastThreadAction.current;
+            lastThreadAction.current = null;
+            if (!undoLatestThreadAction() || key === null) return;
+            const outcome = takeBack(key);
+            setReturning({ key, outcome: outcome ?? "done" });
           }}
           onNewTask={() => setNewTaskOpen(true)}
           onOpenThread={openThread}
@@ -233,8 +330,7 @@ function InboxVisit(props: { readonly threadRef: ScopedThreadRef }) {
   return due ? <ThreadVisitWatermark threadRef={props.threadRef} /> : null;
 }
 
-function InboxEmpty(props: { readonly tab: (typeof TABS)[number]; readonly workingCount: number }) {
-  const { workingCount } = props;
+function InboxEmpty(props: { readonly tab: (typeof TABS)[number] }) {
   return (
     <Empty>
       <EmptyHeader>
@@ -242,13 +338,6 @@ function InboxEmpty(props: { readonly tab: (typeof TABS)[number]; readonly worki
           <InboxIcon />
         </EmptyMedia>
         <EmptyTitle>{props.tab.empty}</EmptyTitle>
-        {props.tab.id === "needs-you" ? (
-          <EmptyDescription>
-            {workingCount === 0
-              ? "No agent is working right now."
-              : `${workingCount} ${workingCount === 1 ? "agent is" : "agents are"} working. They come back here when they need you.`}
-          </EmptyDescription>
-        ) : null}
       </EmptyHeader>
     </Empty>
   );

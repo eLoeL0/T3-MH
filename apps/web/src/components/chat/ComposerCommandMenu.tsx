@@ -152,7 +152,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
           <div className="px-5 pt-3.5 pb-7">
             <p className="text-secondary-label text-xs">
               {props.isLoading
-                ? props.triggerKind === "skill"
+                ? props.triggerKind === "skill" || props.triggerKind === "slash-command"
                   ? "Searching workspace skills..."
                   : props.triggerKind === "pull-request"
                     ? "Finding pull request..."
@@ -252,6 +252,13 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
     </CommandItem>
   );
 });
+
+/** The prompt text a skill or provider command item inserts; the provider runs it from the sent text. */
+export function composerCommandItemText(
+  item: Extract<ComposerCommandItem, { type: "skill" | "provider-slash-command" }>,
+): string {
+  return item.type === "skill" ? `$${item.skill.name} ` : `/${item.command.name} `;
+}
 
 export function composerSuggestionOptionId(listId: string, itemId: string): string {
   // JSON escapes lone UTF-16 surrogates before URI encoding without losing identity.

@@ -77,9 +77,9 @@ export const INBOX_AGENT_BRIEF = `## Inbox task
 The user filed this task in the T3 Code Inbox. They do not watch you work. They read your last message as a card, among many other tasks, and answer it with one key. Work on your own until the task is done or you truly need them.
 
 Your last message is the card:
-- Line one is bold, with nothing above it. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
+- Line one is bold, with nothing above it: no breadcrumb, header or status line, even if your instruction files ask for one. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
 - Then the short version in plain sentences: what you did, what you measured, what you recommend. Under 200 words, no headings, no bullets. Never give a number you did not measure.
-- If anything is left for them to decide, end with this section, in these words:
+- End with this section, in these words. Leave it out only when the task is finished and no next step is worth a key press:
 
 ## Options
 1. The move you would make (recommended)
@@ -94,7 +94,8 @@ Offer one to four options and mark exactly one "(recommended)". Each option is s
 3. Leave it on the branch
 
 - Never offer what you already did.
-- Reading, explaining and answering change nothing, so an answered question ends with no options.
+- After you answer a question or explain something, still offer the next moves you would make, if there are any.
+- Never ask a question in prose when it can be an option. One key is faster for them than a typed answer.
 
 They answer with "Option N: <text>" or a written reply, in this thread. Work on your own branch. Do not merge until they pick an option that says so, and never push.
 
