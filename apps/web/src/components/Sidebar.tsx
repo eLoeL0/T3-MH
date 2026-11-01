@@ -180,6 +180,8 @@ import {
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   planSidebarThreadDrop,
+  resolvePaneDragKeys,
+  resolvePaneDropTarget,
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
@@ -1323,21 +1325,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: scopedProjectGroups.length > 0,
   });
-  const gridExistingKeys = new Set(
-    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent).map(threadShellKey),
-  );
-  // Layout phase: toggleSessionGrid reads the frozen order right after its synchronous commit.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes sidebar order to the grid outside this tree
-  useLayoutEffect(() => {
-    publishSidebarOrder({
-      orderKeys: gridOrder.orderKeys,
-      existingKeys: gridExistingKeys,
-      locations: gridOrder.locations,
-    });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
-  useEffect(() => clearSidebarOrder, []);
-
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // already shown keep their places while slower environments answer.
@@ -2083,15 +2070,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   })();
   const handleThreadDragEnd = (event: DragEndEvent) => {
+    if (event.over === null) return;
     const activeKey = String(event.active.id);
+    const overKey = String(event.over.id);
+    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overKey);
+    if (target === null || isFrozenFolderDropBlocked(activeKey, overKey)) return;
+    applyThreadDrop(activeKey, target);
+  };
+  const applyThreadDrop = (
+    activeKey: string,
+    target: NonNullable<ReturnType<typeof resolveSidebarDropTarget>>,
+  ) => {
+    if (optimisticDrop !== null) return;
+    // A closed folder's threads and a key rewrite's threads have no row in threadByKey.
+    const threadsByFullKey = new Map(threads.map((thread) => [threadShellKey(thread), thread]));
     const activeSection = sectionByThreadKey.get(activeKey);
-    const target =
-      event.over === null
-        ? null
-        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(event.over.id));
-    const activeThread = threadByKey.get(activeKey);
-    if (activeSection === undefined || target === null || activeThread === undefined) return;
-    if (isFrozenFolderDropBlocked(activeKey, String(event.over?.id))) return;
+    const activeThread = threadsByFullKey.get(activeKey);
+    if (activeSection === undefined || activeThread === undefined) return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const plan = planSidebarThreadDrop({
       activeKey,
@@ -2119,8 +2114,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : plan.kind === "reorder-pinned" || plan.kind === "move-active"
           ? plan.assignments
           : [];
-    // A key rewrite also covers threads in closed folders, which have no row in threadByKey.
-    const threadsByFullKey = new Map(threads.map((thread) => [threadShellKey(thread), thread]));
     if (
       !checkThreadOperations(
         [activeKey, ...assignments.map(({ id }) => id)].flatMap((key) => {
@@ -2225,6 +2218,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const paneMoveContext = {
+    locations: gridOrder.locations,
+    pinnedOrder: pinnedKeys,
+    pinnedKeysById,
+    reorderableKeys: draggableThreadKeys,
+    activeOrder: activeKeys,
+    activeKeysById,
+    activeReorderableKeys: activeReorderableThreadKeys,
+    activeTimeOrdered: workingShelfEnabled,
+  };
+  const movePane = useStableCallback((activeKey: string, overKey: string) => {
+    const target = resolvePaneDropTarget(paneMoveContext, activeKey, overKey);
+    if (target !== null) applyThreadDrop(activeKey, target);
+  });
+  const gridExistingKeys = new Set(
+    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent).map(threadShellKey),
+  );
+  // Layout phase: toggleSessionGrid reads the frozen order right after its synchronous commit.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes sidebar order to the grid outside this tree
+  useLayoutEffect(() => {
+    publishSidebarOrder({
+      orderKeys: gridOrder.orderKeys,
+      existingKeys: gridExistingKeys,
+      locations: gridOrder.locations,
+      canDrag: sidebarFrozen ? resolvePaneDragKeys(paneMoveContext, shownGridKeys) : new Set(),
+      movePane,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
+  useEffect(() => clearSidebarOrder, []);
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil">,

@@ -10,6 +10,7 @@ import { act, render } from "../../../test/render";
 import { attachTimelineViewport } from "../chat/timelineViewport";
 import { ComposerHandleContext } from "../../composerHandleContext";
 import { removeGridSession } from "../../sessionGridActions";
+import type { PaneLocation } from "../../sessionGrid.logic";
 import { useSessionGridStore } from "../../sessionGridStore";
 import { clearSidebarOrder, publishSidebarOrder } from "../../sidebarOrderStore";
 import { threadColorCss, useThreadColorStore } from "../../threadColorStore";
@@ -65,7 +66,25 @@ async function setup(input: {
     open: input.open ?? true,
   });
   clearSidebarOrder();
-  publishSidebarOrder({ orderKeys, existingKeys: new Set(orderKeys), locations: new Map() });
+  publishOrder(orderKeys);
+}
+
+function publishOrder(
+  orderKeys: string[],
+  extra: {
+    locations?: ReadonlyMap<string, PaneLocation>;
+    canDrag?: ReadonlySet<string>;
+    movePane?: (activeKey: string, overKey: string) => void;
+  } = {},
+) {
+  publishSidebarOrder({
+    orderKeys,
+    existingKeys: new Set(orderKeys),
+    locations: new Map(),
+    canDrag: new Set(),
+    movePane: () => {},
+    ...extra,
+  });
 }
 
 const pane = (container: HTMLElement, thread: string) =>
@@ -100,13 +119,7 @@ it("places panes in sidebar order, with no empty cells and a stable DOM order", 
     '[aria-label="composer b"]',
   )!;
   composerB.focus();
-  await act(() =>
-    publishSidebarOrder({
-      orderKeys: [key("b"), key("a")],
-      existingKeys: new Set([key("a"), key("b")]),
-      locations: new Map(),
-    }),
-  );
+  await act(() => publishOrder([key("b"), key("a")]));
   // Visual order swaps, but DOM order holds, so a move cannot drop focus or reload an iframe.
   expect(panes(screen.container)).toEqual([key("a"), key("b")]);
   expect(pane(screen.container, "a")).toBe(nodeA);
@@ -310,10 +323,7 @@ it("paints the grid only while the route is a shown pane of a published order", 
   await using screen = await render(<ThreadRouteView target={target} />);
   expect(panes(screen.container)).toEqual([]);
 
-  const publish = (orderKeys: string[]) =>
-    act(() =>
-      publishSidebarOrder({ orderKeys, existingKeys: new Set(orderKeys), locations: new Map() }),
-    );
+  const publish = (orderKeys: string[]) => act(() => publishOrder(orderKeys));
   await publish([key("a"), key("b")]);
   expect(panes(screen.container)).toEqual([key("a"), key("b")]);
 
@@ -366,4 +376,126 @@ it("toggles the grid from the button and shows the active state", async () => {
   const toggle = screen.getByRole("button", { name: "Toggle session grid" });
   await userEvent.click(toggle);
   expect(useSessionGridStore.getState().open).toBe(true);
+});
+
+const header = (container: HTMLElement, thread: string) =>
+  pane(container, thread).querySelector<HTMLElement>("[data-session-grid-pane-header]")!;
+
+function pointerEvent(type: string, x: number, y: number) {
+  return new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: x,
+    clientY: y,
+  });
+}
+
+async function dragPane(container: HTMLElement, from: string, to: string) {
+  const start = header(container, from).getBoundingClientRect();
+  const end = pane(container, to).getBoundingClientRect();
+  const x = end.left + end.width / 2;
+  const y = end.top + end.height / 2;
+  await act(() =>
+    header(container, from).dispatchEvent(
+      pointerEvent("pointerdown", start.left + 40, start.top + 8),
+    ),
+  );
+  await act(() =>
+    document.dispatchEvent(pointerEvent("pointermove", start.left + 60, start.top + 8)),
+  );
+  await act(() => document.dispatchEvent(pointerEvent("pointermove", x, y)));
+  await act(() => document.dispatchEvent(pointerEvent("pointermove", x + 1, y)));
+  await act(() => document.dispatchEvent(pointerEvent("pointerup", x + 1, y)));
+}
+
+async function dragSetup(canDrag: string[]) {
+  await setup({ members: ["a", "b", "c", "d"] });
+  const movePane = vi.fn<(activeKey: string, overKey: string) => void>();
+  const orderKeys = [key("a"), key("b"), key("c"), key("d")];
+  const locations = new Map<string, PaneLocation>([
+    [key("a"), { section: "active", folderKey: "f1" }],
+    [key("b"), { section: "active", folderKey: "f2" }],
+    [key("c"), { section: "active", folderKey: "f1" }],
+    [key("d"), { section: "pinned", folderKey: null }],
+  ]);
+  publishOrder(orderKeys, { locations, canDrag: new Set(canDrag.map(key)), movePane });
+  return { movePane, orderKeys, locations };
+}
+
+it("moves a pane only through the sidebar order, and keeps its node and typed text", async () => {
+  const { movePane, locations } = await dragSetup(["a", "c"]);
+  await using screen = await render(<SessionGridView focusedKey={key("c")} background={false} />, {
+    container: sizedContainer(900),
+  });
+  const composerC = screen.container.querySelector<HTMLTextAreaElement>(
+    '[aria-label="composer c"]',
+  )!;
+  await userEvent.type(composerC, "typed");
+  const nodeC = pane(screen.container, "c");
+  const before = nodeC.getBoundingClientRect();
+  const rendersBeforeDrag = new Map(mocks.renders);
+
+  await dragPane(screen.container, "c", "a");
+  expect(movePane).toHaveBeenCalledExactlyOnceWith(key("c"), key("a"));
+  expect(mocks.renders).toEqual(rendersBeforeDrag);
+  // The drop alone moves nothing: only a changed order does.
+  expect(pane(screen.container, "c").getBoundingClientRect().top).toBe(before.top);
+
+  await act(() =>
+    publishOrder([key("c"), key("a"), key("b"), key("d")], {
+      locations,
+      canDrag: new Set([key("a"), key("c")]),
+      movePane,
+    }),
+  );
+  expect(pane(screen.container, "c")).toBe(nodeC);
+  expect(composerC.value).toBe("typed");
+  expect(document.activeElement).toBe(composerC);
+  expect(panes(screen.container)).toEqual([key("a"), key("b"), key("c"), key("d")]);
+  expect(nodeC.getBoundingClientRect().top).toBeLessThan(before.top);
+});
+
+it("does not call movePane for a drop across folders or sections, or onto itself", async () => {
+  const { movePane } = await dragSetup(["a", "b", "c"]);
+  await using screen = await render(<SessionGridView focusedKey={key("c")} background={false} />, {
+    container: sizedContainer(900),
+  });
+  await dragPane(screen.container, "c", "b");
+  await dragPane(screen.container, "c", "d");
+  await dragPane(screen.container, "c", "c");
+  expect(movePane).not.toHaveBeenCalled();
+});
+
+it("has no drag handle where the session cannot move", async () => {
+  const { movePane } = await dragSetup(["a"]);
+  await using screen = await render(<SessionGridView focusedKey={key("c")} background={false} />, {
+    container: sizedContainer(900),
+  });
+  expect(screen.container.querySelector("[data-session-grid-pane-handle]")).toBe(
+    header(screen.container, "a"),
+  );
+  await dragPane(screen.container, "c", "a");
+  expect(movePane).not.toHaveBeenCalled();
+});
+
+it("does not start a drag from the remove button", async () => {
+  const { movePane } = await dragSetup(["a", "c"]);
+  await using screen = await render(<SessionGridView focusedKey={key("c")} background={false} />, {
+    container: sizedContainer(900),
+  });
+  const remove = pane(screen.container, "c").querySelector<HTMLElement>("[data-grid-pane-remove]")!;
+  const box = remove.getBoundingClientRect();
+  const target = pane(screen.container, "a").getBoundingClientRect();
+  await act(() => remove.dispatchEvent(pointerEvent("pointerdown", box.left + 2, box.top + 2)));
+  await act(() =>
+    document.dispatchEvent(pointerEvent("pointermove", target.left + 50, target.top + 50)),
+  );
+  await act(() =>
+    document.dispatchEvent(pointerEvent("pointerup", target.left + 50, target.top + 50)),
+  );
+  expect(movePane).not.toHaveBeenCalled();
 });

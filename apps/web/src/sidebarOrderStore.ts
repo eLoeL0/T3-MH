@@ -8,12 +8,13 @@ interface SidebarOrderPublication {
   readonly orderKeys: string[];
   readonly existingKeys: ReadonlySet<string>;
   readonly locations: ReadonlyMap<string, PaneLocation>;
+  readonly canDrag: ReadonlySet<string>;
+  readonly movePane: ((activeKey: string, overKey: string) => void) | null;
 }
 
 interface SidebarOrderStoreState extends SidebarOrderPublication {
   readonly published: boolean;
   readonly publicationKey: string;
-  readonly movePane: ((activeKey: string, overKey: string) => void) | null;
 }
 
 const UNPUBLISHED: SidebarOrderStoreState = {
@@ -22,6 +23,7 @@ const UNPUBLISHED: SidebarOrderStoreState = {
   orderKeys: [],
   existingKeys: new Set(),
   locations: new Map(),
+  canDrag: new Set(),
   movePane: null,
 };
 
@@ -34,6 +36,7 @@ export function publishSidebarOrder(publication: SidebarOrderPublication): void 
     [...publication.locations]
       .map(([key, location]) => `${key}:${location.section}:${location.folderKey}`)
       .join("\n"),
+    [...publication.canDrag].join("\n"),
   ].join("\0");
   const current = useSidebarOrderStore.getState();
   if (current.published && current.publicationKey === publicationKey) return;

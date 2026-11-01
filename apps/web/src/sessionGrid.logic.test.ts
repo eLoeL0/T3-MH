@@ -165,6 +165,8 @@ describe("publishSidebarOrder", () => {
     orderKeys: ["a", "b"],
     existingKeys: new Set(["a", "b"]),
     locations: new Map([["a", { section: "active" as const, folderKey: null }]]),
+    canDrag: new Set(["a"]),
+    movePane: () => {},
   });
 
   it("keeps store identity when an equal order is published, and clears on unmount", () => {
@@ -180,6 +182,9 @@ describe("publishSidebarOrder", () => {
 
     publishSidebarOrder({ ...publication(), orderKeys: ["b", "a"] });
     expect(useSidebarOrderStore.getState().orderKeys).toStrictEqual(["b", "a"]);
+
+    publishSidebarOrder({ ...publication(), orderKeys: ["b", "a"], canDrag: new Set() });
+    expect(useSidebarOrderStore.getState().canDrag.size).toBe(0);
 
     clearSidebarOrder();
     expect(useSidebarOrderStore.getState()).toMatchObject({ published: false, orderKeys: [] });

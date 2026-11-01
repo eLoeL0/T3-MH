@@ -23,6 +23,8 @@ import {
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
+  resolvePaneDragKeys,
+  resolvePaneDropTarget,
   sortPinnedThreadsForSidebar,
   sortProjectsForSidebar,
   sortScopedProjectsForSidebar,
@@ -1409,6 +1411,126 @@ describe("sidebarFolderExpansionKeys", () => {
     expect(resolveProjectExpanded({}, keys)).toBe(true);
     expect(resolveProjectExpanded({ [cwdKey]: false }, keys)).toBe(false);
     expect(resolveProjectExpanded({ [keys[0]!]: true, [cwdKey]: false }, keys)).toBe(true);
+  });
+});
+
+describe("pane moves", () => {
+  const at = (section: SidebarSection, folderKey: string | null = null) => ({ section, folderKey });
+  const locations = new Map([
+    ["p1", at("pinned")],
+    ["p2", at("pinned")],
+    ["f1-a", at("active", "f1")],
+    ["f1-b", at("active", "f1")],
+    // In a closed folder: it has no sidebar row, but it holds a pane.
+    ["f1-closed", at("active", "f1")],
+    ["f2-a", at("active", "f2")],
+    ["offline", at("active", "f2")],
+    ["snoozed-1", at("snoozed")],
+    ["snoozed-2", at("snoozed")],
+    ["settled-1", at("settled")],
+    ["settled-2", at("settled")],
+  ]);
+  const writable = new Set([...locations.keys()].filter((key) => key !== "offline"));
+  const context = {
+    locations,
+    pinnedOrder: ["p1", "p2"],
+    pinnedKeysById: new Map<string, string | null>([
+      ["p1", "h"],
+      ["p2", "p"],
+    ]),
+    reorderableKeys: writable,
+    activeOrder: ["f1-a", "f1-b", "f1-closed", "f2-a", "offline"],
+    activeKeysById: new Map<string, string | null>([
+      ["f1-a", "d"],
+      ["f1-b", "h"],
+      ["f1-closed", "l"],
+      ["f2-a", "p"],
+      ["offline", "t"],
+    ]),
+    activeReorderableKeys: writable,
+    activeTimeOrdered: false,
+  };
+
+  it.each([
+    ["p2", "p1", "pinned", "reorder-pinned", ["p2", "p1"]],
+    ["f1-b", "f1-a", "active", "move-active", ["f1-b", "f1-a", "f1-closed", "f2-a", "offline"]],
+    ["f1-a", "f1-b", "active", "move-active", ["f1-b", "f1-a", "f1-closed", "f2-a", "offline"]],
+    [
+      "f1-closed",
+      "f1-a",
+      "active",
+      "move-active",
+      ["f1-closed", "f1-a", "f1-b", "f2-a", "offline"],
+    ],
+  ] as const)("plans %s onto %s as a real reorder", (activeKey, overKey, section, kind, order) => {
+    const target = resolvePaneDropTarget(context, activeKey, overKey);
+    expect(target?.section).toBe(section);
+    expect(target?.[section === "pinned" ? "pinnedOrder" : "activeOrder"]).toStrictEqual(order);
+    const plan = planSidebarThreadDrop({
+      ...context,
+      activeKey,
+      activeSection: section,
+      target: target!,
+    });
+    expect(plan.kind).toBe(kind);
+    if (plan.kind === "move-active") {
+      expect(plan).toMatchObject({ unpin: false, unsettle: false, unsnooze: false });
+      expect(plan.assignments.length).toBeGreaterThan(0);
+    }
+  });
+
+  it.each([
+    ["itself", "f1-a", "f1-a"],
+    ["another section", "p1", "f1-a"],
+    ["another folder", "f1-a", "f2-a"],
+    ["inside settled", "settled-1", "settled-2"],
+    ["inside snoozed", "snoozed-1", "snoozed-2"],
+    ["a session the filter hides", "f1-a", "filtered"],
+    ["an environment that cannot store order", "offline", "f2-a"],
+  ])("plans nothing for %s", (_label, activeKey, overKey) => {
+    expect(resolvePaneDropTarget(context, activeKey, overKey)).toBeNull();
+  });
+
+  it("rewrites the section when no session has a saved order yet", () => {
+    const unsaved = {
+      ...context,
+      activeOrder: ["f1-a", "f1-b", "f1-closed"],
+      activeKeysById: new Map<string, string | null>(),
+    };
+    const target = resolvePaneDropTarget(unsaved, "f1-closed", "f1-a");
+    const plan = planSidebarThreadDrop({
+      ...unsaved,
+      activeKey: "f1-closed",
+      activeSection: "active",
+      target: target!,
+    });
+    expect(plan.kind === "move-active" && plan.assignments.map(({ id }) => id)).toStrictEqual([
+      "f1-closed",
+      "f1-a",
+      "f1-b",
+    ]);
+  });
+
+  it("plans nothing for active sessions while the sidebar sorts them by time", () => {
+    const timeOrdered = { ...context, activeTimeOrdered: true };
+    expect(resolvePaneDropTarget(timeOrdered, "f1-b", "f1-a")).toBeNull();
+    expect(resolvePaneDropTarget(timeOrdered, "p2", "p1")).not.toBeNull();
+  });
+
+  it("gives a handle only to panes with a shown pane they can really move onto", () => {
+    expect(
+      resolvePaneDragKeys(context, [
+        "p1", // alone in its section
+        "f1-a",
+        "f1-closed",
+        "f2-a", // alone in its folder
+        "settled-1",
+        "settled-2",
+      ]),
+    ).toStrictEqual(new Set(["f1-a", "f1-closed"]));
+    expect(
+      resolvePaneDragKeys({ ...context, activeTimeOrdered: true }, ["f1-a", "f1-b"]).size,
+    ).toBe(0);
   });
 });
 

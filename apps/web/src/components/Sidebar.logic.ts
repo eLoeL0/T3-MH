@@ -34,7 +34,7 @@ import {
   toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
-import type { PaneLocation } from "../sessionGrid.logic";
+import { isPaneMoveAllowed, type PaneLocation } from "../sessionGrid.logic";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
@@ -447,6 +447,53 @@ export function planSidebarThreadDrop(input: {
       };
     }
   }
+}
+
+export type PaneMoveContext = Pick<
+  Parameters<typeof planSidebarThreadDrop>[0],
+  | "pinnedOrder"
+  | "pinnedKeysById"
+  | "reorderableKeys"
+  | "activeOrder"
+  | "activeKeysById"
+  | "activeReorderableKeys"
+  | "activeTimeOrdered"
+> & { readonly locations: ReadonlyMap<string, PaneLocation> };
+
+/** Null unless the sidebar's own plan really reorders the session inside its section and folder. */
+export function resolvePaneDropTarget(
+  context: PaneMoveContext,
+  activeKey: string,
+  overKey: string,
+): SidebarDropTarget | null {
+  const from = context.locations.get(activeKey);
+  const to = context.locations.get(overKey);
+  if (activeKey === overKey || !from || !to || !isPaneMoveAllowed(from, to)) return null;
+  const { section } = from;
+  if (section !== "pinned" && section !== "active") return null;
+  const order = section === "pinned" ? context.pinnedOrder : context.activeOrder;
+  const overIndex = order.indexOf(overKey);
+  if (overIndex === -1 || !order.includes(activeKey)) return null;
+  const moved = order.filter((key) => key !== activeKey);
+  moved.splice(overIndex, 0, activeKey);
+  const target = {
+    section,
+    pinnedOrder: section === "pinned" ? moved : context.pinnedOrder,
+    activeOrder: section === "active" ? moved : context.activeOrder,
+  };
+  const plan = planSidebarThreadDrop({ ...context, activeKey, activeSection: section, target });
+  return plan.kind === "none" ? null : target;
+}
+
+export function resolvePaneDragKeys(
+  context: PaneMoveContext,
+  shownKeys: readonly string[],
+): Set<string> {
+  return new Set(
+    shownKeys.filter((key) =>
+      shownKeys.some((overKey) => resolvePaneDropTarget(context, key, overKey) !== null),
+    ),
+  );
 }
 
 export function applySidebarThreadDrop<
