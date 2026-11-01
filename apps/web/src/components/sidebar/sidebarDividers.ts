@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import type { SidebarListItem } from "../Sidebar.logic";
+
 export const SIDEBAR_DIVIDERS_KEY = "t3code:sidebar:dividers";
 
 const SidebarDividerSchema = Schema.Struct({
@@ -52,4 +54,43 @@ export function resolveSidebarDividerAnchor(
   const nextIndex = rows.findIndex((row) => (row.top + row.bottom) / 2 > y);
   if (nextIndex < 0) return { beforeKey: null, afterKey: rows.at(-1)?.key ?? null };
   return { beforeKey: rows[nextIndex]!.key, afterKey: rows[nextIndex - 1]?.key ?? null };
+}
+
+/** Stores the gaps and order that lines have in a list, and leaves lines outside it alone. */
+export function applySidebarDividerOrder(
+  dividers: readonly SidebarDivider[],
+  items: readonly SidebarListItem[],
+): readonly SidebarDivider[] {
+  const byId = new Map(dividers.map((divider) => [divider.id, divider]));
+  const shelfStart = items.findIndex(
+    (item) =>
+      item.kind === "marker" &&
+      (item.marker === "working-header" ||
+        item.marker === "snoozed-header" ||
+        item.marker === "settled-header"),
+  );
+  const region = shelfStart < 0 ? items : items.slice(0, shelfStart);
+  const threadKey = (item: SidebarListItem | undefined) =>
+    item?.kind === "thread" ? item.key : null;
+  const placed = region.flatMap((item, index) => {
+    const divider = item.kind === "divider" ? byId.get(item.id) : undefined;
+    if (!divider) return [];
+    byId.delete(divider.id);
+    return [
+      {
+        ...divider,
+        beforeKey:
+          region
+            .slice(index + 1)
+            .map(threadKey)
+            .find((key) => key !== null) ?? null,
+        afterKey:
+          region
+            .slice(0, index)
+            .map(threadKey)
+            .findLast((key) => key !== null) ?? null,
+      },
+    ];
+  });
+  return [...byId.values(), ...placed];
 }
