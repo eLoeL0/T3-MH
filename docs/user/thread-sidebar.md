@@ -154,7 +154,25 @@ project's folder comes last and shows only while it has active threads. Click a 
 close it. A closed folder shows how many threads it holds, and a dot when one of them
 needs you. Use the pen button on a folder, or right-click it, to start a thread in that project.
 Pinned threads stay above the folders, and Snoozed and Settled stay below them. In this mode you
-cannot drag threads, and the Working section is off. Each device keeps its own choice.
+cannot drag threads, except inside a folder while the [session grid](#session-grid) is open, and
+the Working section is off. Each device keeps its own choice.
+
+## Session grid
+
+On web and desktop, the session grid shows several threads side by side, each with its own chat and
+composer. To start, hover a thread in the sidebar and choose **Add to grid**, then press `mod+g` or
+click the grid button at the top right. Hover that button to pick a size, up to 5 × 5. When more
+threads are in the grid than fit, it shows how many stay outside. Clicking a thread that has no pane
+closes the grid. Each device keeps its own grid.
+
+Panes follow the sidebar's order, left to right and top to bottom. While the grid is open, the
+sidebar uses your saved order and the Working section is off, so threads do not jump when an agent
+replies. Closing the grid brings the normal sidebar back.
+
+To reorder, drag a pane's header onto another pane. The thread's sidebar row moves with it, and it
+stays in its section, so it is never pinned, settled, or woken. A pane moves only within its section
+and, when you group by project, its folder. Panes in Snoozed and Settled cannot be dragged, and
+neither can threads whose machine is not connected.
 
 ## Settle finished work
 

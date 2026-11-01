@@ -64,6 +64,23 @@ describe("thread find store", () => {
     detach();
   });
 
+  it("keeps each mounted timeline answering for its own thread", () => {
+    const { navigate, readPosition, timeline } = setup();
+    const detach = attachThreadFindTimeline(timeline);
+    const other = { threadKey: "env-1:thread-2", navigate: vi.fn(), readPosition: vi.fn() };
+    const detachOther = attachThreadFindTimeline(other);
+    openThreadFind(threadKey);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(other.navigate).not.toHaveBeenCalled();
+    detachOther();
+    setThreadFindQuery(threadKey, "needle");
+    expect(readPosition).toHaveBeenLastCalledWith("needle");
+    detach();
+    readPosition.mockClear();
+    setThreadFindQuery(threadKey, "again");
+    expect(readPosition).not.toHaveBeenCalled();
+  });
+
   it("keeps find over Settings and Usage, and closes it on any other route", () => {
     setup();
     openThreadFindOnQuery(threadKey, { query: "x" });

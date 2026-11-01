@@ -23,7 +23,7 @@ import {
   type DragStartEvent,
   type Modifier,
 } from "@dnd-kit/core";
-import { SortableContext } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   canSnooze,
@@ -80,7 +80,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { type AnyRouter, useLocation, useRouter } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -163,11 +163,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
-import {
-  buildThreadRouteParams,
-  resolveActiveThreadRouteRef,
-  resolveThreadRouteTarget,
-} from "../threadRoutes";
+import { buildThreadRouteParams, resolveActiveThreadRouteRef } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { cn, randomUUID } from "~/lib/utils";
@@ -193,6 +189,8 @@ import {
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   planSidebarThreadDrop,
+  resolvePaneDragKeys,
+  resolvePaneDropTarget,
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
@@ -209,6 +207,8 @@ import {
   sidebarThreadKeyAtY,
   sortInboxThreadsByReturn,
   sortPinnedThreadsForSidebar,
+  flattenActiveThreadsByFolder,
+  fullSidebarThreadOrder,
   sortThreadsForSidebar,
   sortWorkingThreadsBySend,
   useSnoozeWakeClock,
@@ -271,6 +271,15 @@ import { SidebarInboxButton } from "./sidebar/SidebarInboxButton";
 import { SidebarInboxRail } from "./sidebar/SidebarInboxRail";
 import { TooltipProvider } from "./ui/tooltip";
 import { composerDraftHasUserContent, DraftId, useComposerDraftStore } from "../composerDraftStore";
+import { isGridActive, isPaneMoveAllowed, isSidebarFrozenForGrid } from "../sessionGrid.logic";
+import { readRouteThreadKey } from "../sessionGridActions";
+import { useSessionGridStore } from "../sessionGridStore";
+import {
+  clearSidebarOrder,
+  publishSidebarOrder,
+  readShownGridKeys,
+  useShownGridKeys,
+} from "../sidebarOrderStore";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import {
   SidebarSearchResultRow,
@@ -369,6 +378,8 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  /** Stays on while the grid hides the shelf: a null observe wipes the tracked returns. */
+  readonly inboxTrackingEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   readonly disconnectedEnvironmentIds: ReadonlySet<EnvironmentId>;
@@ -455,7 +466,7 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
   } = input;
   // Folders already separate the work, so boring mode has no Working shelf.
-  const workingShelfEnabled =
+  const inboxTrackingEnabled =
     useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
   const environmentConnections = useEnvironmentConnectionSummaries();
   const liveShellEnvironmentIds = useAtomValue(liveShellEnvironmentIdsAtom);
@@ -469,6 +480,11 @@ function useSidebarThreads(input: {
       )
       .map((environment) => environment.environmentId),
   );
+  // Saved order while the grid is open, so a row and its pane move only when the user moves them.
+  const sidebarFrozen = useSessionGridStore((state) =>
+    isSidebarFrozenForGrid({ open: state.open, memberCount: state.members.length }),
+  );
+  const workingShelfEnabled = inboxTrackingEnabled && !sidebarFrozen;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -512,13 +528,17 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
-    sortActiveBySend: folderGroups !== null,
+    inboxTrackingEnabled,
+    sortActiveBySend: folderGroups !== null && !sidebarFrozen,
     disconnectedEnvironmentIds,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const activeThreads =
+    sidebarFrozen && folderGroups !== null
+      ? flattenActiveThreadsByFolder(folderGroups, partition.activeThreads)
+      : partition.activeThreads;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
@@ -592,8 +612,18 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
     threads,
     workingShelfEnabled,
+    sidebarFrozen,
+    gridOrder: fullSidebarThreadOrder({
+      pinned: pinnedThreads,
+      active: activeThreads,
+      folderGroups,
+      working: workingThreads,
+      snoozed: snoozedThreads,
+      settled: settledThreads,
+    }),
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
@@ -648,12 +678,13 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
+    inboxTrackingEnabled,
     sortActiveBySend,
     disconnectedEnvironmentIds,
   } = input;
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
-  const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const inboxObservation = inboxReturns.observe(inboxTrackingEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
   const working: EnvironmentThreadShell[] = [];
@@ -917,16 +948,6 @@ const SIDEBAR_DRAG_LABEL_HEIGHT = 24;
 const threadSearchResultId = (index: number) => `sidebar-thread-search-result-${index}`;
 
 // Continuations that outlive a render read the open thread from the router.
-function readRouteThreadKey(router: AnyRouter): string | null {
-  const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
-  const draft =
-    target?.kind === "draft"
-      ? useComposerDraftStore.getState().getDraftSession(target.draftId)
-      : null;
-  const ref = resolveActiveThreadRouteRef(target, draft);
-  return ref === null ? null : scopedThreadKey(ref);
-}
-
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const {
     projects,
@@ -1149,6 +1170,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const gridOpen = useSessionGridStore((state) => state.open);
+  const shownGridKeys = useShownGridKeys();
+  const routeIsGridPane = isGridActive({
+    open: gridOpen,
+    shownKeys: shownGridKeys,
+    routeKey: routeRowThreadKey,
+  });
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
@@ -1161,6 +1189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
     findThread: (key) => threads.find((candidate) => threadShellKey(candidate) === key),
+    routeIsGridPane,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
@@ -1326,6 +1355,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     workingShelfEnabled,
+    sidebarFrozen,
+    gridOrder,
     pinnedThreads,
     draggableThreadKeys,
     activeReorderableThreadKeys,
@@ -1378,7 +1409,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
-
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // already shown keep their places while slower environments answer.
@@ -1587,6 +1617,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
 
+  const activateThreadRow = useStableCallback((threadRef: ScopedThreadRef) => {
+    const grid = useSessionGridStore.getState();
+    if (grid.open && !readShownGridKeys().includes(scopedThreadKey(threadRef))) {
+      grid.setOpen(false);
+    }
+    navigateToThread(threadRef);
+  });
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
@@ -1605,7 +1642,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (isTrailingDoubleClick(event.detail)) {
       return;
     }
-    navigateToThread(threadRef);
+    activateThreadRow(threadRef);
   };
 
   // Snapshot navigation before partition mutation; background parks use a null plan.
@@ -2174,17 +2211,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activeThreads,
           workingShelfEnabled,
         });
-  const sidebarSortingStrategy = createSidebarSortingStrategy({
-    items: sidebarListItems,
-    enabled: !isContextDrag,
-    boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
-    settledOrder: draggedSettledOrder,
-    ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
-    settledExpanded: settledShelfExpanded,
-    settledVisibleCount,
-    routeThreadKey: routeRowThreadKey,
-    snoozedThreadCount: snoozedThreads.length,
-  });
+  const frozenFolderDrag = sidebarFrozen && projectFolders !== null;
+  const isFrozenFolderDropBlocked = (activeKey: string, overKey: string) => {
+    if (!frozenFolderDrag) return false;
+    const from = gridOrder.locations.get(activeKey);
+    const to = gridOrder.locations.get(overKey);
+    return from === undefined || to === undefined || !isPaneMoveAllowed(from, to);
+  };
+  // The sidebar strategy models a flat list, and folders add headers and closed rows.
+  const sidebarSortingStrategy = frozenFolderDrag
+    ? verticalListSortingStrategy
+    : createSidebarSortingStrategy({
+        items: sidebarListItems,
+        enabled: !isContextDrag,
+        boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
+        settledOrder: draggedSettledOrder,
+        ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
+        settledExpanded: settledShelfExpanded,
+        settledVisibleCount,
+        routeThreadKey: routeRowThreadKey,
+        snoozedThreadCount: snoozedThreads.length,
+      });
   const draggedThreadKey = dragState?.activeKey;
   const draggedFromSection = dragState?.activeSection;
   const dragActivationY = dragState?.activationY;
@@ -2195,6 +2242,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (source === undefined) return createSidebarCollisionDetection(() => false);
     return createSidebarCollisionDetection(
       (id) => {
+        if (isFrozenFolderDropBlocked(draggedThreadKey, id)) return false;
         const target = resolveSidebarDropTarget(sidebarListItems, draggedThreadKey, id);
         if (target === null) return false;
         return (
@@ -2221,16 +2269,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       },
     );
   })();
+  const sidebarListItemIndex = (id: string) =>
+    sidebarListItems.findIndex((item) => sidebarListItemId(item) === id);
   const handleThreadDragEnd = (event: DragEndEvent) => {
+    if (event.over === null) return;
     const activeKey = String(event.active.id);
-    const activeItemIndex = sidebarListItems.findIndex(
-      (item) => sidebarListItemId(item) === activeKey,
-    );
-    const overItemIndex =
-      event.over === null
-        ? -1
-        : sidebarListItems.findIndex((item) => sidebarListItemId(item) === String(event.over!.id));
+    const overKey = String(event.over.id);
+    const activeItemIndex = sidebarListItemIndex(activeKey);
     if (sidebarListItems[activeItemIndex]?.kind === "divider") {
+      const overItemIndex = sidebarListItemIndex(overKey);
       if (overItemIndex < 0) return;
       const landed = moveSidebarListItem(
         sidebarListItems,
@@ -2240,13 +2287,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       setDividers((current) => applySidebarDividerOrder(current, landed));
       return;
     }
+    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overKey);
+    if (target === null || isFrozenFolderDropBlocked(activeKey, overKey)) return;
+    applyThreadDrop(activeKey, overKey, target);
+  };
+  const applyThreadDrop = (
+    activeKey: string,
+    overKey: string,
+    target: NonNullable<ReturnType<typeof resolveSidebarDropTarget>>,
+  ) => {
+    if (optimisticDrop !== null) return;
+    // A closed folder's threads and a key rewrite's threads have no row in threadByKey.
+    const threadsByFullKey = new Map(threads.map((thread) => [threadShellKey(thread), thread]));
     const activeSection = sectionByThreadKey.get(activeKey);
-    const target =
-      event.over === null
-        ? null
-        : resolveSidebarDropTarget(sidebarListItems, activeKey, String(event.over.id));
-    const activeThread = threadByKey.get(activeKey);
-    if (activeSection === undefined || target === null || activeThread === undefined) return;
+    const activeThread = threadsByFullKey.get(activeKey);
+    if (activeSection === undefined || activeThread === undefined) return;
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     const plan = planSidebarThreadDrop({
       activeKey,
@@ -2277,13 +2332,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (
       !checkThreadOperations(
         [activeKey, ...assignments.map(({ id }) => id)].flatMap((key) => {
-          const thread = threadByKey.get(key);
+          const thread = threadsByFullKey.get(key);
           return thread ? [thread] : [];
         }),
       )
     )
       return;
-    if (projectFolders === null && dividers.length > 0) {
+    const activeItemIndex = sidebarListItemIndex(activeKey);
+    const overItemIndex = sidebarListItemIndex(overKey);
+    if (
+      projectFolders === null &&
+      dividers.length > 0 &&
+      activeItemIndex >= 0 &&
+      overItemIndex >= 0
+    ) {
       // A row that re-sorts on its own or leaves for a shelf cannot anchor a line.
       const landed =
         plan.kind === "settle" || plan.order === null
@@ -2369,7 +2431,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
       const keyWrites = plan.kind === "pin" ? plan.extraAssignments : plan.assignments;
       for (const assignment of keyWrites) {
-        const thread = threadByKey.get(assignment.id);
+        const thread = threadsByFullKey.get(assignment.id);
         if (thread === undefined) continue;
         if (
           !(await run(
@@ -2386,6 +2448,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const paneMoveContext = {
+    locations: gridOrder.locations,
+    pinnedOrder: pinnedKeys,
+    pinnedKeysById,
+    reorderableKeys: draggableThreadKeys,
+    activeOrder: activeKeys,
+    activeKeysById,
+    activeReorderableKeys: activeReorderableThreadKeys,
+    activeTimeOrdered: workingShelfEnabled,
+  };
+  const movePane = useStableCallback((activeKey: string, overKey: string) => {
+    const target = resolvePaneDropTarget(paneMoveContext, activeKey, overKey);
+    if (target !== null) applyThreadDrop(activeKey, overKey, target);
+  });
+  const gridExistingKeys = new Set(
+    filterSidebarV2VisibleThreads(threads, null, delegatedUnderParent).map(threadShellKey),
+  );
+  // Layout phase: toggleSessionGrid reads the frozen order right after its synchronous commit.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes sidebar order to the grid outside this tree
+  useLayoutEffect(() => {
+    publishSidebarOrder({
+      orderKeys: gridOrder.orderKeys,
+      existingKeys: gridExistingKeys,
+      locations: gridOrder.locations,
+      canDrag: sidebarFrozen ? resolvePaneDragKeys(paneMoveContext, shownGridKeys) : new Set(),
+      movePane,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
+  useEffect(() => clearSidebarOrder, []);
   const performSnooze = async (
     threadRef: ScopedThreadRef,
     preset: Pick<SnoozePreset, "snoozedUntil">,
@@ -3502,7 +3594,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               sortableId={threadKey}
                               contextDrag={isContextDrag}
                               sortableDisabled={
-                                projectFolders !== null ||
+                                (projectFolders !== null && !sidebarFrozen) ||
                                 renamingThreadKey === threadKey ||
                                 !draggableThreadKeys.has(threadKey) ||
                                 optimisticDrop !== null
@@ -3555,7 +3647,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                               isActive={routeRowThreadKey === threadKey}
                               revealRef={
-                                routeRowThreadKey === threadKey ? revealActiveRow : undefined
+                                routeRowThreadKey === threadKey && !routeIsGridPane
+                                  ? revealActiveRow
+                                  : undefined
                               }
                               isRouteThread={routeThreadKey === threadKey}
                               openPullRequestsInRightPanel={routeThreadRef !== null}
@@ -3585,7 +3679,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }
                               timestampFormat={timestampFormat}
                               onThreadClick={handleThreadClick}
-                              onThreadActivate={navigateToThread}
+                              onThreadActivate={activateThreadRow}
                               onStartRename={startThreadRename}
                               onRenameTitleChange={setRenamingTitle}
                               onCommitRename={commitThreadRename}
