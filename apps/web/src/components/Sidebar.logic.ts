@@ -1,4 +1,5 @@
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
@@ -33,6 +34,7 @@ import {
   toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
+import type { PaneLocation } from "../sessionGrid.logic";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
@@ -975,6 +977,74 @@ export function groupSidebarThreadsByProject<
     folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
   }
   return keepEmpty ? folders : folders.filter((folder) => folder.threads.length > 0);
+}
+
+/** Active threads in folder order, so saved-order drags and held drops see what folders draw. */
+export function flattenActiveThreadsByFolder<
+  TGroup extends {
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: string;
+    }>;
+  },
+  TThread extends Pick<SidebarThreadSummary, "environmentId" | "projectId">,
+>(groups: readonly TGroup[], threads: readonly TThread[]): TThread[] {
+  const foldered = groupSidebarThreadsByProject(groups, threads, false).flatMap(
+    (folder) => folder.threads,
+  );
+  const inFolder = new Set(foldered);
+  return [...foldered, ...threads.filter((thread) => !inFolder.has(thread))];
+}
+
+/** The grid's order: takes raw lists, so collapsed folders and shelves keep their positions. */
+export function fullSidebarThreadOrder<
+  TThread extends Pick<SidebarThreadSummary, "environmentId" | "id" | "projectId">,
+>(input: {
+  readonly pinned: readonly TThread[];
+  readonly active: readonly TThread[];
+  readonly folderGroups: ReadonlyArray<{
+    readonly projectKey: string;
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: string;
+    }>;
+  }> | null;
+  readonly working: readonly TThread[];
+  readonly snoozed: readonly TThread[];
+  readonly settled: readonly TThread[];
+}): { readonly orderKeys: string[]; readonly locations: Map<string, PaneLocation> } {
+  const { folderGroups } = input;
+  const folderByProject = new Map(
+    (folderGroups ?? []).flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
+  const orderKeys: string[] = [];
+  const locations = new Map<string, PaneLocation>();
+  const add = (threads: readonly TThread[], section: SidebarSection) => {
+    for (const thread of threads) {
+      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      orderKeys.push(key);
+      locations.set(key, {
+        section,
+        folderKey:
+          section === "active"
+            ? (folderByProject.get(`${thread.environmentId}:${thread.projectId}`) ?? null)
+            : null,
+      });
+    }
+  };
+  add(input.pinned, "pinned");
+  add(
+    folderGroups === null ? input.active : flattenActiveThreadsByFolder(folderGroups, input.active),
+    "active",
+  );
+  add(input.working, "working");
+  add(input.snoozed, "snoozed");
+  add(input.settled, "settled");
+  return { orderKeys, locations };
 }
 
 export type SidebarV2TopStatusKind =

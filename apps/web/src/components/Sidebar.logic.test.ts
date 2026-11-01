@@ -33,6 +33,8 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   resolveThreadColorRails,
+  flattenActiveThreadsByFolder,
+  fullSidebarThreadOrder,
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
@@ -1309,6 +1311,20 @@ describe("resolveSidebarRouteReveal", () => {
     ).toEqual({ pendingKey: hiddenKey, widensScope: true });
   });
 
+  it("keeps the scope when the route thread is a shown grid pane", () => {
+    expect(
+      resolveSidebarRouteReveal({
+        reveal: { observedKey: "environment-test:other", pendingKey: null },
+        routeKey: hiddenKey,
+        isSearching: false,
+        scopedProjectKeys,
+        delegatedUnderParent: new Set(),
+        findThread,
+        routeIsGridPane: true,
+      }).widensScope,
+    ).toBe(false);
+  });
+
   it("never widens for a thread whose reveal already completed", () => {
     // A remount's once-per-mount scroll must keep the scope the user chose.
     expect(
@@ -1393,6 +1409,56 @@ describe("sidebarFolderExpansionKeys", () => {
     expect(resolveProjectExpanded({}, keys)).toBe(true);
     expect(resolveProjectExpanded({ [cwdKey]: false }, keys)).toBe(false);
     expect(resolveProjectExpanded({ [keys[0]!]: true, [cwdKey]: false }, keys)).toBe(true);
+  });
+});
+
+describe("fullSidebarThreadOrder", () => {
+  const thread = (id: string, projectId: string) => ({
+    id: ThreadId.make(id),
+    environmentId: localEnvironmentId,
+    projectId: ProjectId.make(projectId),
+  });
+  const key = (id: string) => `${localEnvironmentId}:${id}`;
+  const groups = ["p1", "p2"].map((projectKey) => ({
+    projectKey,
+    memberProjectRefs: [
+      { environmentId: localEnvironmentId, projectId: ProjectId.make(projectKey) },
+    ],
+  }));
+  const lists = {
+    pinned: [thread("pin", "p1")],
+    active: [thread("a2", "p2"), thread("a1", "p1"), thread("b2", "p2"), thread("orphan", "gone")],
+    working: [thread("work", "p1")],
+    snoozed: [thread("snooze", "p1")],
+    // Older than the shelf's tail and inside a closed folder: both still hold a pane.
+    settled: [thread("settled-1", "p1"), thread("settled-tail", "p1")],
+  };
+
+  it("lists every section in sidebar order, with folder threads grouped", () => {
+    const { orderKeys, locations } = fullSidebarThreadOrder({ ...lists, folderGroups: groups });
+    expect(orderKeys).toStrictEqual(
+      ["pin", "a1", "a2", "b2", "orphan", "work", "snooze", "settled-1", "settled-tail"].map(key),
+    );
+    expect(locations.get(key("pin"))).toStrictEqual({ section: "pinned", folderKey: null });
+    expect(locations.get(key("a1"))).toStrictEqual({ section: "active", folderKey: "p1" });
+    expect(locations.get(key("b2"))).toStrictEqual({ section: "active", folderKey: "p2" });
+    expect(locations.get(key("orphan"))).toStrictEqual({ section: "active", folderKey: null });
+    expect(locations.get(key("settled-tail"))).toStrictEqual({
+      section: "settled",
+      folderKey: null,
+    });
+  });
+
+  it("keeps the active order and has no folders outside folder mode", () => {
+    const { orderKeys, locations } = fullSidebarThreadOrder({ ...lists, folderGroups: null });
+    expect(orderKeys.slice(1, 5)).toStrictEqual(["a2", "a1", "b2", "orphan"].map(key));
+    expect(locations.get(key("a1"))).toStrictEqual({ section: "active", folderKey: null });
+  });
+
+  it("flattens active threads by folder and keeps folderless threads last", () => {
+    expect(
+      flattenActiveThreadsByFolder(groups, lists.active).map((entry) => entry.id),
+    ).toStrictEqual(["a1", "a2", "b2", "orphan"]);
   });
 });
 
