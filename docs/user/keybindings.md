@@ -85,7 +85,7 @@ It is a JSON array of rules:
 
 ```json
 [
-  { "key": "mod+g", "command": "terminal.toggle" },
+  { "key": "mod+alt+j", "command": "terminal.toggle" },
   { "key": "mod+shift+g", "command": "terminal.new", "when": "terminalFocus" }
 ]
 ```

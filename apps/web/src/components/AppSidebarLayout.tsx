@@ -25,7 +25,8 @@ import {
 } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
+import { getTerminalFocusOwner, isTerminalFocused } from "../lib/terminalFocus";
+import { toggleSessionGrid } from "../sessionGridActions";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -363,6 +364,41 @@ function SidebarControl() {
       unsubscribe?.();
     };
   }, [keybindings, toggleSidebar, usagePageOpen]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener and desktop menu action for the session grid shortcut
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.closest("[data-keybinding-capture]")
+      ) {
+        return;
+      }
+      if (
+        resolveShortcutCommand(event, keybindings, {
+          context: {
+            terminalFocus: getTerminalFocusOwner() !== null,
+            previewFocus: isPreviewFocused(),
+          },
+        }) !== "grid.toggle"
+      )
+        return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleSessionGrid(router);
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
+      if (action === "grid.toggle") toggleSessionGrid(router);
+    });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      unsubscribe?.();
+    };
+  }, [keybindings, router]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.
