@@ -307,7 +307,7 @@ function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
     <LayoutGridIcon
       aria-label="In session grid"
       role="img"
-      className="size-3 shrink-0 text-muted-foreground/65"
+      className="size-4 shrink-0 text-foreground/90"
     />
   ) : null;
 }
