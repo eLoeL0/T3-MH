@@ -1,6 +1,6 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { TriangleAlertIcon } from "lucide-react";
-import { type ComponentProps, useId, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
@@ -22,8 +22,9 @@ import {
   shouldShowArm64IntelBuildWarning,
   shouldToastDesktopUpdateActionResult,
 } from "../desktopUpdate.logic";
-import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { showDesktopUpdateDownloadedToast, showUpstreamReleaseToast } from "../desktopUpdate.toast";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import { Button } from "../ui/button";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -42,6 +43,11 @@ import {
   saveUpdateEverythingResult,
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
+import {
+  cancelInstallWhenIdle,
+  requestInstallWhenIdle,
+  useInstallWhenIdleWaiting,
+} from "./useInstallWhenIdle";
 import { type ReportLocalUpdateError, useUpdateEverything } from "./useUpdateEverything";
 
 type SidebarUpdatePopoverChangeDetails = Parameters<
@@ -144,7 +150,7 @@ export async function downloadLocalUpdate(
   try {
     const result = await bridge.downloadUpdate();
     if (result.completed && notifyDownloaded) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      showUpdateReadyToast(bridge, result.state);
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
       ? getDesktopUpdateActionError(result)
@@ -168,7 +174,7 @@ export async function installLocalUpdate(
   try {
     const result = await bridge.installUpdate(expectedVersion);
     if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      showUpdateReadyToast(bridge, result.state);
       return false;
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
@@ -186,12 +192,61 @@ export async function installLocalUpdate(
   }
 }
 
+function showUpdateReadyToast(bridge: DesktopBridge, state: DesktopUpdateState): void {
+  showDesktopUpdateDownloadedToast(
+    bridge,
+    state,
+    state.isForkBuild ? () => void updateWhenIdle(bridge, state) : undefined,
+  );
+}
+
+/** Fork builds: one click downloads if needed, waits for local tasks, then restarts. */
+export function updateWhenIdle(
+  bridge: DesktopBridge,
+  state: DesktopUpdateState,
+  reportError?: ReportLocalUpdateError,
+) {
+  return requestInstallWhenIdle({
+    ...(resolveDesktopUpdateButtonAction(state) === "download"
+      ? { download: () => downloadLocalUpdate(bridge, { notifyDownloaded: false }) }
+      : {}),
+    install: () => installLocalUpdate(bridge, reportError),
+  });
+}
+
+/** Skips the wait after the interrupt warning. */
+export async function updateNow(bridge: DesktopBridge, state: DesktopUpdateState): Promise<void> {
+  let confirmed = false;
+  try {
+    confirmed = await ensureLocalApi().dialogs.confirm(
+      getDesktopUpdateInstallConfirmationMessage(state),
+    );
+  } catch (error) {
+    toastUpdateError(
+      "Could not confirm update",
+      error instanceof Error ? error.message : "Update confirmation failed.",
+    );
+    return;
+  }
+  if (!confirmed) return;
+  cancelInstallWhenIdle();
+  await installLocalUpdate(bridge);
+}
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
 
 function SidebarUpdateControl() {
   const state = useDesktopUpdateState();
+  const isWaitingToInstall = useInstallWhenIdleWaiting();
+  const upstreamRelease = state?.upstreamNoticeEnabled ? state.upstreamRelease : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Toasts live outside React and this one follows state pushed by the desktop process.
+  useEffect(() => {
+    if (upstreamRelease && window.desktopBridge) {
+      showUpstreamReleaseToast(window.desktopBridge, upstreamRelease);
+    }
+  }, [upstreamRelease]);
   const [isActionPending, setIsActionPending] = useState(false);
   const [isConfirmingEverything, setIsConfirmingEverything] = useState(false);
   const [checkAnimationKey, setCheckAnimationKey] = useState(0);
@@ -356,7 +411,15 @@ function SidebarUpdateControl() {
             }
           : {}),
         ...(bridge && action !== "none"
-          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
+          ? {
+              installLocal: (reportError) =>
+                state?.isForkBuild
+                  ? // A wait closes the run; the pill then shows the wait and its cancel.
+                    requestInstallWhenIdle({
+                      install: () => installLocalUpdate(bridge, reportError),
+                    }).then((outcome) => outcome === "installed")
+                  : installLocalUpdate(bridge, reportError),
+            }
           : {}),
       }),
     );
@@ -428,14 +491,50 @@ function SidebarUpdateControl() {
                     failures: [],
                     restarting: [],
                   });
-                  if (!(await installLocalUpdate(window.desktopBridge!))) {
-                    clearSavedUpdateEverythingResult();
-                  }
+                  const installed = state?.isForkBuild
+                    ? (await updateWhenIdle(window.desktopBridge!, state)) === "installed"
+                    : await installLocalUpdate(window.desktopBridge!);
+                  if (!installed) clearSavedUpdateEverythingResult();
                 },
               }
             : {})}
         />
         {confirmDialog}
+      </SidebarMenuItem>
+    );
+  }
+
+  if (state?.isForkBuild && (isWaitingToInstall || (action !== "none" && !runsEverything))) {
+    const bridge = window.desktopBridge;
+    const message = isWaitingToInstall ? "Updating when tasks finish" : tooltip;
+    return (
+      <SidebarMenuItem className="ml-auto flex min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-2">
+          <span className="line-clamp-2 min-w-0 flex-1 text-xs">{message}</span>
+          {isWaitingToInstall ? (
+            <>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!bridge || action !== "install"}
+                onClick={() => bridge && void updateNow(bridge, state)}
+              >
+                Update now
+              </Button>
+              <Button size="xs" variant="ghost" onClick={cancelInstallWhenIdle}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button
+              size="xs"
+              disabled={!bridge}
+              onClick={() => bridge && void updateWhenIdle(bridge, state)}
+            >
+              Update
+            </Button>
+          )}
+        </div>
       </SidebarMenuItem>
     );
   }

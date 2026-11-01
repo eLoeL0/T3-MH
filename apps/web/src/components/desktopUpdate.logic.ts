@@ -86,6 +86,10 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
   return "This Mac has Apple Silicon, but T3 Code is still running the Intel build under Rosetta. The next app update will replace it with the native Apple Silicon build.";
 }
 
+export function getForkUpdateTitle(releasedBy: string): string {
+  return `${releasedBy} updated the app`;
+}
+
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
   if (
     state.notAppliedVersion !== undefined &&
@@ -93,6 +97,12 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     getDesktopUpdateDownloadedVersion(state) === state.notAppliedVersion
   ) {
     return `Update ${state.notAppliedVersion} did not apply. Click to retry.`;
+  }
+  if (
+    state.releasedBy !== null &&
+    (state.status === "available" || state.status === "downloaded")
+  ) {
+    return getForkUpdateTitle(state.releasedBy);
   }
   if (state.status === "available") {
     return `Update ${state.availableVersion ?? "available"} ready to download`;
@@ -121,10 +131,14 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(
-  state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
+  state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion"> &
+    Partial<Pick<DesktopUpdateState, "isForkBuild">>,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
-  return `Install update${version ? ` ${version}` : ""} and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.`;
+  const message = `Install update${version ? ` ${version}` : ""} and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.`;
+  return state.isForkBuild
+    ? `${message}\n\nInterrupted threads continue after the restart when that setting is on.`
+    : message;
 }
 
 export function getDesktopUpdateActionError(result: DesktopUpdateActionResult): string | null {

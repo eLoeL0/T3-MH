@@ -47,6 +47,7 @@ import {
   LinuxBrowserSecretHostError,
   MacPackagedAppMissingError,
   stageBrowserSecret,
+  stageForkUpdateConfig,
   validateMacPackagedPayload,
   validateWindowsPackagedPayload,
   verifyPackagedBundleIsSelfContained,
@@ -71,6 +72,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const encodeModuleUrl = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
+const decodeForkUpdateResource = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ repository: Schema.String, releasedBy: Schema.String })),
+);
 const decodePackageVersion = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
 );
@@ -543,6 +547,63 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect("ad-hoc signs and ships fork-update.json only for a fork update build", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stageDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fork-update-" });
+      const buildConfig = createBuildConfig(
+        "mac",
+        "dmg",
+        "0.1.5-martin.7",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const withEnv = (env: Record<string, string>) =>
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env })));
+      const forkEnv = withEnv({
+        T3CODE_FORK_UPDATE_REPOSITORY: "eLoeL0/T3-MH",
+        T3CODE_FORK_RELEASED_BY: "Martin",
+      });
+      const resourceFile = path.join(stageDir, "fork-update.json");
+
+      const upstream = yield* buildConfig.pipe(withEnv({}));
+      assert.notDeepInclude(upstream.extraResources as ReadonlyArray<unknown>, {
+        from: "apps/desktop/prod-resources/fork-update.json",
+        to: "fork-update.json",
+      });
+      assert.notProperty(upstream.mac, "identity");
+      assert.notProperty(upstream.mac, "hardenedRuntime");
+      yield* stageForkUpdateConfig(stageDir, "mac").pipe(withEnv({}));
+      assert.isFalse(yield* fs.exists(resourceFile));
+
+      const fork = yield* buildConfig.pipe(forkEnv);
+      assert.deepInclude(fork.extraResources as ReadonlyArray<unknown>, {
+        from: "apps/desktop/prod-resources/fork-update.json",
+        to: "fork-update.json",
+      });
+      assert.include(fork.mac as object, { identity: "-", hardenedRuntime: false });
+      yield* stageForkUpdateConfig(stageDir, "mac").pipe(forkEnv);
+      assert.deepStrictEqual(
+        yield* decodeForkUpdateResource(yield* fs.readFileString(resourceFile)),
+        { repository: "eLoeL0/T3-MH", releasedBy: "Martin" },
+      );
+
+      const signedFork = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.1.5-martin.7",
+        true,
+        false,
+        undefined,
+        undefined,
+      ).pipe(forkEnv);
+      assert.notProperty(signedFork.mac, "identity");
+    }).pipe(Effect.scoped),
   );
 
   // pnpm writes "set this to true or false" placeholders into allowBuilds when a
