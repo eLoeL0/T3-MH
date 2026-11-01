@@ -14,6 +14,7 @@ import { useSessionGridStore } from "../../sessionGridStore";
 import { clearSidebarOrder, publishSidebarOrder } from "../../sidebarOrderStore";
 import { threadColorCss, useThreadColorStore } from "../../threadColorStore";
 import { ThreadRouteView } from "../ThreadRouteView";
+import { SessionGridButton } from "./GridSizePicker";
 import { SessionGridView } from "./SessionGridView";
 
 const mocks = vi.hoisted(() => ({
@@ -319,4 +320,50 @@ it("paints the grid only while the route is a shown pane of a published order", 
   // The route left the shown set: the grid must not hold on to a session it cannot show.
   await publish([key("b")]);
   expect(panes(screen.container)).toEqual([]);
+});
+
+it("picks a size from the hover popover, with local highlight state", async () => {
+  await setup({ members: ["a", "b", "c"], open: false });
+  await using screen = await render(<SessionGridButton />, { router: "/env/a" });
+  const typing = document.body.appendChild(document.createElement("textarea"));
+  using _typing = { [Symbol.dispose]: () => typing.remove() };
+  typing.focus();
+  const toggle = screen.getByRole("button", { name: "Toggle session grid" });
+  await userEvent.hover(toggle);
+  const picker = page.getByRole("group", { name: "Grid size" });
+  await expect.element(picker).toBeInTheDocument();
+  // Hovering past the button must not pull focus out of a composer.
+  expect(document.activeElement).toBe(typing);
+  const cells = () => picker.element().querySelectorAll<HTMLElement>("[data-grid-size-cell]");
+  expect(cells()).toHaveLength(25);
+
+  await userEvent.hover(page.getByRole("button", { name: "3 × 2" }));
+  await vi.waitFor(() =>
+    expect(picker.element().querySelectorAll("[data-grid-size-cell][data-active]")).toHaveLength(6),
+  );
+  await expect.element(page.getByText("3 × 2", { exact: true })).toBeInTheDocument();
+  // Moving over cells stays inside the picker and writes nothing until a click.
+  expect(useSessionGridStore.getState()).toMatchObject({ rows: 2, cols: 2, open: false });
+
+  await userEvent.click(page.getByRole("button", { name: "3 × 2" }));
+  expect(useSessionGridStore.getState()).toMatchObject({ rows: 2, cols: 3, open: true });
+});
+
+it("drives the picker cells with arrow keys and Enter", async () => {
+  await setup({ members: ["a", "b"], open: false });
+  await using screen = await render(<SessionGridButton />, { router: "/env/a" });
+  await userEvent.hover(screen.getByRole("button", { name: "Toggle session grid" }));
+  const picker = page.getByRole("group", { name: "Grid size" });
+  await expect.element(picker).toBeInTheDocument();
+  await act(() => (picker.element() as HTMLElement).focus());
+  await userEvent.keyboard("{ArrowRight}{ArrowDown}{ArrowDown}{Enter}");
+  expect(useSessionGridStore.getState()).toMatchObject({ rows: 4, cols: 3, open: true });
+});
+
+it("toggles the grid from the button and shows the active state", async () => {
+  await setup({ members: ["a", "b"], open: false });
+  await using screen = await render(<SessionGridButton />, { router: "/env/a" });
+  const toggle = screen.getByRole("button", { name: "Toggle session grid" });
+  await userEvent.click(toggle);
+  expect(useSessionGridStore.getState().open).toBe(true);
 });

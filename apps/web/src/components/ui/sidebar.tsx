@@ -98,7 +98,7 @@ function useSidebarVisibility() {
 }
 
 // The `max-md` breakpoint, also read when a shortcut fires.
-const SIDEBAR_MOBILE_QUERY = "(max-width: 767px)";
+export const SIDEBAR_MOBILE_QUERY = "(max-width: 767px)";
 
 export function isMobileViewport(): boolean {
   return typeof window !== "undefined" && window.matchMedia(SIDEBAR_MOBILE_QUERY).matches;
