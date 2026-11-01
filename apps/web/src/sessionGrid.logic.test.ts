@@ -6,6 +6,7 @@ import {
   isPaneMoveAllowed,
   isSidebarFrozenForGrid,
   orderGridThreads,
+  resolveGridRemoval,
   resolveGridToggle,
   shownGridThreads,
 } from "./sessionGrid.logic";
@@ -127,6 +128,35 @@ describe("resolveGridToggle", () => {
     ],
   ])("%j gives %j", (input, want) => {
     expect(resolveGridToggle(input)).toEqual(want);
+  });
+});
+
+describe("resolveGridRemoval", () => {
+  const base = { active: true, shown: ["a", "b", "c"], routeKey: "b" };
+  it.each([
+    [
+      "a pane that is not the route",
+      { ...base, threadKey: "a" },
+      { navigateTo: null, close: false },
+    ],
+    ["the route, next pane first", { ...base, threadKey: "b" }, { navigateTo: "c", close: false }],
+    [
+      "the route in the last place, previous pane",
+      { ...base, routeKey: "c", threadKey: "c" },
+      { navigateTo: "b", close: false },
+    ],
+    [
+      "the only pane",
+      { active: true, shown: ["a"], routeKey: "a", threadKey: "a" },
+      { navigateTo: null, close: true },
+    ],
+    [
+      "any session while the grid is not on screen",
+      { active: false, shown: ["a"], routeKey: "a", threadKey: "a" },
+      { navigateTo: null, close: false },
+    ],
+  ])("removing %s", (_name, input, expected) => {
+    expect(resolveGridRemoval(input)).toEqual(expected);
   });
 });
 

@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { SessionGridView } from "./grid/SessionGridView";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { isGridActive } from "../sessionGrid.logic";
+import { useSessionGridStore } from "../sessionGridStore";
+import { useShownGridKeys } from "../sidebarOrderStore";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useEnvironmentThreadRefs, useQuietThreadShell } from "../state/entities";
 import { useEnvironmentShellStatus } from "../state/shell";
@@ -13,6 +17,7 @@ import { useEnvironmentThread } from "../state/threads";
 import {
   buildThreadRouteParams,
   isThreadRouteSnapshotAuthoritative,
+  resolveActiveThreadRouteRef,
   resolveThreadRouteRenderState,
   type ThreadRouteTarget,
 } from "../threadRoutes";
@@ -103,9 +108,16 @@ export function ThreadRouteView({
     }
   }, [background, bootstrapComplete, environmentHasAnyThreads, navigate, renderState, target]);
 
+  const gridOpen = useSessionGridStore((store) => store.open);
+  const shownGridKeys = useShownGridKeys();
+  const routeRef = resolveActiveThreadRouteRef(target, draftSession);
+  const routeKey = routeRef === null ? null : scopedThreadKey(routeRef);
+
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
-  if (target.kind === "draft") {
+  if (routeKey !== null && isGridActive({ open: gridOpen, shownKeys: shownGridKeys, routeKey })) {
+    view = <SessionGridView focusedKey={routeKey} background={background} />;
+  } else if (target.kind === "draft") {
     if (draftSession) {
       view = (
         <ChatView
