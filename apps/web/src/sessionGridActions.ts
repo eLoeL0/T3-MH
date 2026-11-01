@@ -82,3 +82,15 @@ export function removeGridSession(router: AnyRouter, threadKey: string): void {
       if (current.members.includes(threadKey)) current.toggleMember(threadKey);
     });
 }
+
+/** Opens the grid if the new size leaves the route without a pane. */
+export function pickGridSize(router: AnyRouter, rows: number, cols: number): void {
+  const grid = useSessionGridStore.getState();
+  grid.setSize(rows, cols);
+  const active = isGridActive({
+    open: grid.open,
+    shownKeys: readShownGridKeys(),
+    routeKey: readRouteThreadKey(router),
+  });
+  if (!active) toggleSessionGrid(router);
+}

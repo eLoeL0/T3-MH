@@ -7,6 +7,7 @@ import { computeGridLayout, orderGridThreads } from "../../sessionGrid.logic";
 import { useSessionGridStore } from "../../sessionGridStore";
 import { useSidebarOrderStore } from "../../sidebarOrderStore";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
+import { SessionGridButton } from "./GridSizePicker";
 import { SessionGridPane } from "./SessionGridPane";
 
 const MIN_PANE_WIDTH_PX = 320;
@@ -85,6 +86,7 @@ export function SessionGridView({
         ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
           <div ref={setControlsSlot} className="flex h-full items-center" />
+          <SessionGridButton />
         </div>
       </div>
       <div
