@@ -37,6 +37,7 @@ import {
   toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
+import { isPaneMoveAllowed, type PaneLocation } from "../sessionGrid.logic";
 import type { SidebarThreadSummary, Thread } from "../types";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
@@ -531,6 +532,53 @@ export function planSidebarThreadDrop(input: {
       };
     }
   }
+}
+
+export type PaneMoveContext = Pick<
+  Parameters<typeof planSidebarThreadDrop>[0],
+  | "pinnedOrder"
+  | "pinnedKeysById"
+  | "reorderableKeys"
+  | "activeOrder"
+  | "activeKeysById"
+  | "activeReorderableKeys"
+  | "activeTimeOrdered"
+> & { readonly locations: ReadonlyMap<string, PaneLocation> };
+
+/** Null unless the sidebar's own plan really reorders the session inside its section and folder. */
+export function resolvePaneDropTarget(
+  context: PaneMoveContext,
+  activeKey: string,
+  overKey: string,
+): SidebarDropTarget | null {
+  const from = context.locations.get(activeKey);
+  const to = context.locations.get(overKey);
+  if (activeKey === overKey || !from || !to || !isPaneMoveAllowed(from, to)) return null;
+  const { section } = from;
+  if (section !== "pinned" && section !== "active") return null;
+  const order = section === "pinned" ? context.pinnedOrder : context.activeOrder;
+  const overIndex = order.indexOf(overKey);
+  if (overIndex === -1 || !order.includes(activeKey)) return null;
+  const moved = order.filter((key) => key !== activeKey);
+  moved.splice(overIndex, 0, activeKey);
+  const target = {
+    section,
+    pinnedOrder: section === "pinned" ? moved : context.pinnedOrder,
+    activeOrder: section === "active" ? moved : context.activeOrder,
+  };
+  const plan = planSidebarThreadDrop({ ...context, activeKey, activeSection: section, target });
+  return plan.kind === "none" ? null : target;
+}
+
+export function resolvePaneDragKeys(
+  context: PaneMoveContext,
+  shownKeys: readonly string[],
+): Set<string> {
+  return new Set(
+    shownKeys.filter((key) =>
+      shownKeys.some((overKey) => resolvePaneDropTarget(context, key, overKey) !== null),
+    ),
+  );
 }
 
 export function applySidebarThreadDrop<
@@ -1063,6 +1111,74 @@ export function groupSidebarThreadsByProject<
     folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
   }
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+}
+
+/** Active threads in folder order, so saved-order drags and held drops see what folders draw. */
+export function flattenActiveThreadsByFolder<
+  TGroup extends {
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: string;
+    }>;
+  },
+  TThread extends Pick<SidebarThreadSummary, "environmentId" | "projectId">,
+>(groups: readonly TGroup[], threads: readonly TThread[]): TThread[] {
+  const foldered = groupSidebarThreadsByProject(groups, threads, () => false).flatMap(
+    (folder) => folder.threads,
+  );
+  const inFolder = new Set(foldered);
+  return [...foldered, ...threads.filter((thread) => !inFolder.has(thread))];
+}
+
+/** The grid's order: takes raw lists, so collapsed folders and shelves keep their positions. */
+export function fullSidebarThreadOrder<
+  TThread extends Pick<SidebarThreadSummary, "environmentId" | "id" | "projectId">,
+>(input: {
+  readonly pinned: readonly TThread[];
+  readonly active: readonly TThread[];
+  readonly folderGroups: ReadonlyArray<{
+    readonly projectKey: string;
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: string;
+    }>;
+  }> | null;
+  readonly working: readonly TThread[];
+  readonly snoozed: readonly TThread[];
+  readonly settled: readonly TThread[];
+}): { readonly orderKeys: string[]; readonly locations: Map<string, PaneLocation> } {
+  const { folderGroups } = input;
+  const folderByProject = new Map(
+    (folderGroups ?? []).flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
+  const orderKeys: string[] = [];
+  const locations = new Map<string, PaneLocation>();
+  const add = (threads: readonly TThread[], section: SidebarSection) => {
+    for (const thread of threads) {
+      const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+      orderKeys.push(key);
+      locations.set(key, {
+        section,
+        folderKey:
+          section === "active"
+            ? (folderByProject.get(`${thread.environmentId}:${thread.projectId}`) ?? null)
+            : null,
+      });
+    }
+  };
+  add(input.pinned, "pinned");
+  add(
+    folderGroups === null ? input.active : flattenActiveThreadsByFolder(folderGroups, input.active),
+    "active",
+  );
+  add(input.working, "working");
+  add(input.snoozed, "snoozed");
+  add(input.settled, "settled");
+  return { orderKeys, locations };
 }
 
 export type SidebarV2TopStatusKind =
