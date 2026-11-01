@@ -168,7 +168,7 @@ import {
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import {
   buildDraftActionMenuItems,
@@ -218,6 +218,14 @@ import {
   restrictBelowSidebarLabel,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
+import { SidebarDividerRow } from "./sidebar/SidebarDividerRow";
+import {
+  NO_SIDEBAR_DIVIDERS,
+  placeSidebarDividers,
+  resolveSidebarDividerAnchor,
+  SIDEBAR_DIVIDERS_KEY,
+  SidebarDividersSchema,
+} from "./sidebar/sidebarDividers";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import {
   pickSnoozePreset,
@@ -1897,6 +1905,93 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     });
   };
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
+  const [dividers, setDividers] = useLocalStorage(
+    SIDEBAR_DIVIDERS_KEY,
+    NO_SIDEBAR_DIVIDERS,
+    SidebarDividersSchema,
+  );
+  // Dividers stay out of the collapsible shelves, where their rows come and go.
+  const dividerRowKeys = [
+    ...pinnedThreads.map(threadShellKey),
+    ...(projectFolders === null
+      ? activeThreads.map(threadShellKey)
+      : projectFolders.flatMap((folder) => [
+          sidebarFolderRowId(folder.group.projectKey),
+          ...folder.threads.map(threadShellKey),
+        ])),
+  ];
+  const placedDividers = placeSidebarDividers(dividers, dividerRowKeys, {
+    keepOrphans: scopedProjectKeys === null,
+  });
+  const resolveDividerAnchorAtY = (y: number) => {
+    const keys = new Set(dividerRowKeys);
+    const rows = Array.from(
+      threadListRef.current?.querySelectorAll<HTMLElement>(
+        "li[data-thread-item], li[data-sidebar-folder]",
+      ) ?? [],
+    ).flatMap((row) => {
+      const key = row.dataset.threadItem ?? row.dataset.sidebarFolder;
+      if (key === undefined || !keys.has(key)) return [];
+      const { top, bottom } = row.getBoundingClientRect();
+      return [{ key, top, bottom }];
+    });
+    return resolveSidebarDividerAnchor(rows, y);
+  };
+  const handleThreadListContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (
+      event.defaultPrevented ||
+      isSearchingThreads ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "a, button, input, textarea, li[data-thread-item], [data-sidebar-row]",
+        ))
+    ) {
+      return;
+    }
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    const anchor = resolveDividerAnchorAtY(event.clientY);
+    void (async () => {
+      const clicked = await settlePromise(() =>
+        api.contextMenu.show([{ id: "add-line", label: "Add line" }], {
+          x: event.clientX,
+          y: event.clientY,
+        }),
+      );
+      if (clicked._tag === "Failure" || clicked.value !== "add-line") return;
+      setDividers((current) => [...current, { id: randomUUID(), label: "", ...anchor }]);
+    })();
+  };
+  const moveDivider = (id: string, clientY: number) => {
+    const anchor = resolveDividerAnchorAtY(clientY);
+    // The dropped line already sits at the pointer, so sliding in from its old row would jump.
+    listMotionRef.current?.suspend();
+    setDividers((current) => {
+      const moved = current.find((divider) => divider.id === id);
+      if (!moved) return current;
+      return [...current.filter((divider) => divider.id !== id), { ...moved, ...anchor }];
+    });
+  };
+  const handleDividerContextMenu = (id: string, position: { x: number; y: number }) => {
+    const api = readLocalApi();
+    if (!api) return;
+    void (async () => {
+      const clicked = await settlePromise(() =>
+        api.contextMenu.show(
+          [{ id: "delete-line", label: "Delete line", destructive: true }],
+          position,
+        ),
+      );
+      if (clicked._tag === "Failure" || clicked.value !== "delete-line") return;
+      setDividers((current) => current.filter((divider) => divider.id !== id));
+    })();
+  };
+  const setDividerLabel = (id: string, label: string) => {
+    setDividers((current) =>
+      current.map((divider) => (divider.id === id ? { ...divider, label } : divider)),
+    );
+  };
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
@@ -1969,6 +2064,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       .join("\n") ?? "",
     visibleDraftSessionCount,
     routeDraftIdForRows ?? "",
+    dividers.map((divider) => `${divider.id}:${divider.beforeKey}:${divider.afterKey}`).join("\n"),
   ].join("\0");
   const listMotionAnimate =
     dragState === null && sidebarListItems.length + visibleDraftSessionCount > 0;
@@ -3194,7 +3290,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         {isInboxRoute ? null : (
-          <SidebarGroup className="flex-1" role="presentation">
+          <SidebarGroup
+            className="flex-1"
+            role="presentation"
+            onContextMenu={handleThreadListContextMenu}
+          >
             {isSearchingThreads ? (
               threadSearchResults.length > 0 ? (
                 <TooltipProvider
@@ -3429,15 +3529,46 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onDraftContextMenu={handleDraftContextMenu}
                           />,
                         ];
+                        const pushDividers = (slot: string | null) => {
+                          for (const divider of placedDividers.get(slot) ?? []) {
+                            items.push(
+                              <SidebarDividerRow
+                                key={`divider:${divider.id}`}
+                                divider={divider}
+                                hidden={dragState !== null}
+                                onMove={moveDivider}
+                                onDelete={handleDividerContextMenu}
+                                onLabelChange={setDividerLabel}
+                              />,
+                            );
+                          }
+                        };
+                        let endDividersPushed = false;
+                        const pushEndDividers = () => {
+                          if (endDividersPushed) return;
+                          endDividersPushed = true;
+                          pushDividers(null);
+                        };
                         for (const item of sidebarListItems) {
                           if (item.kind === "thread") {
                             // Folders draw active rows in their own place below.
                             if (projectFolders !== null && item.section === "active") continue;
+                            if (item.section === "pinned" || item.section === "active") {
+                              pushDividers(item.key);
+                            }
                             items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                             continue;
                           }
+                          if (
+                            item.marker === "working-header" ||
+                            item.marker === "snoozed-header" ||
+                            item.marker === "settled-header"
+                          ) {
+                            pushEndDividers();
+                          }
                           if (projectFolders !== null && item.marker === "active-placeholder") {
                             for (const folder of projectFolders) {
+                              pushDividers(sidebarFolderRowId(folder.group.projectKey));
                               items.push(
                                 <SidebarProjectFolderHeader
                                   key={`project-folder:${folder.group.projectKey}`}
@@ -3450,6 +3581,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 />,
                               );
                               for (const thread of folder.threads) {
+                                pushDividers(threadShellKey(thread));
                                 items.push(
                                   renderThreadRow(
                                     thread,
@@ -3572,6 +3704,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               break;
                           }
                         }
+                        pushEndDividers();
                         return items;
                       })()}
                       {settledShelfExpanded && hiddenSettledCount > 0 ? (
