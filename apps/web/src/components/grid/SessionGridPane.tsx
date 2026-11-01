@@ -104,11 +104,12 @@ export function SessionGridPane({
     gridRow,
     gridColumn,
     ...(color ? { "--session-color": threadColorCss(color) } : {}),
+    borderWidth: "0.5px",
     borderColor: focused
-      ? "var(--session-color, var(--ring))"
+      ? "color-mix(in oklab, var(--session-color, var(--ring)) 70%, var(--border))"
       : "color-mix(in oklab, var(--session-color, var(--border)) 55%, var(--border))",
     boxShadow: focused
-      ? "0 0 8px color-mix(in oklab, var(--session-color, var(--ring)) 25%, transparent)"
+      ? "0 0 12px color-mix(in oklab, var(--session-color, var(--ring)) 40%, transparent)"
       : "0 0 0 transparent",
   } as CSSProperties;
 

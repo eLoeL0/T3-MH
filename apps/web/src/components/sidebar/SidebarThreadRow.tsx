@@ -281,21 +281,23 @@ function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
   const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
   const router = useRouter();
   return (
-    <button
-      type="button"
-      aria-pressed={isMember}
-      onPointerDown={stopRowPropagation}
-      onKeyDown={stopRowPropagation}
-      onClick={(event) => {
-        event.stopPropagation();
-        if (isMember) removeGridSession(router, threadKey);
-        else useSessionGridStore.getState().toggleMember(threadKey);
-      }}
-      className="flex w-full cursor-pointer items-center gap-2 border-t border-border/60 pt-2 pl-0.5 text-left text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:text-foreground"
-    >
-      <LayoutGridIcon aria-hidden className="size-3 shrink-0" />
-      {isMember ? "Remove from grid" : "Add to grid"}
-    </button>
+    <div className="border-t border-border/60 pt-2">
+      <button
+        type="button"
+        aria-pressed={isMember}
+        onPointerDown={stopRowPropagation}
+        onKeyDown={stopRowPropagation}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (isMember) removeGridSession(router, threadKey);
+          else useSessionGridStore.getState().toggleMember(threadKey);
+        }}
+        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-sm text-foreground/85 outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
+      >
+        <LayoutGridIcon aria-hidden className="size-5 shrink-0" />
+        {isMember ? "Remove from grid" : "Add to grid"}
+      </button>
+    </div>
   );
 }
 
