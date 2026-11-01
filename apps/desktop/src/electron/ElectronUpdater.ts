@@ -15,9 +15,11 @@ export class ElectronUpdaterCheckForUpdatesError extends Schema.TaggedError<Elec
   {
     channel: Schema.NullOr(Schema.String),
     cause: Schema.Defect(),
+    userMessage: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
+    if (this.userMessage !== undefined) return this.userMessage;
     return `Electron updater failed to check for updates on channel ${this.channel ?? "default"}.`;
   }
 }
@@ -27,9 +29,11 @@ export class ElectronUpdaterDownloadUpdateError extends Schema.TaggedError<Elect
   {
     channel: Schema.NullOr(Schema.String),
     cause: Schema.Defect(),
+    userMessage: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
+    if (this.userMessage !== undefined) return this.userMessage;
     return `Electron updater failed to download the update on channel ${this.channel ?? "default"}.`;
   }
 }

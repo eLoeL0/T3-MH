@@ -155,6 +155,31 @@ describe("DesktopSettings", () => {
     ),
   );
 
+  it.effect("reads old files with update check defaults and keeps saved choices", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.desktopSettingsPath,
+          JSON.stringify({ serverExposureMode: "local-only" }),
+        );
+
+        const loaded = yield* settings.load;
+        assert.isTrue(loaded.automaticUpdateChecksEnabled);
+        assert.isFalse(loaded.upstreamReleaseNoticeEnabled);
+
+        yield* settings.setAutomaticUpdateChecks(false);
+        yield* settings.setUpstreamReleaseNotice(true);
+        const reloaded = yield* settings.load;
+        assert.isFalse(reloaded.automaticUpdateChecksEnabled);
+        assert.isTrue(reloaded.upstreamReleaseNoticeEnabled);
+      }),
+    ),
+  );
+
   it.effect("loads lenient persisted desktop settings JSON", () =>
     withSettings(
       Effect.gen(function* () {
@@ -174,6 +199,8 @@ describe("DesktopSettings", () => {
         );
 
         assert.deepEqual(yield* settings.load, {
+          automaticUpdateChecksEnabled: true,
+          upstreamReleaseNoticeEnabled: false,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: { x: 120, y: 80, width: 1280, height: 900 },
@@ -269,6 +296,8 @@ describe("DesktopSettings", () => {
         });
 
         assert.deepEqual(yield* settings.load, {
+          automaticUpdateChecksEnabled: true,
+          upstreamReleaseNoticeEnabled: false,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,
@@ -298,6 +327,8 @@ describe("DesktopSettings", () => {
         });
 
         assert.deepEqual(yield* settings.load, {
+          automaticUpdateChecksEnabled: true,
+          upstreamReleaseNoticeEnabled: false,
           linuxPasswordStore: "auto",
           localEnvironmentEnabled: true,
           mainWindowBounds: null,

@@ -1,16 +1,21 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
 import { act, render } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
+import { cancelInstallWhenIdle } from "./useInstallWhenIdle";
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
+    confirm: vi.fn<(message: string) => Promise<boolean>>(),
+    threadsAtom: null as never as Atom.Writable<ReadonlyArray<{ readonly status: string }>>,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -44,6 +49,50 @@ vi.mock("./useUpdateEverything", () => ({
   }),
 }));
 
+vi.mock("../../localApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../localApi")>()),
+  ensureLocalApi: () => ({ dialogs: { confirm: mocks.confirm } }),
+}));
+vi.mock("~/connection/catalog", async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const original = await importOriginal<typeof import("~/connection/catalog")>();
+  return {
+    ...original,
+    environmentCatalog: {
+      ...original.environmentCatalog,
+      catalogValueAtom: Atom.make({
+        entries: new Map([["local", { target: { _tag: "PrimaryConnectionTarget" } }]]),
+      }),
+    },
+  };
+});
+vi.mock("~/state/threads", async (importOriginal) => {
+  const { Atom } = await import("effect/reactivity");
+  const original = await importOriginal<typeof import("~/state/threads")>();
+  mocks.threadsAtom = Atom.make<ReadonlyArray<{ readonly status: string }>>([]).pipe(
+    Atom.keepAlive,
+  );
+  return {
+    ...original,
+    environmentThreadShells: {
+      ...original.environmentThreadShells,
+      environmentThreadsAtom: () => mocks.threadsAtom,
+    },
+  };
+});
+
+function ForkPill() {
+  return (
+    <AppAtomRegistryProvider>
+      <SidebarUpdatePill />
+    </AppAtomRegistryProvider>
+  );
+}
+
+function runningThreadShells(count: number) {
+  return Array.from({ length: count }, () => ({ status: "running" }));
+}
+
 function nightlyUpdate(releaseNotes: DesktopUpdateState["releaseNotes"]): DesktopUpdateState {
   return {
     enabled: true,
@@ -62,6 +111,11 @@ function nightlyUpdate(releaseNotes: DesktopUpdateState["releaseNotes"]): Deskto
     message: null,
     errorContext: null,
     canRetry: false,
+    releasedBy: null,
+    automaticChecksEnabled: true,
+    upstreamNoticeEnabled: false,
+    upstreamRelease: null,
+    isForkBuild: false,
   };
 }
 
@@ -102,6 +156,88 @@ describe("SidebarUpdatePill release notes", () => {
 
     await publish(nightlyUpdate(RELEASE_NOTES));
     await vi.waitFor(() => expect(releaseNotes()).not.toBeNull());
+  });
+});
+
+describe("SidebarUpdatePill fork builds", () => {
+  function setupFork(status: "available" | "downloaded", runningThreads: number) {
+    const installUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: nightlyUpdate([]),
+    }));
+    const downloadUpdate = vi.fn(async () => ({
+      accepted: true,
+      completed: true,
+      state: nightlyUpdate([]),
+    }));
+    window.desktopBridge = { installUpdate, downloadUpdate } as unknown as DesktopBridge;
+    cancelInstallWhenIdle();
+    mocks.confirm.mockReset();
+    appAtomRegistry.set(mocks.threadsAtom, runningThreadShells(runningThreads));
+    setup({
+      ...nightlyUpdate([]),
+      status,
+      downloadedVersion: status === "downloaded" ? "0.0.50-nightly.2" : null,
+      releasedBy: "Martin",
+      isForkBuild: true,
+    });
+    return { installUpdate, downloadUpdate };
+  }
+
+  it("shows the release name and installs at once with no running threads", async () => {
+    const { installUpdate, downloadUpdate } = setupFork("available", 0);
+    await using screen = await render(<ForkPill />);
+    await expect.element(screen.getByText("Martin updated the app")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+    expect(downloadUpdate).toHaveBeenCalledOnce();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it("waits for running threads, then installs when the last one finishes", async () => {
+    const { installUpdate } = setupFork("downloaded", 1);
+    await using screen = await render(<ForkPill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    await expect.element(screen.getByText("Updating when tasks finish")).toBeVisible();
+    expect(installUpdate).not.toHaveBeenCalled();
+
+    await act(() => appAtomRegistry.set(mocks.threadsAtom, runningThreadShells(0)));
+    await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+  });
+
+  it("cancels the wait", async () => {
+    const { installUpdate } = setupFork("downloaded", 1);
+    await using screen = await render(<ForkPill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await expect.element(screen.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+
+    await act(() => appAtomRegistry.set(mocks.threadsAtom, runningThreadShells(0)));
+    expect(installUpdate).not.toHaveBeenCalled();
+  });
+
+  it("Update now warns before it interrupts running threads", async () => {
+    const { installUpdate } = setupFork("downloaded", 1);
+    mocks.confirm.mockResolvedValue(true);
+    await using screen = await render(<ForkPill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Update now" }));
+
+    await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("Any running tasks will be interrupted."),
+    );
+  });
+
+  it("keeps the upstream control when the build has no release name", async () => {
+    setup(nightlyUpdate([]));
+    await using screen = await render(<ForkPill />);
+    await expect
+      .element(screen.getByRole("button", { name: "Update 0.0.50-nightly.2 ready to download" }))
+      .toBeVisible();
+    expect(screen.getByText("Martin updated the app").query()).toBeNull();
   });
 });
 

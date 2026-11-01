@@ -102,7 +102,9 @@ import { UpdateTrackSwitchDialog } from "./UpdateTrackSwitchDialog";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { canUpdateServer } from "../ServerUpdateAction";
+import { updateNow, updateWhenIdle } from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
+import { cancelInstallWhenIdle, useInstallWhenIdleWaiting } from "../sidebar/useInstallWhenIdle";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 
@@ -152,6 +154,7 @@ function AboutVersionTitle() {
 
 function AboutVersionSection() {
   const updateState = useDesktopUpdateState();
+  const isWaitingToInstall = useInstallWhenIdleWaiting();
   const [switchChannel, setSwitchChannel] = useState<DesktopUpdateChannel | null>(null);
   const [isUpdateActionPending, setIsUpdateActionPending] = useState(false);
   const { environments } = useEnvironments();
@@ -190,6 +193,11 @@ function AboutVersionSection() {
     if (!bridge) return;
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
+
+    if (updateState?.isForkBuild && action !== "none") {
+      void updateWhenIdle(bridge, updateState);
+      return;
+    }
 
     if (action === "download") {
       void bridge.downloadUpdate().catch((error: unknown) => {
@@ -277,7 +285,9 @@ function AboutVersionSection() {
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: "Download", install: "Install" };
+  const actionLabel: Record<string, string> = updateState?.isForkBuild
+    ? { download: "Update", install: "Update" }
+    : { download: "Download", install: "Install" };
   const statusLabel: Record<string, string> = {
     checking: "Checking…",
     downloading: "Downloading…",
@@ -286,10 +296,22 @@ function AboutVersionSection() {
   };
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? "Check for Updates";
-  const description =
-    action === "download" || action === "install"
-      ? "Update available."
+  const description = isWaitingToInstall
+    ? "Updating when tasks finish"
+    : action === "download" || action === "install"
+      ? updateState?.isForkBuild && buttonTooltip
+        ? buttonTooltip
+        : "Update available."
       : (getDesktopUpdateDisabledReason(updateState) ?? "Current version of the application.");
+  const reportUpdatePreferenceError = (error: unknown) => {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: "Could not save update setting",
+        description: error instanceof Error ? error.message : "The setting did not save.",
+      }),
+    );
+  };
 
   return (
     <>
@@ -298,24 +320,76 @@ function AboutVersionSection() {
         title={<AboutVersionTitle />}
         description={description}
         control={
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={buttonDisabled || isUpdateActionPending}
-                  onClick={handleButtonClick}
-                >
-                  {buttonLabel}
-                </Button>
-              }
-            />
-            {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
-          </Tooltip>
+          isWaitingToInstall && updateState ? (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={action !== "install"}
+                onClick={() => {
+                  const bridge = window.desktopBridge;
+                  if (bridge) void updateNow(bridge, updateState);
+                }}
+              >
+                Update now
+              </Button>
+              <Button size="sm" variant="ghost" onClick={cancelInstallWhenIdle}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={buttonDisabled || isUpdateActionPending}
+                    onClick={handleButtonClick}
+                  >
+                    {buttonLabel}
+                  </Button>
+                }
+              />
+              {buttonTooltip ? <TooltipPopup>{buttonTooltip}</TooltipPopup> : null}
+            </Tooltip>
+          )
         }
       />
-      {hasDesktopBridge ? (
+      {updateState?.isForkBuild ? (
+        <>
+          <SettingsRow
+            title="Check for updates automatically"
+            description="Checks shortly after launch and every 6 hours. You can always check by hand."
+            control={
+              <Switch
+                checked={updateState.automaticChecksEnabled}
+                onCheckedChange={(checked) => {
+                  void window.desktopBridge
+                    ?.setAutomaticUpdateChecks(Boolean(checked))
+                    .catch(reportUpdatePreferenceError);
+                }}
+                aria-label="Check for updates automatically"
+              />
+            }
+          />
+          <SettingsRow
+            title="Notify me about official T3 Code releases"
+            description="Shows a message when official T3 Code has a new release."
+            control={
+              <Switch
+                checked={updateState.upstreamNoticeEnabled}
+                onCheckedChange={(checked) => {
+                  void window.desktopBridge
+                    ?.setUpstreamReleaseNotice(Boolean(checked))
+                    .catch(reportUpdatePreferenceError);
+                }}
+                aria-label="Notify me about official T3 Code releases"
+              />
+            }
+          />
+        </>
+      ) : hasDesktopBridge ? (
         <SettingsRow
           {...searchableSetting("update-track")}
           description={
