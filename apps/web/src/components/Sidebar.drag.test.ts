@@ -38,9 +38,11 @@ function layout(
     const height =
       item.kind === "thread"
         ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
-        : item.marker === "pinned-header" || item.marker === "pinned-divider"
-          ? 0
-          : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
+        : item.kind === "divider"
+          ? 24
+          : item.marker === "pinned-header" || item.marker === "pinned-divider"
+            ? 0
+            : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
     const rect = { top, height, bottom: top + height, left: 0, right: 260, width: 260 };
     top += height + 1;
     return rect;
@@ -253,6 +255,40 @@ describe("sidebar drag projection", () => {
     for (const transform of restored.values()) expect(transform).toEqual(stationary);
 
     expect(preview({ ...input, enabled: true }, active, over)).toEqual(reordered);
+  });
+
+  describe("lines", () => {
+    const line: SidebarListItem = { kind: "divider", id: "line" };
+    const lineId = sidebarListItemId(line);
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("a1", "active"),
+      line,
+      thread("a2", "active"),
+      settledHeader,
+    ];
+    const input = { items, settledOrder: [], settledExpanded: false, boundaryLabelHeight: 24 };
+    const top = (active: string, over: string, id: string) => {
+      const index = items.findIndex((item) => sidebarListItemId(item) === id);
+      const { rects } = layout(items, active, over);
+      return rects[index]!.top + preview(input, active, over).get(id)!.y;
+    };
+
+    it("moves a line out of the way when a thread takes its gap", () => {
+      expect(top("a2", "a1", "a2")).toBeLessThan(top("a2", "a1", "a1"));
+      expect(top("a2", "a1", "a1")).toBeLessThan(top("a2", "a1", lineId));
+    });
+
+    it.each([["a2"], [sidebarMarkerId("settled-header")]])(
+      "moves threads aside when a line drags over %s, and stops above the shelf",
+      (over) => {
+        const result = preview(input, lineId, over);
+        expect(result.get("a2")).toMatchObject({ y: -25 });
+        expect(result.get("a1")).toMatchObject({ y: 0 });
+        expect(result.get(sidebarMarkerId("settled-header"))).toMatchObject({ y: 0 });
+      },
+    );
   });
 
   it.each([

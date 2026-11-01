@@ -10,7 +10,8 @@ function row(label: string) {
     <ul>
       <SidebarDividerRow
         divider={{ id: "line", beforeKey: null, afterKey: null, label }}
-        hidden={false}
+        sortableId="sidebar-divider:line"
+        sortable={false}
         {...handlers}
       />
     </ul>
