@@ -149,11 +149,12 @@ export function InboxReplyComposer(props: {
   const slashCommands = providerEntry
     ? resolveProviderSlashCommandsForCwd(providerEntry.snapshot, gitCwd)
     : NO_SLASH_COMMANDS;
-  const refreshSkillsOnTyping = useProviderWorkspaceSnapshotRefresh({
-    environmentId,
-    gitCwd,
-    instanceId: providerEntry?.instanceId,
-  });
+  const { refresh: refreshSkillsOnTyping, scanning: workspaceSkillsScanning } =
+    useProviderWorkspaceSnapshotRefresh({
+      environmentId,
+      gitCwd,
+      instanceId: providerEntry?.instanceId,
+    });
   // Like ChatView: a known server config means the server takes attachment uploads.
   const supportsAttachmentUploads = useServerConfigs().get(environmentId) != null;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
@@ -186,6 +187,7 @@ export function InboxReplyComposer(props: {
   const [highlightedSearchKey, setHighlightedSearchKey] = useState<string | null>(null);
   const menu = useComposerMenuItems({
     composerTrigger: trigger,
+    workspaceSkillsScanning,
     environmentId,
     linkedEnvironments,
     gitCwd,

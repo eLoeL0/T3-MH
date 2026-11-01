@@ -196,6 +196,7 @@ import {
   reduceSidebarProjectScopeMenuState,
   resolveAdjacentThreadId,
   resolveSidebarSweepKeys,
+  moveSidebarListItem,
   resolveSidebarDropTarget,
   resolveThreadColorRails,
   resolveSidebarDropVerb,
@@ -220,14 +221,17 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  clampSidebarDividerIndex,
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { SidebarDividerRow } from "./sidebar/SidebarDividerRow";
 import {
+  applySidebarDividerOrder,
   NO_SIDEBAR_DIVIDERS,
   placeSidebarDividers,
   resolveSidebarDividerAnchor,
   SIDEBAR_DIVIDERS_KEY,
+  type SidebarDivider,
   SidebarDividersSchema,
 } from "./sidebar/sidebarDividers";
 import { createSidebarListMotion } from "./Sidebar.motion";
@@ -1770,6 +1774,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return bounds !== undefined && (point.x < bounds.left || point.x > bounds.right);
   };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
+    // Lines are not threads, so they have no chat context to drag out.
+    if (contextDragKeyRef.current === null) return false;
     const contextDrag = pointerOutsideThreadList(point);
     setDragState((current) =>
       current === null || current.contextDrag === contextDrag
@@ -1787,7 +1793,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
-    if (!pointerOutsideThreadList(point)) return false;
+    if (contextDragKeyRef.current === null || !pointerOutsideThreadList(point)) return false;
     dropThreadContext(point, contextDragThreads());
     return true;
   };
@@ -1909,9 +1915,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
-    contextDragKeyRef.current = activeKey;
     const activeSection = sectionByThreadKey.get(activeKey);
-    if (activeSection === undefined) return;
+    if (activeSection === undefined) {
+      // Only a line drags without a section, and it has no pinned label to stay under.
+      dragLabelOffsetRef.current = 0;
+      listMotionRef.current?.suspend();
+      return;
+    }
+    contextDragKeyRef.current = activeKey;
     listMotionRef.current?.suspend();
     const list = threadListRef.current;
     const header = list?.querySelector<HTMLElement>('[data-testid="sidebar-pinned-header"]');
@@ -2022,6 +2033,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+    // Folders draw their rows apart from this list, so their lines render beside them.
+    const dividerRowsAt = (slot: string | null): SidebarListItem[] =>
+      (placedDividers.get(slot) ?? []).map(({ id }) => ({ kind: "divider", id }));
+    const withDividers = (rows: readonly SidebarListItem[]) =>
+      projectFolders !== null
+        ? rows
+        : rows.flatMap((row) => (row.kind === "thread" ? [...dividerRowsAt(row.key), row] : [row]));
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
@@ -2040,15 +2058,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         settledCount ===
         0
     ) {
-      return [];
+      return projectFolders === null ? dividerRowsAt(null) : [];
     }
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
     const pinnedRows = rowsOf(pinnedThreads, "pinned");
-    items.push(...pinnedRows);
+    items.push(...withDividers(pinnedRows));
     items.push({ kind: "marker", marker: "pinned-divider" });
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
-    items.push(...activeRows);
+    items.push(...withDividers(activeRows));
+    if (projectFolders === null) items.push(...dividerRowsAt(null));
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
@@ -2065,7 +2084,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   })();
   // Preserve the list while streamed updates leave order unchanged to retain row memoization.
   const sidebarListItemsKey = sidebarListItemsFresh
-    .map((item) => (item.kind === "thread" ? item.section + ":" + item.key : item.marker))
+    .map((item) =>
+      item.kind === "thread"
+        ? item.section + ":" + item.key
+        : item.kind === "divider"
+          ? item.id
+          : item.marker,
+    )
     .join("\n");
   const [sidebarListItemsState, setSidebarListItems] = useState(sidebarListItemsFresh);
   const [sidebarListItemsKeyState, setSidebarListItemsKeyState] = useState(sidebarListItemsKey);
@@ -2127,7 +2152,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? sidebarListItems
       : sidebarListItems.flatMap((item): SidebarListItem[] => {
           if (item.kind === "thread") return item.section === "active" ? [] : [item];
-          if (item.marker !== "active-placeholder") return [item];
+          if (item.kind === "divider" || item.marker !== "active-placeholder") return [item];
           return projectFolders.flatMap((folder) => [
             item,
             ...folder.threads.map((thread): SidebarListItem => ({
@@ -2198,6 +2223,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   })();
   const handleThreadDragEnd = (event: DragEndEvent) => {
     const activeKey = String(event.active.id);
+    const activeItemIndex = sidebarListItems.findIndex(
+      (item) => sidebarListItemId(item) === activeKey,
+    );
+    const overItemIndex =
+      event.over === null
+        ? -1
+        : sidebarListItems.findIndex((item) => sidebarListItemId(item) === String(event.over!.id));
+    if (sidebarListItems[activeItemIndex]?.kind === "divider") {
+      if (overItemIndex < 0) return;
+      const landed = moveSidebarListItem(
+        sidebarListItems,
+        activeItemIndex,
+        clampSidebarDividerIndex(sidebarListItems, overItemIndex),
+      );
+      setDividers((current) => applySidebarDividerOrder(current, landed));
+      return;
+    }
     const activeSection = sectionByThreadKey.get(activeKey);
     const target =
       event.over === null
@@ -2241,6 +2283,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     )
       return;
+    if (projectFolders === null && dividers.length > 0) {
+      // A row that re-sorts on its own or leaves for a shelf cannot anchor a line.
+      const landed =
+        plan.kind === "settle" || plan.order === null
+          ? sidebarListItems.filter((_, index) => index !== activeItemIndex)
+          : moveSidebarListItem(sidebarListItems, activeItemIndex, overItemIndex);
+      setDividers((current) => applySidebarDividerOrder(current, landed));
+    }
     const drop = {
       key: activeKey,
       sourceSection: activeSection,
@@ -3566,18 +3616,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onDraftContextMenu={handleDraftContextMenu}
                           />,
                         ];
+                        const pushDividerRow = (divider: SidebarDivider, sortable: boolean) =>
+                          items.push(
+                            <SidebarDividerRow
+                              key={`divider:${divider.id}`}
+                              divider={divider}
+                              sortableId={sidebarListItemId({ kind: "divider", id: divider.id })}
+                              sortable={sortable}
+                              onMove={moveDivider}
+                              onDelete={handleDividerContextMenu}
+                              onLabelChange={setDividerLabel}
+                            />,
+                          );
                         const pushDividers = (slot: string | null) => {
+                          if (projectFolders === null) return;
                           for (const divider of placedDividers.get(slot) ?? []) {
-                            items.push(
-                              <SidebarDividerRow
-                                key={`divider:${divider.id}`}
-                                divider={divider}
-                                hidden={dragState !== null}
-                                onMove={moveDivider}
-                                onDelete={handleDividerContextMenu}
-                                onLabelChange={setDividerLabel}
-                              />,
-                            );
+                            pushDividerRow(divider, false);
                           }
                         };
                         let endDividersPushed = false;
@@ -3587,6 +3641,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           pushDividers(null);
                         };
                         for (const item of sidebarListItems) {
+                          if (item.kind === "divider") {
+                            const divider = dividers.find(({ id }) => id === item.id);
+                            if (divider) pushDividerRow(divider, true);
+                            continue;
+                          }
                           if (item.kind === "thread") {
                             // Folders draw active rows in their own place below.
                             if (projectFolders !== null && item.section === "active") continue;

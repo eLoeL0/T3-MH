@@ -1,6 +1,7 @@
 import { closestCenter, type CollisionDetection, type Modifier } from "@dnd-kit/core";
 import { verticalListSortingStrategy, type SortingStrategy } from "@dnd-kit/sortable";
 import {
+  moveSidebarListItem,
   resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,
@@ -18,6 +19,14 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
   (item.marker === "working-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
+
+/** Keeps a dragged line between the first pinned slot and the first shelf. */
+export function clampSidebarDividerIndex(items: readonly SidebarListItem[], index: number) {
+  const firstShelf = items.findIndex(isShelfHeader);
+  const last = firstShelf < 0 ? items.length - 1 : firstShelf - 1;
+  const first = items[0]?.kind === "marker" ? 1 : 0;
+  return Math.max(first, Math.min(index, last));
+}
 
 export function restrictBelowSidebarLabel(
   { transform, containerNodeRect, draggingNodeRect }: Parameters<Modifier>[0],
@@ -125,7 +134,7 @@ export function createSidebarSortingStrategy(input: {
     let slimHeight = input.slimHeight;
     let headerScale: number | undefined;
     for (const [index, item] of items.entries()) {
-      if (item.kind === "marker") {
+      if (item.kind !== "thread") {
         if (isShelfHeader(item)) {
           const height = rects[index]?.height;
           if (height) headerScale ??= height / 32;
@@ -190,6 +199,17 @@ export function createSidebarSortingStrategy(input: {
     }
     marker("settled-header");
     section("settled");
+    // A line holds its gap: it stays above whatever follows it once the dragged row lands.
+    const landed = moveSidebarListItem(items, activeIndex, overIndex);
+    for (let index = landed.length - 1; index >= 0; index -= 1) {
+      const divider = landed[index]!;
+      if (divider.kind !== "divider") continue;
+      const next = landed[index + 1];
+      const nextId = next && sidebarListItemId(next);
+      let slot = projected.findIndex((item) => sidebarListItemId(item) === nextId);
+      if (slot < 0) slot = projected.findIndex(isShelfHeader);
+      projected.splice(slot < 0 ? projected.length : slot, 0, divider);
+    }
     const heights = projected.map((item) => {
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
@@ -236,6 +256,12 @@ export function createSidebarSortingStrategy(input: {
   }
 
   return (args) => {
+    if (items[args.activeIndex]?.kind === "divider") {
+      return verticalListSortingStrategy({
+        ...args,
+        overIndex: clampSidebarDividerIndex(items, args.overIndex),
+      });
+    }
     if (
       previous?.rects !== args.rects ||
       previous.activeIndex !== args.activeIndex ||
