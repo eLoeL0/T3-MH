@@ -11,6 +11,7 @@ import { observeResize } from "../../lib/observeResize";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { InboxPageCommand } from "../../shortcuts/inboxCommands";
 import ChatMarkdown from "../ChatMarkdown";
+import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { requestCustomSnooze } from "../CustomSnoozeDialog";
 import { RelativeTime } from "../RelativeTime";
 import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
@@ -52,7 +53,7 @@ export interface InboxCardAction<Arg = void> {
 export interface InboxCardModel {
   readonly row: InboxRow;
   readonly kind: InboxCardKind;
-  readonly projectName: string | null;
+  readonly project: ProjectFaviconProject | null;
   readonly headline: string;
   readonly note: string | null;
   /** Verbatim text such as a command or an error, shown in a code block. */
@@ -133,173 +134,184 @@ export function InboxCard(props: {
   return (
     <article
       aria-label={`Card: ${thread.title}`}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-sm"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @4xl:flex-row"
     >
-      <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
-        <h2 className="text-2xl font-semibold tracking-tight text-foreground">{thread.title}</h2>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-          {[model.projectName, thread.branch, modelName]
-            .filter((part) => part !== null && part.length > 0)
-            .map((part) => (
-              <span key={part} className="truncate after:ms-1.5 after:content-['·']">
-                {part}
-              </span>
-            ))}
-          <span className="tabular-nums">
-            {model.row.tab === "needs-you" ? "came back " : null}
-            <RelativeTime timestamp={cardTimestamp(model.row)} />
-          </span>
-          <Menu open={props.priorityMenuOpen} onOpenChange={props.onPriorityMenuOpenChange}>
-            <MenuTrigger
-              render={<Button size="xs" variant="ghost-muted" aria-label="Set priority" />}
-            >
-              {priority ? (
-                <Badge size="sm" variant={PRIORITY_BADGE_VARIANT[priority]}>
-                  {INBOX_PRIORITY_LABELS[priority]}
-                </Badge>
-              ) : (
-                "No priority"
-              )}
-            </MenuTrigger>
-            <MenuPopup align="start">
-              {INBOX_PRIORITIES.map((entry) => (
-                <MenuItem key={entry} onClick={() => model.setPriority(entry)}>
-                  {INBOX_PRIORITY_LABELS[entry]}
-                </MenuItem>
-              ))}
-              <MenuSeparator />
-              <MenuItem onClick={() => model.setPriority(null)}>No priority</MenuItem>
-            </MenuPopup>
-          </Menu>
-        </div>
-      </div>
-
-      {model.headline !== thread.title || model.note ? (
+      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-sm">
         <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
-          {model.headline !== thread.title ? (
-            <p className="text-base font-semibold text-foreground">{model.headline}</p>
-          ) : null}
-          {model.note ? <p className="text-sm text-muted-foreground">{model.note}</p> : null}
+          <div className="flex min-w-0 items-center gap-2.5">
+            {model.project ? (
+              <ProjectFavicon project={model.project} className="size-6 shrink-0" />
+            ) : null}
+            <h2 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">
+              {thread.title}
+            </h2>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            {[model.project?.title ?? null, thread.branch, modelName]
+              .filter((part) => part !== null && part.length > 0)
+              .map((part) => (
+                <span key={part} className="truncate after:ms-1.5 after:content-['·']">
+                  {part}
+                </span>
+              ))}
+            <span className="tabular-nums">
+              {model.row.tab === "needs-you" ? "came back " : null}
+              <RelativeTime timestamp={cardTimestamp(model.row)} />
+            </span>
+            <Menu open={props.priorityMenuOpen} onOpenChange={props.onPriorityMenuOpenChange}>
+              <MenuTrigger
+                render={<Button size="xs" variant="ghost-muted" aria-label="Set priority" />}
+              >
+                {priority ? (
+                  <Badge size="sm" variant={PRIORITY_BADGE_VARIANT[priority]}>
+                    {INBOX_PRIORITY_LABELS[priority]}
+                  </Badge>
+                ) : (
+                  "No priority"
+                )}
+              </MenuTrigger>
+              <MenuPopup align="start">
+                {INBOX_PRIORITIES.map((entry) => (
+                  <MenuItem key={entry} onClick={() => model.setPriority(entry)}>
+                    {INBOX_PRIORITY_LABELS[entry]}
+                  </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuItem onClick={() => model.setPriority(null)}>No priority</MenuItem>
+              </MenuPopup>
+            </Menu>
+          </div>
         </div>
-      ) : null}
 
-      <InboxCardScroll>
-        {model.detail ? (
-          <pre className="rounded-md border bg-background/60 p-3 font-mono text-xs whitespace-pre-wrap break-words">
-            {model.detail}
-          </pre>
-        ) : null}
-        {model.body && !props.detailsHidden ? (
-          <div className="min-w-0 text-sm leading-relaxed">
-            <ChatMarkdown
-              text={model.body}
-              cwd={model.cwd}
-              threadRef={scopeThreadRef(thread.environmentId, thread.id)}
-              environmentId={thread.environmentId}
-            />
+        {model.headline !== thread.title || model.note ? (
+          <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
+            {model.headline !== thread.title ? (
+              <p className="text-base font-semibold text-foreground">{model.headline}</p>
+            ) : null}
+            {model.note ? <p className="text-sm text-muted-foreground">{model.note}</p> : null}
           </div>
         ) : null}
-      </InboxCardScroll>
 
-      <div className="shrink-0">
-        <Button size="xs" variant="link" onClick={props.onOpenThread}>
-          Show what the agent did
-          <Kbd>{keyLabel(keybindings, "inbox.openThread")}</Kbd>
-        </Button>
-      </div>
-
-      {model.options.length > 0 ? (
-        <ol
-          aria-label="Options"
-          className="flex min-h-0 flex-col gap-0.5 overflow-y-auto rounded-lg border bg-background p-1"
-        >
-          {model.options.map((option) => {
-            const highlighted = props.highlighted === option.number;
-            return (
-              <li key={option.number}>
-                <button
-                  type="button"
-                  aria-pressed={option.selected}
-                  data-highlighted={highlighted ? "" : undefined}
-                  onClick={() => props.onChoose(option)}
-                  className="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent data-highlighted:bg-accent"
-                >
-                  <Kbd>{option.number}</Kbd>
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-foreground">{option.label}</span>
-                    {option.description ? (
-                      <span className="text-xs text-muted-foreground">{option.description}</span>
-                    ) : null}
-                  </span>
-                  {highlighted ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">↵ send</span>
-                  ) : option.recommended ? (
-                    <Badge size="sm" variant="success">
-                      Recommended
-                    </Badge>
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
-
-      {props.replyOpen && model.reply.disabledReason === null ? (
-        <div className="max-h-[40%] min-h-0 shrink-0 overflow-y-auto">
-          <InboxReplyComposer
-            thread={thread}
-            onSend={(message) => {
-              props.onReplyOpenChange(false);
-              model.reply.run(message);
-            }}
-            onCancel={() => props.onReplyOpenChange(false)}
-          />
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={model.reply.disabledReason !== null}
-          onClick={() => props.onReplyOpenChange(true)}
-          className="flex h-9 w-full min-w-0 shrink-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm text-muted-foreground hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64"
-        >
-          <span className="min-w-0 flex-1 truncate">Reply…</span>
-          <span className="shrink-0 truncate text-xs">{modelName}</span>
-          <Kbd>{keyLabel(keybindings, "inbox.reply")}</Kbd>
-        </button>
-      )}
-
-      <footer className="flex shrink-0 flex-col gap-2 border-t pt-3 text-xs text-muted-foreground">
-        <div className="flex flex-wrap items-center gap-2">
-          {model.submit ? (
-            <Button size="sm" onClick={model.submit}>
-              Submit
-            </Button>
+        <InboxCardScroll>
+          {model.detail ? (
+            <pre className="rounded-md border bg-background/60 p-3 font-mono text-xs whitespace-pre-wrap break-words">
+              {model.detail}
+            </pre>
           ) : null}
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={model.done.disabledReason !== null}
-            title={model.done.disabledReason ?? undefined}
-            onClick={() => model.done.run()}
-          >
-            {model.done.label}
-            <Kbd>{keyLabel(keybindings, "inbox.done")}</Kbd>
+          {model.body && !props.detailsHidden ? (
+            <div className="min-w-0 text-sm leading-relaxed">
+              <ChatMarkdown
+                text={model.body}
+                cwd={model.cwd}
+                threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+                environmentId={thread.environmentId}
+              />
+            </div>
+          ) : null}
+        </InboxCardScroll>
+
+        <div className="shrink-0">
+          <Button size="xs" variant="link" onClick={props.onOpenThread}>
+            Show what the agent did
+            <Kbd>{keyLabel(keybindings, "inbox.openThread")}</Kbd>
           </Button>
-          <InboxLaterMenu
-            environmentId={thread.environmentId}
-            open={props.laterMenuOpen}
-            onOpenChange={props.onLaterMenuOpenChange}
-            disabledReason={model.later.disabledReason}
-            shortcut={keyLabel(keybindings, "inbox.later")}
-            onSnooze={model.later.run}
-          />
-          <p className="min-w-0 flex-1 text-end">{hints.join(" · ")}</p>
         </div>
-        {offReasons.map((reason) => (
-          <p key={reason}>{reason}</p>
-        ))}
-      </footer>
+      </section>
+
+      <aside
+        aria-label="Decision"
+        className="flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
+      >
+        {model.options.length > 0 ? (
+          <ol aria-label="Options" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+            {model.options.map((option) => {
+              const highlighted = props.highlighted === option.number;
+              return (
+                <li key={option.number}>
+                  <button
+                    type="button"
+                    aria-pressed={option.selected}
+                    data-highlighted={highlighted ? "" : undefined}
+                    onClick={() => props.onChoose(option)}
+                    className="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent data-highlighted:bg-accent"
+                  >
+                    <Kbd>{option.number}</Kbd>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="text-foreground">{option.label}</span>
+                      {option.description ? (
+                        <span className="text-xs text-muted-foreground">{option.description}</span>
+                      ) : null}
+                    </span>
+                    {highlighted ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">↵ send</span>
+                    ) : option.recommended ? (
+                      <Badge size="sm" variant="success">
+                        Recommended
+                      </Badge>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        ) : null}
+
+        {props.replyOpen && model.reply.disabledReason === null ? (
+          <div className="max-h-[50%] min-h-0 shrink-0 overflow-y-auto">
+            <InboxReplyComposer
+              thread={thread}
+              onSend={(message) => {
+                props.onReplyOpenChange(false);
+                model.reply.run(message);
+              }}
+              onCancel={() => props.onReplyOpenChange(false)}
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={model.reply.disabledReason !== null}
+            onClick={() => props.onReplyOpenChange(true)}
+            className="flex h-9 w-full min-w-0 shrink-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm text-muted-foreground hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64"
+          >
+            <span className="min-w-0 flex-1 truncate">Reply…</span>
+            <span className="shrink-0 truncate text-xs">{modelName}</span>
+            <Kbd>{keyLabel(keybindings, "inbox.reply")}</Kbd>
+          </button>
+        )}
+
+        <footer className="mt-auto flex shrink-0 flex-col gap-2 border-t pt-3 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2">
+            {model.submit ? (
+              <Button size="sm" onClick={model.submit}>
+                Submit
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={model.done.disabledReason !== null}
+              title={model.done.disabledReason ?? undefined}
+              onClick={() => model.done.run()}
+            >
+              {model.done.label}
+              <Kbd>{keyLabel(keybindings, "inbox.done")}</Kbd>
+            </Button>
+            <InboxLaterMenu
+              environmentId={thread.environmentId}
+              open={props.laterMenuOpen}
+              onOpenChange={props.onLaterMenuOpenChange}
+              disabledReason={model.later.disabledReason}
+              shortcut={keyLabel(keybindings, "inbox.later")}
+              onSnooze={model.later.run}
+            />
+          </div>
+          <p>{hints.join(" · ")}</p>
+          {offReasons.map((reason) => (
+            <p key={reason}>{reason}</p>
+          ))}
+        </footer>
+      </aside>
     </article>
   );
 }
