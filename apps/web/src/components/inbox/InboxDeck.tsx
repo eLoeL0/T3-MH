@@ -236,7 +236,7 @@ export function InboxDeck({
       {topKey === null ? (
         props.children
       ) : (
-        <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-2 px-4 pt-2 pb-3">
+        <div className="@container mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-2 px-4 pt-2 pb-3 [--inbox-aside:22rem]">
           <InboxCardNav
             back={null}
             position={{ index: Math.max(index, 0), count: rows.length }}
@@ -248,7 +248,10 @@ export function InboxDeck({
             <div ref={slotRef} className="relative z-20 flex min-h-0 flex-1 flex-col">
               {props.children}
             </div>
-            <div ref={peeksRef} className="flex shrink-0 flex-col">
+            <div
+              ref={peeksRef}
+              className="flex shrink-0 flex-col @4xl:mr-[calc(var(--inbox-aside)+0.75rem)]"
+            >
               {peeks[0] ? (
                 <div className="relative z-10 -mt-4 flex h-11 origin-top scale-[0.96] items-end truncate rounded-b-2xl border border-t-0 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-accent/40 px-5 pb-1.5 text-xs text-muted-foreground shadow-sm">
                   <span className="truncate">Next · {peeks[0].thread.title}</span>
