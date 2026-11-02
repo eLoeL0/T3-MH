@@ -78,4 +78,6 @@ export interface SelectableMarkdownTextProps {
   readonly onImagePress?: (href: string) => void;
   readonly marginTop?: number;
   readonly marginBottom?: number;
+  /** An assistant reply: uses the colorful palette when colorful replies are on. */
+  readonly replyStyle?: boolean;
 }

@@ -937,6 +937,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
         textStyle={props.markdownStyles.nativeTextStyle}
         {...linkHandlers}
         renderImage={props.renderImage}
+        replyStyle
       />
     );
   });

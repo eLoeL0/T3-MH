@@ -32,11 +32,33 @@ import {
   enrichedLinkVariantPattern,
 } from "../lib/enrichedLinkPresentation";
 
+// Hex copies of the web reply palette in index.css (`--reply-*`).
+const REPLY_PALETTE = {
+  light: {
+    title: "#bc3e79",
+    c1: "#b54076",
+    c2: "#b75f0b",
+    accent: "#7f4bb1",
+    bold: "#7c2b50",
+    code: "#984b16",
+  },
+  dark: {
+    title: "#f496bb",
+    c1: "#f093b8",
+    c2: "#f9b379",
+    accent: "#c39dee",
+    bold: "#f9c8d9",
+    code: "#f4bf8c",
+  },
+} as const;
+
 function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
   dark: boolean,
   fontScale: number,
+  colorful: boolean,
 ): MarkdownStyle {
+  const reply = colorful ? REPLY_PALETTE[dark ? "dark" : "light"] : null;
   const monospace = Platform.OS === "ios" ? "Menlo" : "monospace";
   // Keep the radius modest: iOS clips square table-cell borders without stroking the corner arcs.
   const block = {
@@ -54,11 +76,12 @@ function enrichedStyle(
     marginTop: 0,
     marginBottom: 8,
   };
+  const headingColors = reply ? [reply.title, reply.c1, reply.c2] : [];
   const heading = (level: number) => {
     const fontSize = style.headingFontSizes?.[level - 1] ?? style.fontSize * (1.6 - level * 0.1);
     return {
       ...body,
-      color: style.strongColor,
+      color: headingColors[level - 1] ?? style.strongColor,
       fontFamily: style.headingFontFamily,
       fontSize,
       lineHeight: fontSize * 1.35,
@@ -82,11 +105,15 @@ function enrichedStyle(
     h4: heading(4),
     h5: heading(5),
     h6: heading(6),
-    strong: { color: style.strongColor, fontFamily: style.boldFontFamily, fontWeight: "normal" },
+    strong: {
+      color: reply?.bold ?? style.strongColor,
+      fontFamily: style.boldFontFamily,
+      fontWeight: "normal",
+    },
     link: { color: style.linkColor, underline: false },
     code: {
       fontFamily: monospace,
-      color: style.inlineCodeColor,
+      color: reply?.code ?? style.inlineCodeColor,
       backgroundColor: "transparent",
       borderColor: "transparent",
       fontSize: style.fontSize * 0.9,
@@ -135,8 +162,8 @@ function enrichedStyle(
     },
     list: {
       ...body,
-      bulletColor: style.mutedColor,
-      markerColor: style.mutedColor,
+      bulletColor: reply?.c1 ?? style.mutedColor,
+      markerColor: reply?.c2 ?? style.mutedColor,
       // The bullet is centred on the gap's edge and scales with the system text size; the gap must too.
       gapWidth: 12 * fontScale,
     },
@@ -145,7 +172,7 @@ function enrichedStyle(
       ...body,
       ...block,
       headerFontFamily: style.boldFontFamily,
-      headerTextColor: style.strongColor,
+      headerTextColor: reply?.accent ?? style.strongColor,
       headerBackgroundColor: style.codeBlockBackgroundColor,
       rowEvenBackgroundColor: "transparent",
       rowOddBackgroundColor: "transparent",
@@ -163,7 +190,8 @@ function enrichedStyle(
 
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
-  const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();
+  const { themeAppearance, mathRenderingEnabled, colorfulRepliesEnabled } =
+    useAppearancePreferences();
   const { markdown, fileHrefs } = useMemo(() => {
     if (!fileEmbedLabel) {
       return {
@@ -266,10 +294,22 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { fontScale } = useWindowDimensions();
   const markdownStyle = useMemo(
     () => ({
-      ...enrichedStyle(props.textStyle, themeAppearance === "dark", fontScale),
+      ...enrichedStyle(
+        props.textStyle,
+        themeAppearance === "dark",
+        fontScale,
+        props.replyStyle === true && colorfulRepliesEnabled,
+      ),
       linkVariants,
     }),
-    [props.textStyle, themeAppearance, fontScale, linkVariants],
+    [
+      props.textStyle,
+      themeAppearance,
+      fontScale,
+      props.replyStyle,
+      colorfulRepliesEnabled,
+      linkVariants,
+    ],
   );
   const renderers = renderImage
     ? {
