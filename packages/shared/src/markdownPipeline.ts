@@ -15,6 +15,7 @@ import {
 } from "./codexMarkdownDirectives.ts";
 import { isWindowsDrivePathHref, normalizeMarkdownLinkDestination } from "./markdownLinks.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
+import { rehypeReplyTags } from "./replyTags.ts";
 
 type MarkdownImageHastNode = {
   type?: string;
@@ -140,7 +141,19 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "dataInlineCode",
     ],
     blockquote: [...(defaultSchema.attributes?.blockquote ?? []), "dataAlert"],
-    div: [...(defaultSchema.attributes?.div ?? []), ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES],
+    div: [
+      ...(defaultSchema.attributes?.div ?? []),
+      ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES,
+      "dataReplyTag",
+      "dataReplyColor",
+      "dataReplyTitle",
+    ],
+    span: [
+      ...(defaultSchema.attributes?.span ?? []),
+      "dataReplyTag",
+      "dataReplyColor",
+      "dataReplyStyles",
+    ],
     a: [...(defaultSchema.attributes?.a ?? []), "dataPullRequestAutolink"],
     img: [
       ...(defaultSchema.attributes?.img ?? []),
@@ -188,6 +201,7 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
 export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   rehypePreserveBareAnchorPlaceholders,
   rehypeRaw,
+  rehypeReplyTags,
   rehypePreserveImageSourceMeta,
   [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
 ];
