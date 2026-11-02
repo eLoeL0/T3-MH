@@ -37,18 +37,18 @@ const REPLY_PALETTE = {
   light: {
     title: "#1b4ed8",
     c1: "#2152cf",
-    c2: "#007187",
+    c2: "#a05000",
     accent: "#4b53c2",
     bold: "#1b387b",
-    code: "#3b51ae",
+    code: "#984b16",
   },
   dark: {
     title: "#70a1ff",
     c1: "#7da8ff",
-    c2: "#7dccda",
+    c2: "#f9b379",
     accent: "#9babfd",
     bold: "#d1def9",
-    code: "#adc2ff",
+    code: "#f4bf8c",
   },
 } as const;
 
