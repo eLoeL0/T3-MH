@@ -103,10 +103,10 @@ function replyTagElements(markdown: string) {
     .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
   const tree = processor.runSync(processor.parse(markdown)) as ReplyTagHastNode;
   const found: Array<{
-    tagName?: string;
-    properties?: Record<string, unknown>;
+    tagName: string | undefined;
+    properties: Record<string, unknown> | undefined;
     text: string;
-    children?: ReplyTagHastNode[];
+    children: ReplyTagHastNode[] | undefined;
   }> = [];
   const text = (node: ReplyTagHastNode): string =>
     node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(text).join("");

@@ -62,7 +62,10 @@ vi.mock(import("./chat/MermaidDiagram"), async (original) => {
   };
 });
 
-const settingsOverrides = vi.hoisted(() => ({ mathRenderingEnabled: false }));
+const settingsOverrides = vi.hoisted(() => ({
+  mathRenderingEnabled: false,
+  colorfulRepliesEnabled: true,
+}));
 vi.mock(import("../hooks/useSettings"), async (original) => {
   const actual = await original();
   type Settings = ReturnType<typeof actual.getClientSettings>;
@@ -100,6 +103,7 @@ it("keeps compact audio playback loaded across signed URL renewals", async () =>
 
 function setup() {
   settingsOverrides.mathRenderingEnabled = false;
+  settingsOverrides.colorfulRepliesEnabled = true;
   renderDiagram.mockReset();
   workspaceSearch.mockReset().mockResolvedValue(AsyncResult.success({ entries: [] }));
   filesystemMetadata.mockReset().mockResolvedValue(AsyncResult.success({ entries: [null] }));
@@ -370,5 +374,40 @@ describe("ChatMarkdown Windows file links", () => {
       expect(container.innerHTML).not.toContain("d:alert");
       expect(fileHrefs(container)).toEqual([]);
     }
+  });
+});
+
+describe("ChatMarkdown reply styling", () => {
+  const reply = "Tests <badge ok>PASS</badge> and <c2>web</> done";
+
+  it("styles reply tags in an assistant reply", async () => {
+    setup();
+    await using screen = await renderText(reply, { replyStyle: true });
+    const root = screen.container.querySelector(".chat-markdown");
+    expect(root?.hasAttribute("data-reply-style")).toBe(true);
+    const badge = screen.container.querySelector('[data-reply-tag="badge"][data-reply-color="ok"]');
+    expect(badge?.textContent).toBe("PASS");
+    expect(screen.container.querySelector('[data-reply-color="c2"]')?.textContent).toBe("web");
+    expect(root?.textContent).toBe("Tests PASS and web done");
+  });
+
+  it("shows plain text when the reply is not styled or the setting is off", async () => {
+    setup();
+    await using plain = await renderText(reply);
+    expect(plain.container.querySelector("[data-reply-style]")).toBeNull();
+    expect(plain.container.textContent).toBe("Tests PASS and web done");
+    settingsOverrides.colorfulRepliesEnabled = false;
+    await using off = await renderText(reply, { replyStyle: true });
+    expect(off.container.querySelector("[data-reply-style]")).toBeNull();
+    expect(off.container.textContent).toBe("Tests PASS and web done");
+  });
+
+  it("never shows a half-streamed tag", async () => {
+    setup();
+    await using screen = await renderText("Status <badge ok>PA", {
+      replyStyle: true,
+      isStreaming: true,
+    });
+    expect(screen.container.textContent).toBe("Status PA");
   });
 });
