@@ -35,20 +35,20 @@ import {
 // Hex copies of the web reply palette in index.css (`--reply-*`).
 const REPLY_PALETTE = {
   light: {
-    title: "#bc3e79",
-    c1: "#ae3a70",
-    c2: "#a05000",
-    accent: "#7f4bb1",
-    bold: "#7c2b50",
-    code: "#984b16",
+    title: "#1b4ed8",
+    c1: "#2152cf",
+    c2: "#007187",
+    accent: "#4b53c2",
+    bold: "#1b387b",
+    code: "#3b51ae",
   },
   dark: {
-    title: "#f496bb",
-    c1: "#f093b8",
-    c2: "#f9b379",
-    accent: "#c39dee",
-    bold: "#f9c8d9",
-    code: "#f4bf8c",
+    title: "#70a1ff",
+    c1: "#7da8ff",
+    c2: "#7dccda",
+    accent: "#9babfd",
+    bold: "#d1def9",
+    code: "#adc2ff",
   },
 } as const;
 
