@@ -88,6 +88,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
       : ({
           projection: {
             runtimeRequests: [],
+            messages: [],
             turnItems: [{ type: "assistant_message", text: mocks.reports.get(ref.threadId) ?? "" }],
             // The run that wrote the report changed one file, for threads listed in `changed`.
             checkpoints: mocks.changed.has(ref.threadId)

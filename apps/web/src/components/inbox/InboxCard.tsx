@@ -19,6 +19,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
+import type { InboxPromptHistory } from "./inboxPrompts";
+import { InboxPromptBox } from "./InboxPromptBox";
 import { InboxReplyComposer, type InboxReplyMessage } from "./InboxReplyComposer";
 
 export type InboxCardKind =
@@ -54,6 +56,8 @@ export interface InboxCardModel {
   readonly row: InboxRow;
   readonly kind: InboxCardKind;
   readonly project: ProjectFaviconProject | null;
+  /** The user's prompts in this thread; null while the thread loads. */
+  readonly prompts: InboxPromptHistory | null;
   readonly headline: string;
   readonly note: string | null;
   /** Verbatim text such as a command or an error, shown in a code block. */
@@ -185,6 +189,10 @@ export function InboxCard(props: {
             </Menu>
           </div>
         </div>
+
+        {model.prompts && model.prompts.prompts.length > 0 ? (
+          <InboxPromptBox history={model.prompts} />
+        ) : null}
 
         {model.headline !== thread.title || model.note ? (
           <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
