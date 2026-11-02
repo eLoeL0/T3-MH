@@ -333,6 +333,31 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("colorful-replies")}
+          description="Color headings, status words, badges and callouts in agent replies."
+          resetAction={
+            settings.colorfulRepliesEnabled !== DEFAULT_UNIFIED_SETTINGS.colorfulRepliesEnabled ? (
+              <SettingResetButton
+                label="colorful replies"
+                onClick={() =>
+                  updateSettings({
+                    colorfulRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.colorfulRepliesEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.colorfulRepliesEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ colorfulRepliesEnabled: Boolean(checked) })
+              }
+              aria-label="Colorful replies"
+            />
+          }
+        />
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,

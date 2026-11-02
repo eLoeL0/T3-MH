@@ -124,7 +124,7 @@ function separatePanelLines(text: string): string {
  * `<panel>` line gets blank lines around its body so Markdown inside still parses.
  */
 export function normalizeReplyTags(markdown: string): string {
-  if (!markdown.includes("<")) return markdown;
+  if (!markdown.includes("</>") && !/<panel\b/i.test(markdown)) return markdown;
   const open: string[] = [];
   return segmentsOf(markdown)
     .map((segment) => {
