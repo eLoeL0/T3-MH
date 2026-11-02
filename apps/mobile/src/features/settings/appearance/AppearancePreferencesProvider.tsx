@@ -72,6 +72,8 @@ interface AppearancePreferencesContextValue {
   readonly setCodeWordBreak: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
   readonly setMathRenderingEnabled: (value: boolean) => void;
+  readonly colorfulRepliesEnabled: boolean;
+  readonly setColorfulRepliesEnabled: (value: boolean) => void;
 }
 
 const AppearancePreferencesContext = createContext<AppearancePreferencesContextValue | null>(null);
@@ -293,6 +295,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const setMathRenderingEnabled = (value: boolean) =>
     updatePreferences({ mathRenderingEnabled: value });
 
+  const colorfulRepliesEnabled = storedPreferences?.colorfulRepliesEnabled !== false;
+  const setColorfulRepliesEnabled = (value: boolean) =>
+    updatePreferences({ colorfulRepliesEnabled: value });
+
   const value = useMemo(
     (): AppearancePreferencesContextValue => ({
       appearance,
@@ -317,6 +323,8 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
+      colorfulRepliesEnabled,
+      setColorfulRepliesEnabled,
     }),
     [
       appearance,
@@ -340,6 +348,8 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setCodeWordBreak,
       mathRenderingEnabled,
       setMathRenderingEnabled,
+      colorfulRepliesEnabled,
+      setColorfulRepliesEnabled,
     ],
   );
 
