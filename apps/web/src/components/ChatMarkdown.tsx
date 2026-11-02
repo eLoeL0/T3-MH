@@ -146,7 +146,7 @@ import {
   resolveMarkdownFileHostPath,
 } from "../markdownFileHostPath";
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
-import { normalizeReplyTags } from "@t3tools/shared/replyTags";
+import { dropPartialReplyTag, normalizeReplyTags } from "@t3tools/shared/replyTags";
 import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { cn } from "../lib/utils";
@@ -1635,7 +1635,11 @@ function ChatMarkdown({
   replyStyle = false,
   ...props
 }: ChatMarkdownProps) {
-  const text = parseRawHtml ? normalizeReplyTags(sourceText) : sourceText;
+  // Only replies are rewritten: other surfaces map offsets in `text` back to their source.
+  const text =
+    replyStyle && parseRawHtml
+      ? normalizeReplyTags(props.isStreaming ? dropPartialReplyTag(sourceText) : sourceText)
+      : sourceText;
   const colorfulReplies = useClientSettings((settings) => settings.colorfulRepliesEnabled);
   const {
     componentState,

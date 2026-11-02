@@ -2132,19 +2132,20 @@ code {
 
 /* Colorful replies: muted crayon palette for assistant replies only. Static, no animation. */
 .chat-markdown[data-reply-style] {
-  --reply-ok: oklch(0.52 0.13 155);
-  --reply-warn: oklch(0.58 0.13 75);
+  /* Light values keep text and badges at WCAG AA (4.5:1) on the zinc-25 canvas. */
+  --reply-ok: oklch(0.5 0.13 155);
+  --reply-warn: oklch(0.52 0.12 75);
   --reply-err: oklch(0.54 0.18 25);
   --reply-info: oklch(0.52 0.15 250);
   --reply-accent: oklch(0.52 0.16 305);
   --reply-muted: var(--muted-foreground);
-  --reply-c1: oklch(0.55 0.16 355);
-  --reply-c2: oklch(0.58 0.14 55);
-  --reply-c3: oklch(0.54 0.11 220);
-  --reply-c4: oklch(0.54 0.13 140);
+  --reply-c1: oklch(0.53 0.16 355);
+  --reply-c2: oklch(0.52 0.13 55);
+  --reply-c3: oklch(0.5 0.1 220);
+  --reply-c4: oklch(0.5 0.12 140);
   --reply-c5: oklch(0.52 0.15 305);
   --reply-title-from: oklch(0.56 0.17 355);
-  --reply-title-to: oklch(0.62 0.15 50);
+  --reply-title-to: oklch(0.57 0.14 50);
   --reply-bold: oklch(0.42 0.12 355);
   --reply-italic: oklch(0.48 0.1 235);
   --reply-code: oklch(0.5 0.12 50);
@@ -2185,20 +2186,19 @@ code {
 }
 
 .chat-markdown[data-reply-style] h2 {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
   color: var(--reply-c1);
 }
 
 .chat-markdown[data-reply-style] h2::before {
   content: "";
-  flex: none;
+  display: inline-block;
   width: 3px;
   height: 0.95em;
+  margin-inline-end: 0.45rem;
   border-radius: 2px;
   background: currentColor;
   opacity: 0.8;
+  vertical-align: -0.12em;
 }
 
 .chat-markdown[data-reply-style] h3 {
@@ -2207,6 +2207,10 @@ code {
 
 .chat-markdown[data-reply-style] strong {
   color: var(--reply-bold);
+}
+
+.chat-markdown[data-reply-style] [data-reply-color] strong {
+  color: inherit;
 }
 
 .chat-markdown[data-reply-style] em {

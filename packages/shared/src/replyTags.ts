@@ -113,10 +113,22 @@ export function stripReplyTags(text: string): string {
     .join("");
 }
 
+// A panel tag line must stand alone as an HTML block: a blank line on each side of it.
 function separatePanelLines(text: string): string {
   return text
-    .replace(/^([ \t]*<panel\b[^<>\n]*>[ \t]*)\n(?![ \t]*\n)/gim, "$1\n\n")
-    .replace(/([^\n])\n([ \t]*<\/panel>[ \t]*)$/gim, "$1\n\n$2");
+    .replace(/([^\n])\n([ \t]*<\/?panel\b[^<>\n]*>[ \t]*)$/gim, "$1\n\n$2")
+    .replace(/^([ \t]*<\/?panel\b[^<>\n]*>[ \t]*)\n(?![ \t]*\n)/gim, "$1\n\n");
+}
+
+const PARTIAL_TAG = /<\/?(?:[A-Za-z][^<>]*)?$/;
+
+/** While a reply streams, hides a tag that is still arriving at the end of the text. */
+export function dropPartialReplyTag(text: string): string {
+  if (!text.includes("<")) return text;
+  const last = segmentsOf(text).at(-1);
+  if (last === undefined || last.code) return text;
+  const partial = PARTIAL_TAG.exec(last.text);
+  return partial ? text.slice(0, text.length - partial[0].length) : text;
 }
 
 /**

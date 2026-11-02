@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { normalizeReplyTags, stripReplyTags } from "./replyTags.ts";
+import { dropPartialReplyTag, normalizeReplyTags, stripReplyTags } from "./replyTags.ts";
 
 const FENCE = "```";
 
@@ -33,7 +33,24 @@ describe("normalizeReplyTags", () => {
     ["`</>` and `<ok>`", "`</>` and `<ok>`"],
     [`${FENCE}\n<ok>a</>\n${FENCE}`, `${FENCE}\n<ok>a</>\n${FENCE}`],
     ["<div>x</>", "<div>x"],
+    [
+      'Next:\n<panel title="Next">\n- run **tests**\n</panel>\nAfter **bold**',
+      'Next:\n\n<panel title="Next">\n\n- run **tests**\n\n</panel>\n\nAfter **bold**',
+    ],
   ])("normalizes %j", (input, expected) => {
     expect(normalizeReplyTags(input)).toBe(expected);
+  });
+});
+
+describe("dropPartialReplyTag", () => {
+  it.each([
+    ["Status <badge o", "Status "],
+    ["passed</", "passed"],
+    ["tail <", "tail "],
+    ["Status <badge ok>PA", "Status <badge ok>PA"],
+    ["a < b", "a < b"],
+    ["code `x <ok`", "code `x <ok`"],
+  ])("trims %j", (input, expected) => {
+    expect(dropPartialReplyTag(input)).toBe(expected);
   });
 });
