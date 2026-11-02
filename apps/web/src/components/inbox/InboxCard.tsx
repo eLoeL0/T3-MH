@@ -136,7 +136,10 @@ export function InboxCard(props: {
       aria-label={`Card: ${thread.title}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @4xl:flex-row"
     >
-      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-sm">
+      <section
+        data-inbox-card
+        className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border border-foreground/10 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-xl shadow-black/15 inset-shadow-2xs inset-shadow-white/5 dark:shadow-black/50"
+      >
         <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
           <div className="flex min-w-0 items-center gap-2.5">
             {model.project ? (
@@ -220,7 +223,8 @@ export function InboxCard(props: {
 
       <aside
         aria-label="Decision"
-        className="flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
+        data-inbox-aside
+        className="relative z-20 flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
       >
         {model.options.length > 0 ? (
           <ol aria-label="Options" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
