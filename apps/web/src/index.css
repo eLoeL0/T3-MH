@@ -2132,26 +2132,26 @@ code {
 
 /* Colorful replies: muted crayon palette for assistant replies only. Static, no animation. */
 .chat-markdown[data-reply-style] {
-  /* Light values keep text and badges at WCAG AA (4.5:1) on the zinc-25 canvas. */
+  /* Built on the T3 primary blue (hue 264). Light values keep text and badges at WCAG AA. */
   --reply-ok: oklch(0.5 0.13 155);
   --reply-warn: oklch(0.52 0.12 75);
   --reply-err: oklch(0.54 0.18 25);
-  --reply-info: oklch(0.52 0.15 250);
-  --reply-accent: oklch(0.52 0.16 305);
+  --reply-info: oklch(0.5 0.11 235);
+  --reply-accent: oklch(0.5 0.17 275);
   --reply-muted: var(--muted-foreground);
-  --reply-c1: oklch(0.53 0.16 355);
-  --reply-c2: oklch(0.52 0.13 55);
-  --reply-c3: oklch(0.5 0.1 220);
-  --reply-c4: oklch(0.5 0.12 140);
-  --reply-c5: oklch(0.52 0.15 305);
-  --reply-title-from: oklch(0.56 0.17 355);
-  --reply-title-to: oklch(0.57 0.14 50);
-  --reply-bold: oklch(0.42 0.12 355);
-  --reply-italic: oklch(0.48 0.1 235);
-  --reply-code: oklch(0.5 0.12 50);
-  --reply-code-bg: oklch(0.96 0.02 60);
-  --reply-hl: oklch(0.93 0.08 95);
-  --reply-hl-mix: 40%;
+  --reply-c1: oklch(0.488 0.2 264);
+  --reply-c2: oklch(0.5 0.1 215);
+  --reply-c3: oklch(0.5 0.16 295);
+  --reply-c4: oklch(0.5 0.1 170);
+  --reply-c5: oklch(0.5 0.11 235);
+  --reply-title-from: oklch(0.488 0.217 264);
+  --reply-title-to: oklch(0.52 0.11 220);
+  --reply-bold: oklch(0.36 0.12 264);
+  --reply-italic: oklch(0.48 0.1 230);
+  --reply-code: oklch(0.47 0.15 270);
+  --reply-code-bg: oklch(0.96 0.02 264);
+  --reply-hl: oklch(0.9 0.06 250);
+  --reply-hl-mix: 45%;
   --reply-tint: 12%;
 }
 
@@ -2159,21 +2159,21 @@ code {
   --reply-ok: oklch(0.78 0.13 155);
   --reply-warn: oklch(0.85 0.12 85);
   --reply-err: oklch(0.73 0.15 25);
-  --reply-info: oklch(0.76 0.11 245);
-  --reply-accent: oklch(0.76 0.12 305);
-  --reply-c1: oklch(0.77 0.12 355);
-  --reply-c2: oklch(0.82 0.11 60);
-  --reply-c3: oklch(0.8 0.09 220);
-  --reply-c4: oklch(0.8 0.11 135);
-  --reply-c5: oklch(0.76 0.12 305);
-  --reply-title-from: oklch(0.78 0.12 355);
-  --reply-title-to: oklch(0.84 0.11 65);
-  --reply-bold: oklch(0.88 0.06 355);
-  --reply-italic: oklch(0.83 0.07 230);
-  --reply-code: oklch(0.84 0.09 65);
+  --reply-info: oklch(0.8 0.09 235);
+  --reply-accent: oklch(0.76 0.12 275);
+  --reply-c1: oklch(0.74 0.14 264);
+  --reply-c2: oklch(0.8 0.08 210);
+  --reply-c3: oklch(0.76 0.11 295);
+  --reply-c4: oklch(0.8 0.09 170);
+  --reply-c5: oklch(0.8 0.09 235);
+  --reply-title-from: oklch(0.72 0.16 264);
+  --reply-title-to: oklch(0.8 0.09 215);
+  --reply-bold: oklch(0.9 0.04 264);
+  --reply-italic: oklch(0.84 0.06 225);
+  --reply-code: oklch(0.82 0.09 270);
   --reply-code-bg: rgb(255 255 255 / 6%);
-  --reply-hl: oklch(0.85 0.12 95);
-  --reply-hl-mix: 25%;
+  --reply-hl: oklch(0.6 0.15 264);
+  --reply-hl-mix: 30%;
   --reply-tint: 17%;
 }
 
@@ -2310,11 +2310,9 @@ code {
   background: linear-gradient(
     90deg,
     var(--reply-c1),
-    var(--reply-c2),
-    var(--reply-warn),
-    var(--reply-c4),
     var(--reply-c3),
-    var(--reply-c5)
+    var(--reply-c2),
+    var(--reply-c4)
   );
   -webkit-background-clip: text;
   background-clip: text;
