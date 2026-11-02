@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { isLiveSubagentTurnItem } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as DateTime from "effect/DateTime";
@@ -669,7 +670,7 @@ export function resolveAssistantMessageCopyState({
   const hasText = text !== null && text.trim().length > 0;
   const visible = showCopyButton && hasText && !streaming;
   return {
-    text: hasText ? (visible ? renderCodexDirectivesForCopy(text) : text) : null,
+    text: hasText ? (visible ? stripReplyTags(renderCodexDirectivesForCopy(text)) : text) : null,
     visible,
   };
 }

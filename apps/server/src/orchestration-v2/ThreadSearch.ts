@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import {
   IsoDateTime,
   MessageId,
@@ -143,8 +144,7 @@ export function buildSearchSnippet(text: string, matchStart: number): string {
   // Collapsing whitespace shortens the text, so read more of it.
   const rawEnd = Math.min(text.length, start + SNIPPET_LENGTH * 2);
   // Emphasis and code marks do not show in a thread either.
-  const shown = text
-    .slice(start, rawEnd)
+  const shown = stripReplyTags(text.slice(start, rawEnd))
     .replace(/\*\*|`+/g, "")
     .replace(/\s+/g, " ")
     .trim();
