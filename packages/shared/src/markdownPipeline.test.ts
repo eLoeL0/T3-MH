@@ -86,3 +86,74 @@ it("keeps an image on its own line under a label but leaves inline images inline
   expect(render("Built [![CI](/ci.svg)](/ci)\nand wrapped")).toBe("Built <img>\nand wrapped");
   expect(render("Hard-wrapped\nprose")).toBe("Hard-wrapped\nprose");
 });
+
+type ReplyTagHastNode = {
+  type?: string;
+  value?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: ReplyTagHastNode[];
+};
+
+function replyTagElements(markdown: string) {
+  const processor = unified()
+    .use(remarkParse)
+    .use(CHAT_MARKDOWN_REMARK_PLUGINS)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  const tree = processor.runSync(processor.parse(markdown)) as ReplyTagHastNode;
+  const found: Array<{
+    tagName?: string;
+    properties?: Record<string, unknown>;
+    text: string;
+    children?: ReplyTagHastNode[];
+  }> = [];
+  const text = (node: ReplyTagHastNode): string =>
+    node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(text).join("");
+  const visit = (node: ReplyTagHastNode) => {
+    if (node.type === "element" && node.properties?.dataReplyTag !== undefined) {
+      found.push({
+        tagName: node.tagName,
+        properties: node.properties,
+        text: text(node).trim(),
+        children: node.children,
+      });
+    }
+    node.children?.forEach(visit);
+  };
+  visit(tree);
+  return found;
+}
+
+it("maps reply tags to styled elements the sanitizer keeps", () => {
+  expect(replyTagElements("<ok>a</ok> <badge ok>PASS</badge> <badge>x</badge>")).toMatchObject([
+    { tagName: "span", properties: { dataReplyTag: "color", dataReplyColor: "ok" }, text: "a" },
+    { tagName: "span", properties: { dataReplyTag: "badge", dataReplyColor: "ok" }, text: "PASS" },
+    {
+      tagName: "span",
+      properties: { dataReplyTag: "badge", dataReplyColor: "accent" },
+      text: "x",
+    },
+  ]);
+  expect(replyTagElements('<t color="#f00" bold italic>x</t> <Text c2>y</Text>')).toMatchObject([
+    { tagName: "span", properties: { dataReplyTag: "t", dataReplyStyles: "bold italic" } },
+    { tagName: "span", properties: { dataReplyTag: "t", dataReplyColor: "c2" }, text: "y" },
+  ]);
+  expect(replyTagElements('<t color="#f00" bold>x</t>')[0]?.properties).not.toHaveProperty(
+    "dataReplyColor",
+  );
+  expect(replyTagElements("<grad>Title</grad> <hl>key</hl>")).toMatchObject([
+    { tagName: "span", properties: { dataReplyTag: "grad" }, text: "Title" },
+    { tagName: "span", properties: { dataReplyTag: "hl" }, text: "key" },
+  ]);
+});
+
+it("maps a panel around Markdown to a titled block", () => {
+  const [panel] = replyTagElements('<panel title="Next" color="c3">\n\n**hi**\n\n</panel>');
+  expect(panel).toMatchObject({
+    tagName: "div",
+    properties: { dataReplyTag: "panel", dataReplyColor: "c3", dataReplyTitle: "Next" },
+    text: "hi",
+  });
+  expect(JSON.stringify(panel)).toContain('"tagName":"strong"');
+});

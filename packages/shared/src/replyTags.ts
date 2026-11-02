@@ -150,3 +150,75 @@ export function normalizeReplyTags(markdown: string): string {
     })
     .join("");
 }
+
+const T_TAG_STYLES = new Set(["bold", "italic", "underline", "strike", "dim"]);
+
+interface ReplyTagHastNode {
+  type?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: ReplyTagHastNode[];
+}
+
+function paletteAttribute(properties: Record<string, unknown>): string | undefined {
+  const color = properties.color;
+  if (typeof color === "string" && REPLY_TAG_COLORS.has(color.toLowerCase())) {
+    return color.toLowerCase();
+  }
+  return Object.keys(properties).find((key) => REPLY_TAG_COLORS.has(key));
+}
+
+function replyTagElement(
+  name: string,
+  properties: Record<string, unknown>,
+): { tagName: string; properties: Record<string, unknown> } | null {
+  if (REPLY_TAG_COLORS.has(name)) {
+    return { tagName: "span", properties: { dataReplyTag: "color", dataReplyColor: name } };
+  }
+  if (REPLY_TAG_STYLES.has(name)) return { tagName: "span", properties: { dataReplyTag: name } };
+  const color = paletteAttribute(properties);
+  if (name === "badge") {
+    return {
+      tagName: "span",
+      properties: { dataReplyTag: "badge", dataReplyColor: color ?? "accent" },
+    };
+  }
+  if (name === "t" || name === "text") {
+    const styles = Object.keys(properties).filter((key) => T_TAG_STYLES.has(key));
+    return {
+      tagName: "span",
+      properties: {
+        dataReplyTag: "t",
+        ...(color === undefined ? {} : { dataReplyColor: color }),
+        ...(styles.length === 0 ? {} : { dataReplyStyles: styles.join(" ") }),
+      },
+    };
+  }
+  if (name === "panel") {
+    const title = properties.title;
+    return {
+      tagName: "div",
+      properties: {
+        dataReplyTag: "panel",
+        ...(color === undefined ? {} : { dataReplyColor: color }),
+        ...(typeof title === "string" && title.trim() ? { dataReplyTitle: title.trim() } : {}),
+      },
+    };
+  }
+  return null;
+}
+
+/** Runs after `rehype-raw`: turns known reply tags into the spans and blocks the chat CSS styles. */
+export function rehypeReplyTags() {
+  const visit = (node: ReplyTagHastNode) => {
+    if (node.type === "element" && node.tagName !== undefined) {
+      const mapped = replyTagElement(node.tagName, node.properties ?? {});
+      if (mapped) {
+        node.tagName = mapped.tagName;
+        node.properties = mapped.properties;
+      }
+    }
+    node.children?.forEach(visit);
+  };
+  return visit;
+}
