@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import type {
   EventId,
   MessageId,
@@ -207,10 +208,10 @@ export function subagentResultForRun(
           .filter((item) => item.runId === run.id && item.type === "error")
           .toSorted((left, right) => right.ordinal - left.ordinal)[0]
       : undefined;
+  const assistantText = message?.text ?? turnItem?.text;
   const text =
     (failure?.type === "error" ? failure.failure.message : undefined) ??
-    message?.text ??
-    turnItem?.text ??
+    (assistantText === undefined ? undefined : stripReplyTags(assistantText)) ??
     (run.status === "completed"
       ? "Child task completed without an assistant result."
       : `Child task ended with status ${run.status}.`);

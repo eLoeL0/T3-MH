@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -1867,7 +1868,7 @@ function renderFeedEntry(
           <View className="mt-1 flex-row items-center gap-1">
             <CopyTextButton
               accessibilityLabel="Copy message"
-              text={renderedText}
+              text={stripReplyTags(renderedText)}
               tintColor={iconSubtleColor}
               buttonSize={28}
               iconSize={13}

@@ -1,3 +1,4 @@
+import { stripReplyTags } from "./replyTags.ts";
 import type {
   OrchestrationMessageContext,
   OrchestrationV2InboxPriority,
@@ -240,7 +241,7 @@ export function summarizeAgentReport(markdown: string): {
   readonly headline: string | null;
   readonly line: string;
 } {
-  const report = parseAgentReport(markdown);
+  const report = parseAgentReport(stripReplyTags(markdown));
   const headline =
     report.headline === null ? null : cutInboxLine(stripInlineMarkdown(report.headline)) || null;
   if (headline !== null) return { headline, line: headline };

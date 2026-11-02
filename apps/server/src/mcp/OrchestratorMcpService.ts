@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import {
   CommandId,
   type RunId,
@@ -856,8 +857,9 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
   switch (item.type) {
     case "notification":
       return [item.summary, item.detail].filter((part) => part !== undefined).join("\n");
-    case "user_message":
     case "assistant_message":
+      return stripReplyTags(item.text);
+    case "user_message":
     case "reasoning":
       return item.text;
     case "proposed_plan":
