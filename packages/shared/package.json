@@ -471,6 +471,10 @@
       "types": "./src/markdownPipeline.ts",
       "import": "./src/markdownPipeline.ts"
     },
+    "./replyTags": {
+      "types": "./src/replyTags.ts",
+      "import": "./src/replyTags.ts"
+    },
     "./threadFindText": {
       "types": "./src/threadFindText.ts",
       "import": "./src/threadFindText.ts"
