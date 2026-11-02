@@ -19,6 +19,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
+import type { InboxPromptHistory } from "./inboxPrompts";
+import { InboxPromptBox } from "./InboxPromptBox";
 import { InboxReplyComposer, type InboxReplyMessage } from "./InboxReplyComposer";
 
 export type InboxCardKind =
@@ -54,6 +56,8 @@ export interface InboxCardModel {
   readonly row: InboxRow;
   readonly kind: InboxCardKind;
   readonly project: ProjectFaviconProject | null;
+  /** The user's prompts in this thread; null while the thread loads. */
+  readonly prompts: InboxPromptHistory | null;
   readonly headline: string;
   readonly note: string | null;
   /** Verbatim text such as a command or an error, shown in a code block. */
@@ -136,7 +140,10 @@ export function InboxCard(props: {
       aria-label={`Card: ${thread.title}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @4xl:flex-row"
     >
-      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-sm">
+      <section
+        data-inbox-card
+        className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border border-foreground/10 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-xl shadow-black/15 inset-shadow-2xs inset-shadow-white/5 dark:shadow-black/50"
+      >
         <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
           <div className="flex min-w-0 items-center gap-2.5">
             {model.project ? (
@@ -183,6 +190,10 @@ export function InboxCard(props: {
           </div>
         </div>
 
+        {model.prompts && model.prompts.prompts.length > 0 ? (
+          <InboxPromptBox history={model.prompts} />
+        ) : null}
+
         {model.headline !== thread.title || model.note ? (
           <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
             {model.headline !== thread.title ? (
@@ -220,7 +231,8 @@ export function InboxCard(props: {
 
       <aside
         aria-label="Decision"
-        className="flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
+        data-inbox-aside
+        className="relative z-20 flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
       >
         {model.options.length > 0 ? (
           <ol aria-label="Options" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">

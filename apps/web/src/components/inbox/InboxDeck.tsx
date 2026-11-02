@@ -29,6 +29,8 @@ type Intent =
   | { readonly kind: "enter"; readonly side: 1 | -1 };
 
 const SPRING = "cubic-bezier(0.34, 1.45, 0.64, 1)";
+/** A heavy card settling: fast lift, a small overshoot, a slow landing. */
+const SETTLE = "cubic-bezier(0.2, 1.2, 0.3, 1)";
 const EASE_IN = "cubic-bezier(0.55, 0, 1, 0.45)";
 const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const STAMP_MS = 120;
@@ -36,6 +38,10 @@ const FLY_MS = 260;
 const SPRING_MS = 400;
 const BROWSE_MS = 180;
 const REDUCED_MS = 120;
+const RISE_MS = 560;
+/** The next card starts to rise once the leaving card is clear of most of it. */
+const RISE_DELAY_MS = STAMP_MS + FLY_MS * 0.45;
+const PEEK_STAGGER_MS = 70;
 
 const STAMPS: Record<InboxOutcome, { readonly label: string; readonly tone: string }> = {
   sent: { label: "Sent", tone: "border-success text-success-foreground" },
@@ -53,12 +59,19 @@ const BURST = Array.from({ length: 12 }, (_, index) => index);
 const sideOf = (outcome: InboxOutcome | null): 1 | -1 => (outcome === "later" ? -1 : 1);
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** An inert copy of the top card, laid over it so it can leave while the next card takes its place. */
+/** The top card's message card; the decision panel beside it stays put. */
+const cardIn = (slot: HTMLElement) => slot.querySelector<HTMLElement>("[data-inbox-card]") ?? slot;
+
+/**
+ * An inert copy of the top card's message, laid over it so it can leave while the next card
+ * takes its place. The layer sits under the decision panel, so the copy slides beneath it.
+ */
 function ghostOf(slot: HTMLElement, layer: HTMLElement): HTMLElement {
-  const ghost = slot.cloneNode(true) as HTMLElement;
+  const source = cardIn(slot);
+  const ghost = source.cloneNode(true) as HTMLElement;
   for (const node of ghost.querySelectorAll("[id]")) node.removeAttribute("id");
   ghost.inert = true;
-  const from = slot.getBoundingClientRect();
+  const from = source.getBoundingClientRect();
   const base = layer.getBoundingClientRect();
   Object.assign(ghost.style, {
     position: "absolute",
@@ -72,7 +85,7 @@ function ghostOf(slot: HTMLElement, layer: HTMLElement): HTMLElement {
   });
   layer.append(ghost);
   // A clone starts scrolled to the top; keep the message where the user left it.
-  const sources = slot.querySelectorAll("[data-inbox-scroll]");
+  const sources = source.querySelectorAll("[data-inbox-scroll]");
   ghost.querySelectorAll("[data-inbox-scroll]").forEach((node, index) => {
     node.scrollTop = sources[index]?.scrollTop ?? 0;
   });
@@ -86,6 +99,15 @@ function removeWhenDone(ghost: HTMLElement, animation: Animation) {
   );
 }
 
+function fadeInPanel(slot: HTMLElement, delay: number) {
+  slot.querySelector("[data-inbox-aside]")?.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: 200,
+    delay,
+    easing: EASE_OUT,
+    fill: "backwards",
+  });
+}
+
 function animateIn(slot: HTMLElement, peeks: HTMLElement | null, intent: Intent) {
   if (reducedMotion()) {
     slot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: REDUCED_MS });
@@ -93,16 +115,34 @@ function animateIn(slot: HTMLElement, peeks: HTMLElement | null, intent: Intent)
   }
   switch (intent.kind) {
     case "promote":
-      // The next card already sits in place under the leaving one; only the cards below it move up.
-      for (const peek of peeks?.children ?? []) {
-        peek.animate([{ transform: "translateY(8px) scale(0.96)" }, { transform: "none" }], {
-          duration: SPRING_MS,
-          easing: SPRING,
-        });
-      }
+      // The next card waits low and dim where its peek was, then rises with weight once the
+      // leaving card is mostly clear; the cards below follow one after another.
+      cardIn(slot).animate(
+        [
+          { transform: "translateY(28px) scale(0.955)", opacity: 0.55 },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: RISE_MS, delay: RISE_DELAY_MS, easing: SETTLE, fill: "backwards" },
+      );
+      fadeInPanel(slot, RISE_DELAY_MS + 80);
+      [...(peeks?.children ?? [])].forEach((peek, depth) => {
+        peek.animate(
+          [
+            { transform: "translateY(14px) scale(0.94)", opacity: 0 },
+            { transform: "none", opacity: 1 },
+          ],
+          {
+            duration: RISE_MS,
+            delay: RISE_DELAY_MS + PEEK_STAGGER_MS * (depth + 1),
+            easing: SETTLE,
+            fill: "backwards",
+          },
+        );
+      });
       return;
     case "browse":
-      slot.animate(
+      fadeInPanel(slot, 0);
+      cardIn(slot).animate(
         [
           { transform: `translateY(${intent.delta * 16}px)`, opacity: 0 },
           { transform: "none", opacity: 1 },
@@ -111,7 +151,8 @@ function animateIn(slot: HTMLElement, peeks: HTMLElement | null, intent: Intent)
       );
       return;
     case "enter":
-      slot.animate(
+      fadeInPanel(slot, SPRING_MS / 2);
+      cardIn(slot).animate(
         [
           {
             transform: `translateX(${intent.side * 110}%) rotate(${intent.side * 5}deg)`,
@@ -247,27 +288,31 @@ export function InboxDeck({
           <div className="flex min-h-0 flex-1 flex-col">
             <div ref={slotRef} className="relative z-20 flex min-h-0 flex-1 flex-col">
               {props.children}
+              <div
+                ref={layerRef}
+                aria-hidden
+                className="pointer-events-none absolute inset-0 z-10"
+              />
             </div>
             <div
               ref={peeksRef}
               className="flex shrink-0 flex-col @4xl:mr-[calc(var(--inbox-aside)+0.75rem)]"
             >
               {peeks[0] ? (
-                <div className="relative z-10 -mt-4 flex h-11 origin-top scale-[0.96] items-end truncate rounded-b-2xl border border-t-0 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-accent/40 px-5 pb-1.5 text-xs text-muted-foreground shadow-sm">
+                <div className="relative z-10 -mt-4 flex h-11 origin-top scale-[0.96] items-end truncate rounded-b-2xl border border-t-0 border-foreground/10 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-linear-to-b before:from-black/8 before:to-accent/30 dark:border-white/15 dark:before:from-white/3 dark:before:to-white/10 px-5 pb-1.5 text-xs text-muted-foreground shadow-lg shadow-black/25 dark:shadow-black/60">
                   <span className="truncate">Next · {peeks[0].thread.title}</span>
                 </div>
               ) : null}
               {peeks[1] ? (
                 <div
                   aria-hidden
-                  className="relative z-0 -mt-4 h-6 origin-top scale-[0.92] rounded-b-2xl border border-t-0 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-accent/25"
+                  className="relative z-0 -mt-4 h-6 origin-top scale-[0.92] rounded-b-2xl border border-t-0 border-foreground/5 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-linear-to-b before:from-black/12 before:to-accent/15 dark:border-white/10 dark:before:from-white/2 dark:before:to-white/6 shadow-md shadow-black/20 dark:shadow-black/60"
                 />
               ) : null}
             </div>
           </div>
         </div>
       )}
-      <div ref={layerRef} aria-hidden className="pointer-events-none absolute inset-0 z-30" />
     </div>
   );
 }
