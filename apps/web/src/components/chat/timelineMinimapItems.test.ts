@@ -13,4 +13,14 @@ describe("resolveTimelineMinimapPreview", () => {
     });
     expect(preview?.assistantText).toBe("Started a thread and Fix CI.");
   });
+
+  it("previews a styled reply without its tags", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText: "Tests <badge ok>PASS</badge> on <c2>web</>.",
+    });
+    expect(preview?.assistantText).toBe("Tests PASS on web.");
+  });
 });

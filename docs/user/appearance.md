@@ -41,6 +41,14 @@ exporting a table preserves the TeX.
 The composer keeps TeX source editable, including when rich text is enabled. The Render math
 preference is saved separately on each device.
 
+## Colorful replies
+
+Agent replies use a muted color palette for headings, status words, badges, highlights, and
+callout panels. Agents learn a few color tags, such as `<ok>passed</ok>`, and only use them in
+replies, never in code or commits. Copying a reply, the Inbox, and search show plain text without
+the tags. Turn off **Colorful replies** in **Settings → Appearance** to draw replies in plain
+Markdown. The preference is saved separately on each device.
+
 ## Motion
 
 The main sidebar, right panel, and terminal drawer open and close immediately by default. Move the

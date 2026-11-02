@@ -395,7 +395,8 @@ describe("ChatMarkdown reply styling", () => {
     setup();
     await using plain = await renderText(reply);
     expect(plain.container.querySelector("[data-reply-style]")).toBeNull();
-    expect(plain.container.textContent).toBe("Tests PASS and web done");
+    // Only replies are normalized, so a file or PR body keeps its source text and offsets.
+    expect(plain.container.textContent).toBe("Tests PASS and web</> done");
     settingsOverrides.colorfulRepliesEnabled = false;
     await using off = await renderText(reply, { replyStyle: true });
     expect(off.container.querySelector("[data-reply-style]")).toBeNull();
@@ -409,5 +410,9 @@ describe("ChatMarkdown reply styling", () => {
       isStreaming: true,
     });
     expect(screen.container.textContent).toBe("Status PA");
+    await screen.rerender(
+      <ChatMarkdown cwd="/tmp/project" text="Status <badge o" replyStyle isStreaming />,
+    );
+    expect(screen.container.textContent).toBe("Status");
   });
 });

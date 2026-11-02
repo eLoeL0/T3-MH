@@ -36,8 +36,8 @@ import {
 const REPLY_PALETTE = {
   light: {
     title: "#bc3e79",
-    c1: "#b54076",
-    c2: "#b75f0b",
+    c1: "#ae3a70",
+    c2: "#a05000",
     accent: "#7f4bb1",
     bold: "#7c2b50",
     code: "#984b16",

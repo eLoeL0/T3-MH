@@ -355,6 +355,7 @@ function InboxCardBody(props: {
           cwd={props.cwd}
           threadRef={scopeThreadRef(thread.environmentId, thread.id)}
           environmentId={thread.environmentId}
+          replyStyle
         />
       </div>
       {clamped === null ? null : (
