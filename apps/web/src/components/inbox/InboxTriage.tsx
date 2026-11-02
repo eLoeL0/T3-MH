@@ -197,7 +197,7 @@ export function InboxTriage(props: {
   if (rows.length === 0) return <div className="flex min-h-0 flex-1">{props.empty}</div>;
 
   return cardView ? (
-    <div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col gap-2 px-4 pt-2 pb-3">
+    <div className="@container mx-auto flex min-h-0 w-full max-w-[1400px] flex-1 flex-col gap-2 px-4 pt-2 pb-3 [--inbox-aside:22rem]">
       <InboxCardNav
         back={{ label: props.tabLabel, onBack: props.onBack }}
         position={position}

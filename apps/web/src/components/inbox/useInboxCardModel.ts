@@ -232,7 +232,7 @@ export function useInboxCardModel(
   const base = {
     row,
     kind,
-    projectName: project?.title ?? null,
+    project,
     note: null,
     detail: null,
     body: null,
