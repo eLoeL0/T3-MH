@@ -132,7 +132,7 @@ function RootRouteView() {
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
   // must not unmount when the root switches branches (for example /welcome to the app shell).
   return (
-    <ToastProvider>
+    <ToastProvider position="bottom-right">
       <AnchoredToastProvider>
         <RootRouteBranch />
       </AnchoredToastProvider>
