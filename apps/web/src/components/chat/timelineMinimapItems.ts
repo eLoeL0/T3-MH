@@ -1,3 +1,4 @@
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import type { Nodes } from "mdast";
@@ -106,7 +107,9 @@ export function resolveTimelineMinimapPreview(
         assistantText: compactMinimapPreview(
           item.assistantText === null
             ? null
-            : markdownNodeText(markdownPreviewParser.parse(item.assistantText.slice(0, 1_500))),
+            : markdownNodeText(
+                markdownPreviewParser.parse(stripReplyTags(item.assistantText.slice(0, 1_500))),
+              ),
         ),
       };
 }

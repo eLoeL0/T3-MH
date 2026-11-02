@@ -216,6 +216,7 @@ export function InboxCard(props: {
                 cwd={model.cwd}
                 threadRef={scopeThreadRef(thread.environmentId, thread.id)}
                 environmentId={thread.environmentId}
+                replyStyle
               />
             </div>
           ) : null}

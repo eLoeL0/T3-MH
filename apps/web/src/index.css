@@ -2140,6 +2140,257 @@ code {
   font-weight: 600;
 }
 
+/* Colorful replies: muted crayon palette for assistant replies only. Static, no animation. */
+.chat-markdown[data-reply-style] {
+  /* Light values keep text and badges at WCAG AA (4.5:1) on the zinc-25 canvas. */
+  --reply-ok: oklch(0.5 0.13 155);
+  --reply-warn: oklch(0.52 0.12 75);
+  --reply-err: oklch(0.54 0.18 25);
+  --reply-info: oklch(0.52 0.15 250);
+  --reply-accent: oklch(0.52 0.16 305);
+  --reply-muted: var(--muted-foreground);
+  --reply-c1: oklch(0.53 0.16 355);
+  --reply-c2: oklch(0.52 0.13 55);
+  --reply-c3: oklch(0.5 0.1 220);
+  --reply-c4: oklch(0.5 0.12 140);
+  --reply-c5: oklch(0.52 0.15 305);
+  --reply-title-from: oklch(0.56 0.17 355);
+  --reply-title-to: oklch(0.57 0.14 50);
+  --reply-bold: oklch(0.42 0.12 355);
+  --reply-italic: oklch(0.48 0.1 235);
+  --reply-code: oklch(0.5 0.12 50);
+  --reply-code-bg: oklch(0.96 0.02 60);
+  --reply-hl: oklch(0.93 0.08 95);
+  --reply-hl-mix: 40%;
+  --reply-tint: 12%;
+}
+
+.dark .chat-markdown[data-reply-style] {
+  --reply-ok: oklch(0.78 0.13 155);
+  --reply-warn: oklch(0.85 0.12 85);
+  --reply-err: oklch(0.73 0.15 25);
+  --reply-info: oklch(0.76 0.11 245);
+  --reply-accent: oklch(0.76 0.12 305);
+  --reply-c1: oklch(0.77 0.12 355);
+  --reply-c2: oklch(0.82 0.11 60);
+  --reply-c3: oklch(0.8 0.09 220);
+  --reply-c4: oklch(0.8 0.11 135);
+  --reply-c5: oklch(0.76 0.12 305);
+  --reply-title-from: oklch(0.78 0.12 355);
+  --reply-title-to: oklch(0.84 0.11 65);
+  --reply-bold: oklch(0.88 0.06 355);
+  --reply-italic: oklch(0.83 0.07 230);
+  --reply-code: oklch(0.84 0.09 65);
+  --reply-code-bg: rgb(255 255 255 / 6%);
+  --reply-hl: oklch(0.85 0.12 95);
+  --reply-hl-mix: 25%;
+  --reply-tint: 17%;
+}
+
+.chat-markdown[data-reply-style] :is(h1, [data-reply-tag="grad"]) {
+  width: fit-content;
+  background: linear-gradient(90deg, var(--reply-title-from), var(--reply-title-to));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.chat-markdown[data-reply-style] h2 {
+  color: var(--reply-c1);
+}
+
+.chat-markdown[data-reply-style] h2::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 0.95em;
+  margin-inline-end: 0.45rem;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.8;
+  vertical-align: -0.12em;
+}
+
+.chat-markdown[data-reply-style] h3 {
+  color: var(--reply-c2);
+}
+
+.chat-markdown[data-reply-style] strong {
+  color: var(--reply-bold);
+}
+
+.chat-markdown[data-reply-style] [data-reply-color] strong {
+  color: inherit;
+}
+
+.chat-markdown[data-reply-style] em {
+  color: var(--reply-italic);
+}
+
+.chat-markdown[data-reply-style] :not(pre) > code {
+  background: var(--reply-code-bg);
+  color: var(--reply-code);
+}
+
+.chat-markdown[data-reply-style] ul > li::marker {
+  color: var(--reply-c1);
+}
+
+.chat-markdown[data-reply-style] ul ul > li::marker {
+  color: var(--reply-c3);
+}
+
+.chat-markdown[data-reply-style] ol > li::marker {
+  color: var(--reply-c2);
+  font-weight: 600;
+}
+
+.chat-markdown[data-reply-style] hr {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, var(--reply-c1), var(--reply-accent), var(--reply-c3));
+  opacity: 0.55;
+}
+
+.chat-markdown[data-reply-style] th {
+  background: color-mix(in oklch, var(--reply-accent) 7%, transparent);
+  color: var(--reply-accent);
+}
+
+.chat-markdown[data-reply-style] [data-reply-color="ok"] {
+  --reply-color: var(--reply-ok);
+}
+.chat-markdown[data-reply-style] [data-reply-color="warn"] {
+  --reply-color: var(--reply-warn);
+}
+.chat-markdown[data-reply-style] [data-reply-color="err"] {
+  --reply-color: var(--reply-err);
+}
+.chat-markdown[data-reply-style] [data-reply-color="info"] {
+  --reply-color: var(--reply-info);
+}
+.chat-markdown[data-reply-style] [data-reply-color="accent"] {
+  --reply-color: var(--reply-accent);
+}
+.chat-markdown[data-reply-style] [data-reply-color="muted"] {
+  --reply-color: var(--reply-muted);
+}
+.chat-markdown[data-reply-style] [data-reply-color="c1"] {
+  --reply-color: var(--reply-c1);
+}
+.chat-markdown[data-reply-style] [data-reply-color="c2"] {
+  --reply-color: var(--reply-c2);
+}
+.chat-markdown[data-reply-style] [data-reply-color="c3"] {
+  --reply-color: var(--reply-c3);
+}
+.chat-markdown[data-reply-style] [data-reply-color="c4"] {
+  --reply-color: var(--reply-c4);
+}
+.chat-markdown[data-reply-style] [data-reply-color="c5"] {
+  --reply-color: var(--reply-c5);
+}
+
+.chat-markdown[data-reply-style]
+  :is([data-reply-tag="color"], [data-reply-tag="t"][data-reply-color]) {
+  color: var(--reply-color);
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="badge"] {
+  display: inline-block;
+  border-radius: 0.3125rem;
+  background: color-mix(in oklch, var(--reply-color) var(--reply-tint), transparent);
+  padding: 0.2em 0.45em;
+  color: var(--reply-color);
+  font-size: 0.75em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  vertical-align: 0.08em;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="hl"] {
+  border-radius: 0.1875rem;
+  background: color-mix(in oklch, var(--reply-hl) var(--reply-hl-mix), transparent);
+  padding: 0 0.2em;
+  color: var(--contrast-foreground);
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="rainbow"] {
+  background: linear-gradient(
+    90deg,
+    var(--reply-c1),
+    var(--reply-c2),
+    var(--reply-warn),
+    var(--reply-c4),
+    var(--reply-c3),
+    var(--reply-c5)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.chat-markdown[data-reply-style] :is([data-reply-tag="dim"], [data-reply-styles~="dim"]) {
+  opacity: 0.6;
+}
+
+.chat-markdown[data-reply-style] :is([data-reply-tag="u"], [data-reply-styles~="underline"]) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chat-markdown[data-reply-style] [data-reply-styles~="bold"] {
+  font-weight: 600;
+}
+
+.chat-markdown[data-reply-style] [data-reply-styles~="italic"] {
+  font-style: italic;
+}
+
+.chat-markdown[data-reply-style] [data-reply-styles~="strike"] {
+  text-decoration: line-through;
+}
+
+.chat-markdown[data-reply-style] kbd {
+  border: 1px solid color-mix(in oklch, var(--reply-accent) 35%, var(--contrast-border));
+  border-bottom-width: 2px;
+  border-radius: 0.25rem;
+  padding: 0 0.35em;
+  color: var(--contrast-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="panel"]:not([data-reply-color]) {
+  --reply-color: var(--reply-c3);
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="panel"] {
+  margin: 0.65rem 0;
+  border: 1px solid color-mix(in oklch, var(--reply-color) 40%, transparent);
+  border-radius: 0.5rem;
+  background: color-mix(in oklch, var(--reply-color) 5%, transparent);
+  padding: 0.6rem 0.8rem;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="panel"][data-reply-title]::before {
+  content: attr(data-reply-title);
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--reply-color);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="panel"] > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="panel"] > :last-child {
+  margin-bottom: 0;
+}
+
 .chat-markdown pre {
   max-width: 100%;
   overflow-x: auto;
