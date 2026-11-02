@@ -146,6 +146,7 @@ import {
   resolveMarkdownFileHostPath,
 } from "../markdownFileHostPath";
 import { isMarkdownFileLinkLabel } from "@t3tools/shared/markdownLinks";
+import { dropPartialReplyTag, normalizeReplyTags } from "@t3tools/shared/replyTags";
 import { isElectron } from "../env";
 import { readLocalApi } from "../localApi";
 import { cn } from "../lib/utils";
@@ -248,6 +249,8 @@ interface ChatMarkdownProps {
       `cwd`'s; without it a private repository's uploads load unauthenticated and 404. */
   sourceControlMedia?: boolean | undefined;
   headingLevelOffset?: number | undefined;
+  /** An assistant reply: draws reply tags and themed Markdown when colorful replies are on. */
+  replyStyle?: boolean | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -1720,14 +1723,21 @@ const MarkdownSource = memo(function MarkdownSource({
 });
 
 function ChatMarkdown({
-  text,
+  text: sourceText,
   className,
   inline = false,
   lineBreaks = false,
   parseRawHtml = true,
   extraRemarkPlugins = EMPTY_REMARK_PLUGINS,
+  replyStyle = false,
   ...props
 }: ChatMarkdownProps) {
+  // Only replies are rewritten: other surfaces map offsets in `text` back to their source.
+  const text =
+    replyStyle && parseRawHtml
+      ? normalizeReplyTags(props.isStreaming ? dropPartialReplyTag(sourceText) : sourceText)
+      : sourceText;
+  const colorfulReplies = useClientSettings((settings) => settings.colorfulRepliesEnabled);
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState({ text, inline, ...props });
   // Streaming re-renders only the last block; offsets for task edits need the whole text.
@@ -1774,6 +1784,7 @@ function ChatMarkdown({
         className,
       )}
       data-streaming={componentState.isStreaming ? "" : undefined}
+      data-reply-style={replyStyle && colorfulReplies ? "" : undefined}
       onCopy={handleCopy}
     >
       <ChatMarkdownRendererContext value={componentState}>

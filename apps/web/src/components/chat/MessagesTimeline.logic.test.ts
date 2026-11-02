@@ -35,6 +35,16 @@ import {
 } from "./MessagesTimeline.logic";
 
 describe("resolveAssistantMessageCopyState", () => {
+  it("copies clean text without reply tags", () => {
+    expect(
+      resolveAssistantMessageCopyState({
+        showCopyButton: true,
+        text: "Done <ok>passed</ok> <badge warn>1 flaky</badge>",
+        streaming: false,
+      }).text,
+    ).toBe("Done passed 1 flaky");
+  });
+
   it("copies the rendered representation of Codex directives", () => {
     expect(
       resolveAssistantMessageCopyState({

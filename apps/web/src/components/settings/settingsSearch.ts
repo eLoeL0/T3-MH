@@ -356,6 +356,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["latex tex katex equations formulas markdown"],
   },
   {
+    id: "colorful-replies",
+    title: "Colorful replies",
+    to: "/settings/appearance",
+    searchTerms: ["color colour crayon badges callouts headings markdown theme"],
+  },
+  {
     id: "panel-animations",
     title: "Panel animations",
     to: "/settings/appearance",

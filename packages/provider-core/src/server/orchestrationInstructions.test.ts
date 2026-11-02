@@ -4,6 +4,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  T3_CODE_ORCHESTRATION_SECTIONS,
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
@@ -81,5 +82,19 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+  });
+});
+
+describe("T3 reply styling instructions", () => {
+  it("teach the tags in a section Codex will not truncate", () => {
+    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+      assert.isBelow(new TextEncoder().encode(section).length, 4000);
+    }
+    const styling = T3_CODE_ORCHESTRATION_SECTIONS.find((section) =>
+      section.startsWith("### Reply styling"),
+    );
+    assert.include(styling, "<badge");
+    assert.include(styling, "<panel");
+    assert.match(styling ?? "", /never inside code/i);
   });
 });

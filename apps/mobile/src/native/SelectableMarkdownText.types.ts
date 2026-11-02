@@ -80,4 +80,6 @@ export interface SelectableMarkdownTextProps {
   readonly marginBottom?: number;
   readonly writingDirection?: "ltr" | "rtl";
   readonly textAlign?: "left" | "right";
+  /** An assistant reply: uses the colorful palette when colorful replies are on. */
+  readonly replyStyle?: boolean;
 }

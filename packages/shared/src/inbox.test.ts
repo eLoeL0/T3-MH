@@ -42,6 +42,12 @@ describe("inbox comparators", () => {
 });
 
 describe("summarizeAgentReport", () => {
+  it("drops reply tags from the headline", () => {
+    expect(summarizeAgentReport("**<ok>Done</ok>: all green.**\n\nMore.").headline).toBe(
+      "Done: all green.",
+    );
+  });
+
   it("uses the bold headline as the line", () => {
     expect(
       summarizeAgentReport("**Snooze survives a restart now**\n\nMoved snooze into the store."),
