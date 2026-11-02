@@ -22,6 +22,7 @@ import {
   inboxOptionReply,
   parseAgentReport,
 } from "@t3tools/shared/inbox";
+import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
@@ -39,6 +40,7 @@ import type {
   InboxCardOption,
   InboxOutcome,
 } from "./InboxCard";
+import { pickInboxPrompts } from "./inboxPrompts";
 import { holdInboxSend } from "./inboxSendHold";
 import type { InboxReplyMessage } from "./InboxReplyComposer";
 
@@ -144,8 +146,7 @@ export function useInboxCardModel(
   const thread = row?.thread ?? null;
   const threadRef = thread ? scopeThreadRef(thread.environmentId, thread.id) : null;
   const kind = row ? cardKind(row) : null;
-  const needsDetail = kind === "approval" || kind === "input" || kind === "report";
-  const projection = useThreadProjection(needsDetail ? threadRef : null)?.projection ?? null;
+  const projection = useThreadProjection(kind === null ? null : threadRef)?.projection ?? null;
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
@@ -233,6 +234,15 @@ export function useInboxCardModel(
     row,
     kind,
     project,
+    prompts:
+      projection === null
+        ? null
+        : pickInboxPrompts(
+            projection.messages.map((message) => ({
+              ...message,
+              createdAt: DateTime.formatIso(message.createdAt),
+            })),
+          ),
     note: null,
     detail: null,
     body: null,
