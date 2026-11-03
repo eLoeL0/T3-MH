@@ -18,6 +18,7 @@ import {
   type InboxView,
 } from "./inbox.ts";
 import { presentThreadShell, type EnvironmentThreadShell } from "./models.ts";
+import { ignoreSeenReportAt } from "./threadSettled.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const NOW = Date.parse("2026-06-20T12:00:00.000Z");
@@ -292,6 +293,28 @@ describe("buildInboxView membership", () => {
       expect(ids(result.later)).toEqual(["failed-before", "no-report", "offset-same", "pinned"]);
     });
 
+    it("ignores a thread whose run failed after its last report until the next change", () => {
+      const t1 = "2026-06-20T01:00:00.000Z";
+      const t2 = "2026-06-20T02:00:00.000Z";
+      const ignoredAfterFailure = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) => {
+        const failed = failedAt(id, t1);
+        const seen = ignoreSeenReportAt(failed);
+        expect(seen).toBe(t1);
+        return { ...failed, ignoredAt: seen, ...overrides };
+      };
+      const failedAgain = ignoredAfterFailure("failed-again", { latestRun: run(t2, "failed") });
+      const result = view(
+        [
+          ignoredAfterFailure("quiet"),
+          { ...failedAgain, runtime: { ...failedAgain.runtime!, updatedAt: t2 } },
+          ignoredAfterFailure("replied", { latestReport: report(t2) }),
+        ],
+        { quiet: "failed", "failed-again": "failed", replied: "failed" },
+      );
+      expect(ids(result.later)).toEqual(["quiet"]);
+      expect(ids(result.needsYou)).toEqual(expect.arrayContaining(["failed-again", "replied"]));
+    });
+
     it("does not count commentary from the running run as a reply", () => {
       const running = (startedAt: string) => ({
         ...run(startedAt),
@@ -305,15 +328,20 @@ describe("buildInboxView membership", () => {
             latestReport: report(later),
             latestRun: running(at),
           }),
+          shell("unknown-start", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: { ...running(at), startedAt: null, requestedAt: null },
+          }),
           shell("woke-after-reply", {
             ignoredAt: at,
             latestReport: report(later),
             latestRun: running("2026-06-20T02:00:00.000Z"),
           }),
         ],
-        { commentary: "working", "woke-after-reply": "working" },
+        { commentary: "working", "unknown-start": "working", "woke-after-reply": "working" },
       );
-      expect(ids(result.later)).toEqual(["commentary"]);
+      expect(ids(result.later)).toEqual(["commentary", "unknown-start"]);
       expect(ids(result.inProgress)).toEqual(["woke-after-reply"]);
     });
 

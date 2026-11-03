@@ -128,7 +128,18 @@ export function effectiveIgnored(shell: ThreadIgnoreShell): boolean {
   if (Number.isNaN(reportAtMs) || reportAtMs <= ignoredAtMs) return true;
   const run = shell.latestRun ?? shell.latestTurn ?? null;
   if (run == null || run.completedAt != null) return false;
-  return reportAtMs >= Date.parse(run.startedAt ?? run.requestedAt ?? "");
+  const runStartedAtMs = Date.parse(run.startedAt ?? run.requestedAt ?? "");
+  return Number.isNaN(runStartedAtMs) || reportAtMs >= runStartedAtMs;
+}
+
+/** What the user saw when ignoring: the later of the last report and the last failure. */
+export function ignoreSeenReportAt(shell: ThreadIgnoreShell): string | null {
+  let seen: string | null = null;
+  for (const candidate of [shell.latestReport?.at, failureEdgeAt(shell)]) {
+    if (candidate == null || Number.isNaN(Date.parse(candidate))) continue;
+    if (seen === null || Date.parse(candidate) > Date.parse(seen)) seen = candidate;
+  }
+  return seen;
 }
 
 export function canSnooze(
