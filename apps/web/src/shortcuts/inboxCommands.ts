@@ -14,6 +14,7 @@ const INBOX_PAGE_COMMANDS = [
   "inbox.done",
   "inbox.reply",
   "inbox.later",
+  "inbox.ignore",
   "inbox.undo",
   "inbox.newTask",
   "inbox.openThread",

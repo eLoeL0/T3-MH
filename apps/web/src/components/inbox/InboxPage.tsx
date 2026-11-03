@@ -115,7 +115,7 @@ export function InboxPage() {
   const autoMovedAt = useRef(Number.NEGATIVE_INFINITY);
   const deckRef = useRef<InboxDeckHandle>(null);
   const acted = useRef(new Map<string, ActedRow>());
-  // The row of the newest Done or Later, which T3's own undo restores after the send hold.
+  // The row of the newest Done, Later or Ignore, which T3's own undo restores after the send hold.
   const lastThreadAction = useRef<string | null>(null);
   const [progress, setProgress] = useState(() => loadInboxProgress());
   const [combo, setCombo] = useState<InboxCombo | null>(null);
@@ -186,9 +186,10 @@ export function InboxPage() {
   const onActed = (outcome: InboxOutcome) => {
     const next = displayRows[selectedIndex + 1] ?? displayRows[selectedIndex - 1] ?? null;
     if (selected !== null) {
-      const cleared = selected.tab === "needs-you" && outcome !== "later";
+      const parked = outcome === "later" || outcome === "ignored";
+      const cleared = selected.tab === "needs-you" && !parked;
       acted.current.set(selected.key, { outcome, cleared });
-      if (outcome === "done" || outcome === "later") lastThreadAction.current = selected.key;
+      if (outcome === "done" || parked) lastThreadAction.current = selected.key;
       if (cleared) {
         changeProgress(recordClear);
         setCombo(nextCombo(combo));

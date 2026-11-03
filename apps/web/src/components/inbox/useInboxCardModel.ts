@@ -5,6 +5,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { effectiveIgnored } from "@t3tools/client-runtime/state/thread-settled";
 import {
   derivePendingThreadRequests,
   type ThreadPendingApproval,
@@ -22,6 +23,7 @@ import {
   inboxOptionReply,
   parseAgentReport,
 } from "@t3tools/shared/inbox";
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
@@ -62,6 +64,7 @@ const APPROVAL_DECISIONS: ReadonlyArray<{
 ];
 
 const ANSWER_THE_REQUEST = "Answer the request first.";
+const NOT_STARTED = "The task has not started yet.";
 
 interface InputDraft {
   readonly key: string;
@@ -109,12 +112,14 @@ function option(
     readonly description?: string | null;
     readonly selected?: boolean;
     readonly opensReply?: boolean;
+    readonly preselect?: boolean;
   } = {},
 ): Omit<InboxCardOption, "number"> {
   return {
     label,
     run,
     recommended: extra.recommended ?? false,
+    preselect: extra.preselect ?? false,
     description: extra.description ?? null,
     selected: extra.selected ?? false,
     ...(extra.opensReply ? { opensReply: true } : {}),
@@ -124,6 +129,36 @@ function option(
 /** An answer whose option starts with "Merge" is stamped Merged, every other one Sent. */
 function sentOutcome(label: string): InboxOutcome {
   return label.startsWith("Merge") ? "merged" : "sent";
+}
+
+/** Reply tags on line one would hide the status word from the parser, as the list already strips them. */
+function withPlainHeadline(markdown: string): string {
+  const start = markdown.search(/\S/);
+  if (start === -1) return markdown;
+  const end = markdown.indexOf("\n", start);
+  const stop = end === -1 ? markdown.length : end;
+  return `${markdown.slice(0, start)}${stripReplyTags(markdown.slice(start, stop))}${markdown.slice(stop)}`;
+}
+
+function runFacts(
+  run: InboxRow["thread"]["latestRun"],
+  checkpoints: ReadonlyArray<{
+    readonly runId: string | null;
+    readonly files: ReadonlyArray<unknown>;
+    readonly filesTotal?: { readonly count: number } | undefined;
+  }>,
+): InboxCardModel["facts"] {
+  if (run === null) return { filesChanged: null, runMs: null };
+  const checkpoint = checkpoints.findLast((entry) => entry.runId === run.runId);
+  const runMs =
+    run.startedAt === null || run.completedAt === null
+      ? Number.NaN
+      : Date.parse(run.completedAt) - Date.parse(run.startedAt);
+  return {
+    filesChanged:
+      checkpoint === undefined ? null : (checkpoint.filesTotal?.count ?? checkpoint.files.length),
+    runMs: Number.isFinite(runMs) && runMs >= 0 ? runMs : null,
+  };
 }
 
 function mergeItReply(branch: string): string {
@@ -243,9 +278,13 @@ export function useInboxCardModel(
               createdAt: DateTime.formatIso(message.createdAt),
             })),
           ),
+    status: null,
+    facts: runFacts(thread.latestRun, projection?.checkpoints ?? []),
+    fields: [],
     note: null,
     detail: null,
     body: null,
+    details: null,
     cwd: thread.worktreePath ?? project?.workspaceRoot,
     options: [] as ReadonlyArray<InboxCardOption>,
     submit: null,
@@ -256,6 +295,18 @@ export function useInboxCardModel(
   };
 
   const done = ((): InboxCardModel["done"] => {
+    if (row.tab === "later" && effectiveIgnored(thread)) {
+      return {
+        label: "Back to inbox",
+        disabledReason: null,
+        run: () =>
+          runThreadAction(
+            threadActions.unignoreThread(threadRef),
+            "Failed to stop ignoring thread",
+            "done",
+          ),
+      };
+    }
     if (row.tab === "later") {
       return {
         label: "Back to inbox",
@@ -303,7 +354,7 @@ export function useInboxCardModel(
       kind === "approval" || kind === "input"
         ? ANSWER_THE_REQUEST
         : kind === "queued" || kind === "start-failed"
-          ? "The task has not started yet."
+          ? NOT_STARTED
           : null,
     run: (message) => sendReply(message.text, "Reply", "sent", undefined, message),
   };
@@ -325,7 +376,24 @@ export function useInboxCardModel(
       ),
   };
 
-  const common = { ...base, done, reply, later };
+  const ignore: InboxCardModel["ignore"] =
+    row.tab === "needs-you" || row.tab === "in-progress"
+      ? {
+          disabledReason:
+            kind === "approval" || kind === "input"
+              ? ANSWER_THE_REQUEST
+              : (later.disabledReason ??
+                (kind === "queued" || kind === "start-failed" ? NOT_STARTED : null)),
+          run: () =>
+            runThreadAction(
+              threadActions.ignoreThread(threadRef),
+              "Failed to ignore thread",
+              "ignored",
+            ),
+        }
+      : null;
+
+  const common = { ...base, done, reply, later, ignore };
 
   switch (kind) {
     case "approval":
@@ -516,7 +584,7 @@ export function useInboxCardModel(
     }
     const lastMessage = projection?.turnItems.findLast((item) => item.type === "assistant_message");
     const report = parseAgentReport(
-      lastMessage?.type === "assistant_message" ? lastMessage.text : "",
+      withPlainHeadline(lastMessage?.type === "assistant_message" ? lastMessage.text : ""),
     );
     const pickOption = (entry: AgentReportOption) =>
       sendReply(inboxOptionReply(entry), `Option ${entry.number}`, sentOutcome(entry.text));
@@ -524,7 +592,11 @@ export function useInboxCardModel(
     const fallback =
       report.options.length > 0
         ? report.options.map((entry) =>
-            option(entry.text, () => pickOption(entry), { recommended: entry.recommended }),
+            option(entry.text, () => pickOption(entry), {
+              recommended: entry.recommended,
+              preselect: entry.recommended,
+              description: entry.cost,
+            }),
           )
         : failed
           ? [
@@ -542,8 +614,11 @@ export function useInboxCardModel(
             ? mergeOffer(thread.branch)
             : [];
     return {
+      status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
+      fields: report.fields,
       body: report.body.trim().length > 0 ? report.body : null,
+      details: report.details,
       note:
         projection === null
           ? "Loading the report…"
