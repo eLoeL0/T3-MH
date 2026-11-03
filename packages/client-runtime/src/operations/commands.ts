@@ -33,7 +33,7 @@ import {
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -278,8 +278,8 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(fun
   input: CommandMetadata,
 ) {
   if (input.commandId !== undefined) return input.commandId;
-  const crypto = yield* Crypto.Crypto;
-  return CommandId.make(yield* crypto.randomUUIDv4().pipe(Effect.orDie));
+  const random = yield* SecureRandom.SecureRandom;
+  return CommandId.make(yield* random.uuidV4());
 });
 
 const dispatch = (command: OrchestrationV2Command) =>
@@ -438,8 +438,7 @@ export const fileInboxTask = Effect.fn("EnvironmentCommands.fileInboxTask")(func
 ) {
   const commandId = yield* allocateCommandId(input);
   const threadId =
-    input.threadId ??
-    ThreadId.make(yield* (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie));
+    input.threadId ?? ThreadId.make(yield* (yield* SecureRandom.SecureRandom).uuidV4());
   const filedAt = DateTime.formatIso(yield* DateTime.now);
   yield* dispatch({
     type: "thread.create",

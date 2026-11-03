@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -179,7 +180,8 @@ const withFixture = <A, E>(
         if (standard.command === "gh") {
           return Effect.succeed(processHandle(`${TOKEN}\n`, options.ghExitCode ?? 0));
         }
-        const destination = standard.args.at(-1) ?? "";
+        const lastArg = standard.args.at(-1) ?? "";
+        const destination = typeof lastArg === "string" ? lastArg : Redacted.value(lastArg);
         return fileSystem
           .makeDirectory(path.join(destination, "T3 Code (Open Source).app"), { recursive: true })
           .pipe(Effect.as(processHandle("", 0)), Effect.orDie);
