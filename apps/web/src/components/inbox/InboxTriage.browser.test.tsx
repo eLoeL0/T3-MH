@@ -443,9 +443,7 @@ describe("Inbox page", () => {
     const { screen } = await renderInbox(openSearch(rows[0]!));
     await using _screen = screen;
 
-    await expect
-      .element(page.getByText("Done: merged locally, and nothing needs you."))
-      .toBeVisible();
+    await expect.element(page.getByText("merged locally, and nothing needs you.")).toBeVisible();
     await expect.element(page.getByRole("list", { name: "Options" })).not.toBeInTheDocument();
     // A short message fits, so the scroll area shows no fade.
     const area = document.querySelector<HTMLElement>("[data-inbox-scroll]")!;

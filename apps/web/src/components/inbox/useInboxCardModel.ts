@@ -127,7 +127,7 @@ function sentOutcome(label: string): InboxOutcome {
 }
 
 function mergeItReply(branch: string): string {
-  return `${inboxOptionReply({ number: 1, text: "Merge it", recommended: true })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
+  return `${inboxOptionReply({ number: 1, text: "Merge it" })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
 }
 
 /**

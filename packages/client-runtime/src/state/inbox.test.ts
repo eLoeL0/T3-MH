@@ -502,18 +502,21 @@ describe("parseAgentReport", () => {
       ].join("\n"),
     );
     expect(report).toEqual({
+      status: null,
       headline: "Ship the parser fix?",
+      fields: [],
       body: "I fixed the parser. The tests pass.",
+      details: null,
       options: [
-        { number: 1, text: "Ship it", recommended: true },
-        { number: 2, text: "Change the error text first", recommended: false },
+        { number: 1, text: "Ship it", cost: null, recommended: true },
+        { number: 2, text: "Change the error text first", cost: null, recommended: false },
       ],
     });
   });
 
   it("keeps trailing punctuation after the bold headline", () => {
     expect(parseAgentReport("**Done: the tests pass**.\n\nNothing needs you.").headline).toBe(
-      "Done: the tests pass.",
+      "the tests pass.",
     );
   });
 
@@ -523,7 +526,9 @@ describe("parseAgentReport", () => {
     );
     expect(report.headline).toBeNull();
     expect(report.body).toBe("I looked at **two** files.\n\nMore text.");
-    expect(report.options).toEqual([{ number: 1, text: "Keep going", recommended: false }]);
+    expect(report.options).toEqual([
+      { number: 1, text: "Keep going", cost: null, recommended: false },
+    ]);
   });
 
   it("uses the last Options heading and ends the section at the next heading", () => {
@@ -549,14 +554,17 @@ describe("parseAgentReport", () => {
     const lines = Array.from({ length: 11 }, (_, index) => `${index + 1}. Option ${index + 1}`);
     const report = parseAgentReport(["## Options", ...lines].join("\n"));
     expect(report.options).toHaveLength(9);
-    expect(report.options.at(-1)).toEqual({ number: 9, text: "Option 9", recommended: false });
+    expect(report.options.at(-1)).toEqual({
+      number: 9,
+      text: "Option 9",
+      cost: null,
+      recommended: false,
+    });
     expect(report.body).toBe("");
   });
 
   it("formats an option pick as a reply", () => {
-    expect(inboxOptionReply({ number: 2, text: "Ship it", recommended: true })).toBe(
-      "Option 2: Ship it",
-    );
+    expect(inboxOptionReply({ number: 2, text: "Ship it" })).toBe("Option 2: Ship it");
   });
 });
 
