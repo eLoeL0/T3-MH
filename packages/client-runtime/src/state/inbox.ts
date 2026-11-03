@@ -283,21 +283,26 @@ export function buildInboxView(input: {
 
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s+(.*)$/;
 
-/** Whether the run left a change in its folder, read from that run's checkpoints. */
-export function runChangedFiles(
+/**
+ * How many files the run changed in its folder, from the run's last ready checkpoint. Null when
+ * no checkpoint could be captured, such as in a folder without git.
+ */
+export function runFilesChanged(
   checkpoints: ReadonlyArray<{
     readonly runId: string | null;
+    readonly status: string;
     readonly files: ReadonlyArray<unknown>;
     readonly filesTotal?: { readonly count: number } | undefined;
   }>,
   runId: string | null,
-): boolean {
-  if (runId === null) return false;
-  return checkpoints.some(
-    (checkpoint) =>
-      checkpoint.runId === runId &&
-      (checkpoint.files.length > 0 || (checkpoint.filesTotal?.count ?? 0) > 0),
+): number | null {
+  if (runId === null) return null;
+  const checkpoint = checkpoints.findLast(
+    (entry) => entry.runId === runId && entry.status === "ready",
   );
+  return checkpoint === undefined
+    ? null
+    : (checkpoint.filesTotal?.count ?? checkpoint.files.length);
 }
 
 /** The items of a pasted list, or null unless every non-empty line is one of 2+ list items. */

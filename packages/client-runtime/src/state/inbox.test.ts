@@ -12,7 +12,7 @@ import { inboxOptionReply, parseAgentReport } from "@t3tools/shared/inbox";
 import {
   buildInboxView,
   inboxTaskTitle,
-  runChangedFiles,
+  runFilesChanged,
   splitInboxTaskList,
   type InboxThreadStatus,
   type InboxView,
@@ -654,7 +654,7 @@ describe("parseAgentReport", () => {
 
   it("keeps trailing punctuation after the bold headline", () => {
     expect(parseAgentReport("**Done: the tests pass**.\n\nNothing needs you.").headline).toBe(
-      "the tests pass.",
+      "The tests pass.",
     );
   });
 
@@ -734,32 +734,44 @@ describe("inboxTaskTitle", () => {
   });
 });
 
-describe("runChangedFiles", () => {
+describe("runFilesChanged", () => {
   const file = { path: "a.ts", kind: "modified", additions: 1, deletions: 0 } as const;
+  const ready = "ready" as const;
 
-  it("is true when a checkpoint of the run lists files", () => {
-    expect(runChangedFiles([{ runId: "run-1", files: [file] }], "run-1")).toBe(true);
-  });
-
-  it("counts the totals when the file list is cut", () => {
-    expect(
-      runChangedFiles([{ runId: "run-1", files: [], filesTotal: { count: 3 } }], "run-1"),
-    ).toBe(true);
-  });
-
-  it("is false when the run changed nothing, such as a run that only merged elsewhere", () => {
-    expect(
-      runChangedFiles(
-        [
-          { runId: "run-1", files: [file] },
-          { runId: "run-2", files: [] },
-        ],
-        "run-2",
-      ),
-    ).toBe(false);
-  });
-
-  it("is false with no run", () => {
-    expect(runChangedFiles([{ runId: "run-1", files: [file] }], null)).toBe(false);
+  it.each([
+    ["counts the listed files", [{ runId: "run-1", status: ready, files: [file] }], "run-1", 1],
+    [
+      "counts the totals when the file list is cut",
+      [{ runId: "run-1", status: ready, files: [], filesTotal: { count: 3 } }],
+      "run-1",
+      3,
+    ],
+    [
+      "is 0 when the run changed nothing, such as a run that only merged elsewhere",
+      [
+        { runId: "run-1", status: ready, files: [file] },
+        { runId: "run-2", status: ready, files: [] },
+      ],
+      "run-2",
+      0,
+    ],
+    [
+      "reads the run's last ready checkpoint",
+      [
+        { runId: "run-1", status: ready, files: [file] },
+        { runId: "run-1", status: "missing" as const, files: [] },
+      ],
+      "run-1",
+      1,
+    ],
+    [
+      "is unknown when no checkpoint could be captured, such as a folder without git",
+      [{ runId: "run-1", status: "missing" as const, files: [] }],
+      "run-1",
+      null,
+    ],
+    ["is unknown with no run", [{ runId: "run-1", status: ready, files: [file] }], null, null],
+  ])("%s", (_name, checkpoints, runId, expected) => {
+    expect(runFilesChanged(checkpoints, runId)).toBe(expected);
   });
 });

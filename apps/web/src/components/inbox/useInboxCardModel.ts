@@ -1,5 +1,5 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type InboxRow, runChangedFiles } from "@t3tools/client-runtime/state/inbox";
+import { type InboxRow, runFilesChanged } from "@t3tools/client-runtime/state/inbox";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -35,12 +35,13 @@ import { useProject, useThreadProjection } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import type {
-  InboxCardAction,
-  InboxCardKind,
-  InboxCardModel,
-  InboxCardOption,
-  InboxOutcome,
+import {
+  type InboxCardAction,
+  type InboxCardKind,
+  type InboxCardModel,
+  type InboxCardOption,
+  type InboxOutcome,
+  inboxRowFailed,
 } from "./InboxCard";
 import { pickInboxPrompts } from "./inboxPrompts";
 import { holdInboxSend } from "./inboxSendHold";
@@ -140,26 +141,13 @@ function withPlainHeadline(markdown: string): string {
   return `${markdown.slice(0, start)}${stripReplyTags(markdown.slice(start, stop))}${markdown.slice(stop)}`;
 }
 
-function runFacts(
-  run: InboxRow["thread"]["latestRun"],
-  checkpoints: ReadonlyArray<{
-    readonly runId: string | null;
-    readonly files: ReadonlyArray<unknown>;
-    readonly filesTotal?: { readonly count: number } | undefined;
-  }>,
-): InboxCardModel["facts"] {
-  if (run === null) return { filesChanged: null, runMs: null };
-  const checkpoint = checkpoints.findLast((entry) => entry.runId === run.runId);
-  const runMs =
-    run.startedAt === null || run.completedAt === null
-      ? Number.NaN
-      : Date.parse(run.completedAt) - Date.parse(run.startedAt);
-  return {
-    filesChanged:
-      checkpoint === undefined ? null : (checkpoint.filesTotal?.count ?? checkpoint.files.length),
-    runMs: Number.isFinite(runMs) && runMs >= 0 ? runMs : null,
-  };
+function runMs(run: InboxRow["thread"]["latestRun"]): number | null {
+  if (run?.startedAt == null || run.completedAt == null) return null;
+  const ms = Date.parse(run.completedAt) - Date.parse(run.startedAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
 }
+
+const NO_FACTS: InboxCardModel["facts"] = { filesChanged: null, runMs: null };
 
 function mergeItReply(branch: string): string {
   return `${inboxOptionReply({ number: 1, text: "Merge it" })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
@@ -279,7 +267,7 @@ export function useInboxCardModel(
             })),
           ),
     status: null,
-    facts: runFacts(thread.latestRun, projection?.checkpoints ?? []),
+    facts: NO_FACTS,
     fields: [],
     note: null,
     detail: null,
@@ -588,7 +576,11 @@ export function useInboxCardModel(
     );
     const pickOption = (entry: AgentReportOption) =>
       sendReply(inboxOptionReply(entry), `Option ${entry.number}`, sentOutcome(entry.text));
-    const failed = row.reason === "failed" || row.reason === "limited";
+    const failed = inboxRowFailed(row);
+    const filesChanged = runFilesChanged(
+      projection?.checkpoints ?? [],
+      thread.latestRun?.runId ?? null,
+    );
     const fallback =
       report.options.length > 0
         ? report.options.map((entry) =>
@@ -608,14 +600,13 @@ export function useInboxCardModel(
                     recommended: true,
                   }),
             ]
-          : thread.branch !== null &&
-              thread.worktreePath !== null &&
-              runChangedFiles(projection?.checkpoints ?? [], thread.latestRun?.runId ?? null)
+          : thread.branch !== null && thread.worktreePath !== null && (filesChanged ?? 0) > 0
             ? mergeOffer(thread.branch)
             : [];
     return {
       status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
+      facts: { filesChanged, runMs: runMs(thread.latestRun) },
       fields: report.fields,
       body: report.body.trim().length > 0 ? report.body : null,
       details: report.details,

@@ -11,7 +11,7 @@ import { useProject } from "../../state/entities";
 import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { RelativeTime } from "../RelativeTime";
 import { snoozeWakeLabel } from "../Sidebar.snooze";
-import { ReportStatusBadge } from "./InboxCard";
+import { inboxRowFailed, ReportStatusBadge } from "./InboxCard";
 
 // Medium is the default, so the row names only the priorities that stand out.
 const PRIORITY_WORD_CLASS: Partial<Record<OrchestrationV2InboxPriority, string>> = {
@@ -67,6 +67,7 @@ function InboxListRow(props: {
   const headline = thread.latestReport?.headline ?? null;
   // The chip goes with the report line only, never with a fixed summary or a stale report.
   const report = headline !== null && row.summary === headline ? splitReportStatus(headline) : null;
+  const status = inboxRowFailed(row) ? "blocked" : (report?.status ?? null);
   const summary = report?.status ? report.text : row.summary;
   return (
     <button
@@ -93,7 +94,7 @@ function InboxListRow(props: {
           {thread.title}
         </span>
         <span className="flex min-h-[1lh] min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-          {report?.status ? <ReportStatusBadge status={report.status} /> : null}
+          {status ? <ReportStatusBadge status={status} /> : null}
           <span className="min-w-0 truncate">{summary}</span>
         </span>
       </span>
