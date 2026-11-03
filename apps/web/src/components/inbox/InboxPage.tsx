@@ -19,7 +19,6 @@ import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Kbd } from "../ui/kbd";
 import { SidebarInset } from "../ui/sidebar";
-import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { FileTaskDialog } from "./FileTaskDialog";
 import type { InboxOutcome } from "./InboxCard";
@@ -35,6 +34,8 @@ import {
   undoCombo,
   updateInboxProgress,
 } from "./inboxProgress";
+import { useInboxSelectionPublisher } from "./inboxSelection";
+import { InboxTabs } from "./InboxTabs";
 import { InboxTriage } from "./InboxTriage";
 import { cancelLatestInboxSend } from "./inboxSendHold";
 import { useInboxCardModel } from "./useInboxCardModel";
@@ -215,6 +216,9 @@ export function InboxPage() {
     showCard(key);
   };
   const card = useInboxCardModel(selected, { onActed, onSendUndone });
+  useInboxSelectionPublisher(
+    selected ? scopeThreadRef(selected.thread.environmentId, selected.thread.id) : null,
+  );
   const returnedKey =
     returning !== null && rows.some((row) => row.key === returning.key) ? returning.key : null;
   if (returning !== null && returnedKey !== null && search.thread === returnedKey) {
@@ -248,11 +252,8 @@ export function InboxPage() {
         className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
       >
         <WorkspacePageHeader electron={isElectron} className="bg-background">
-          <WorkspaceBreadcrumb ariaLabel="Inbox breadcrumb">
-            <WorkspaceBreadcrumbItem current>
-              <h1 className="truncate">{tabSpec.label}</h1>
-            </WorkspaceBreadcrumbItem>
-          </WorkspaceBreadcrumb>
+          <h1 className="sr-only">{tabSpec.label}</h1>
+          <InboxTabs activeTab={tab} />
           <div className="min-w-0 flex-1" />
           <div className="shrink-0">
             <Button size="xs" onClick={() => setNewTaskOpen(true)}>
