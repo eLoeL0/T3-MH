@@ -96,7 +96,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
             turnItems: [{ type: "assistant_message", text: mocks.reports.get(ref.threadId) ?? "" }],
             // The run that wrote the report changed one file, for threads listed in `changed`.
             checkpoints: mocks.changed.has(ref.threadId)
-              ? [{ runId: "run-1", files: [{ path: "a.ts" }] }]
+              ? [{ runId: "run-1", status: "ready", files: [{ path: "a.ts" }] }]
               : [],
           },
         } as never),
@@ -192,6 +192,7 @@ function inboxRow(
     readonly summary?: string;
     readonly tab?: InboxRow["tab"];
     readonly ignoredAt?: string;
+    readonly headline?: string;
     readonly run?: { readonly startedAt: string; readonly completedAt: string };
   } = {},
 ): InboxRow {
@@ -201,6 +202,9 @@ function inboxRow(
     branch: extra.branch ?? null,
     worktreePath: extra.branch ? `/tmp/${id}` : null,
     ignoredAt: extra.ignoredAt ?? null,
+    latestReport: extra.headline
+      ? { headline: extra.headline, line: extra.headline, at: "2026-11-03T10:00:00.000Z" }
+      : null,
     latestRun: {
       runId: RunId.make("run-1"),
       status: "completed",
@@ -221,7 +225,7 @@ function inboxRow(
     unread: false,
     filed: false,
     queuePosition: null,
-    summary: extra.summary ?? "",
+    summary: extra.summary ?? extra.headline ?? "",
   };
 }
 
@@ -485,7 +489,9 @@ describe("Inbox page", () => {
     const { screen } = await renderInbox(openSearch(rows[0]!));
     await using _screen = screen;
 
-    await expect.element(page.getByText("merged locally, and nothing needs you.")).toBeVisible();
+    await expect
+      .element(page.getByText("Merged locally, and nothing needs you.", { exact: true }))
+      .toBeVisible();
     await expect.element(page.getByRole("list", { name: "Options" })).not.toBeInTheDocument();
     // A short message fits, so the scroll area shows no fade.
     const area = document.querySelector<HTMLElement>("[data-inbox-scroll]")!;
@@ -541,10 +547,12 @@ describe("Inbox page", () => {
       .element(page.getByRole("button", { name: /Drop the old column/ }))
       .toHaveAttribute("data-highlighted", "");
 
+    using _timers = fakeTimers();
     document.body.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", code: "Enter", repeat: true, bubbles: true }),
     );
-    expect(_toast).not.toHaveBeenCalled();
+    await advance(3_000);
+    expect(mocks.sent).toEqual([]);
     await expect.element(card("First")).toBeVisible();
   });
 
@@ -576,18 +584,24 @@ describe("Inbox page", () => {
       inboxRow("thread-c", "Third"),
       inboxRow("thread-d", "Fourth"),
     ];
-    setup(rows, { "thread-c": OPTIONS_REPORT, "thread-d": OPTIONS_REPORT });
+    setup(rows, { "thread-c": OPTIONS_REPORT, "thread-d": OPTIONS_REPORT }, [
+      "thread-a",
+      "thread-c",
+    ]);
     const { screen } = await renderInbox(openSearch(rows[0]!));
     await using _screen = screen;
 
     for (const title of ["First", "Second"]) {
       await expect.element(card(title)).toBeVisible();
+      // The run facts belong to a report; a request card shows none.
+      await expect.element(page.getByRole("list", { name: "Run facts" })).not.toBeInTheDocument();
       await expect.element(page.getByRole("button", { name: /^Ignore/ })).toBeDisabled();
       await userEvent.keyboard("i");
       expect(mocks.ignored).toEqual([]);
       await userEvent.keyboard("j");
     }
     await expect.element(card("Third")).toBeVisible();
+    await expect.element(page.getByText("1 file changed")).toBeVisible();
     await expect.element(page.getByText(/I ignore/)).toBeVisible();
     await userEvent.keyboard("i");
     expect(mocks.ignored).toEqual(["thread-c"]);
@@ -610,6 +624,33 @@ describe("Inbox page", () => {
     expect(mocks.unignored).toEqual(["thread-a"]);
   });
 
+  it("list rows show the status chip without the word, and a failed run as Blocked", async () => {
+    const rows = [
+      inboxRow("thread-a", "First", { tab: "done", headline: "Decide: push it?" }),
+      inboxRow("thread-b", "Second", {
+        tab: "done",
+        reason: "failed",
+        headline: "Done: all green.",
+        summary: "Failed: the provider exited.",
+      }),
+      inboxRow("thread-c", "Third", { tab: "done", headline: "Tests pass." }),
+    ];
+    setup(rows, {}, [], "done");
+    const { screen } = await renderInbox("?tab=done");
+    await using _screen = screen;
+
+    const row = (title: string) => page.getByRole("button", { name: new RegExp(`^${title}`) });
+    const shows = (title: string, text: string) =>
+      expect.element(row(title).getByText(text, { exact: true })).toBeVisible();
+    await shows("First", "Decide");
+    await shows("First", "Push it?");
+    await shows("Second", "Blocked");
+    await shows("Second", "Failed: the provider exited.");
+    await shows("Third", "Tests pass.");
+    const third = document.querySelectorAll("[data-inbox-row]")[2];
+    expect(third?.querySelector("[data-slot='badge']")).toBeNull();
+  });
+
   it("a new-format report shows its status, run facts and fields, with Details folded", async () => {
     const rows = [
       inboxRow("thread-a", "First", {
@@ -621,7 +662,7 @@ describe("Inbox page", () => {
     await using _screen = screen;
 
     await expect.element(page.getByText("Decide", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("drop the old column now?")).toBeVisible();
+    await expect.element(page.getByText("Drop the old column now?", { exact: true })).toBeVisible();
     await expect.element(page.getByText("2m 5s")).toBeVisible();
     await expect.element(page.getByText("Moved every read to the new column.")).toBeVisible();
     await expect.element(page.getByText("The drop cannot be undone.")).toBeVisible();

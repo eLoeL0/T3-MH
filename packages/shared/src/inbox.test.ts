@@ -46,8 +46,8 @@ describe("inbox comparators", () => {
 
 describe("parseAgentReport", () => {
   it.each([
-    ["**Decide: push it?**", "decide", "push it?"],
-    ["**FYI: nothing changed.**", "fyi", "nothing changed."],
+    ["**Decide: push it?**", "decide", "Push it?"],
+    ["**FYI: nothing changed.**", "fyi", "Nothing changed."],
     ["**Done with the sidebar.**", null, "Done with the sidebar."],
     ["**Decided: x**", null, "Decided: x"],
   ])("reads the status of %j", (input, status, headline) => {
@@ -102,8 +102,11 @@ describe("parseAgentReport", () => {
 
 describe("splitReportStatus", () => {
   it.each([
-    ["Decide: push it?", "decide", "push it?"],
-    ["Blocked: no key.", "blocked", "no key."],
+    ["Decide: push it?", "decide", "Push it?"],
+    ["Blocked: no key.", "blocked", "No key."],
+    ["Done: `vp test` passes.", "done", "`vp test` passes."],
+    ["FYI: Already capital.", "fyi", "Already capital."],
+    ["Done: écrit.", "done", "Écrit."],
     ["done: lower case", null, "done: lower case"],
     ["Done", null, "Done"],
     ["Done:", null, "Done:"],

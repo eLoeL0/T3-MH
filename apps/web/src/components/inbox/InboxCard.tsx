@@ -117,6 +117,11 @@ const REPORT_STATUS_BADGE = {
   { readonly label: string; readonly variant: string }
 >;
 
+/** A failed or limited run shows as Blocked on the card and in the list, whatever the report says. */
+export function inboxRowFailed(row: InboxRow): boolean {
+  return row.reason === "failed" || row.reason === "limited";
+}
+
 export function ReportStatusBadge(props: { readonly status: AgentReportStatus }) {
   const { label, variant } = REPORT_STATUS_BADGE[props.status];
   return (

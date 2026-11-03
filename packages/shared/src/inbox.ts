@@ -183,7 +183,8 @@ export function splitReportStatus(headline: string): {
   for (const [word, status] of STATUS_WORDS) {
     if (!headline.startsWith(word)) continue;
     const text = headline.slice(word.length).trim();
-    if (text.length > 0) return { status, text };
+    // The chip now carries the word, so the rest reads as its own sentence.
+    if (text.length > 0) return { status, text: text.replace(/^\p{Ll}/u, (c) => c.toUpperCase()) };
   }
   return { status: null, text: headline };
 }
