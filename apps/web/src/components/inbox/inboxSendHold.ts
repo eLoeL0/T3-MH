@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { toastManager } from "../ui/toast";
+import { anchoredToastManager, toastManager } from "../ui/toast";
 
 const INBOX_SEND_HOLD_MS = 3_000;
 
@@ -8,6 +8,7 @@ interface HeldSend {
   readonly key: string;
   readonly timer: ReturnType<typeof setTimeout>;
   readonly toastId: string;
+  readonly toasts: typeof toastManager | typeof anchoredToastManager;
   readonly onUndo: () => void;
 }
 
@@ -34,7 +35,7 @@ function release(entry: HeldSend): boolean {
   if (index === -1) return false;
   heldSends.splice(index, 1);
   clearTimeout(entry.timer);
-  toastManager.close(entry.toastId);
+  entry.toasts.close(entry.toastId);
   return true;
 }
 
@@ -51,6 +52,12 @@ function markSending(key: string, sending: boolean) {
   else sendingKeys.delete(key);
 }
 
+/** The free corner under the card's side panel, when the deck shows one. */
+function inboxToastCorner(): HTMLElement | null {
+  const anchor = document.querySelector<HTMLElement>("[data-inbox-toast-corner]");
+  return anchor !== null && anchor.getClientRects().length > 0 ? anchor : null;
+}
+
 /**
  * Sends after a short hold, so a wrong key can still be taken back with Undo or Z. The row
  * `key` is in `useHeldInboxKeys()` until the send settles or is cancelled.
@@ -62,7 +69,7 @@ export function holdInboxSend(input: {
   readonly onUndo: () => void;
 }): void {
   let entry: HeldSend | null = null;
-  const toastId = toastManager.add({
+  const toast = {
     type: "info",
     title: input.label,
     timeout: INBOX_SEND_HOLD_MS,
@@ -72,7 +79,17 @@ export function holdInboxSend(input: {
         if (entry !== null) cancel(entry);
       },
     },
-  });
+  } as const;
+  const corner = inboxToastCorner();
+  const toasts = corner === null ? toastManager : anchoredToastManager;
+  const toastId =
+    corner === null
+      ? toastManager.add(toast)
+      : anchoredToastManager.add({
+          ...toast,
+          data: { fitAnchor: true },
+          positionerProps: { anchor: corner, side: "bottom", align: "end", sideOffset: 4 },
+        });
   const timer = setTimeout(() => {
     if (entry === null || !release(entry)) return;
     markSending(input.key, true);
@@ -82,7 +99,7 @@ export function holdInboxSend(input: {
       publish();
     });
   }, INBOX_SEND_HOLD_MS);
-  entry = { key: input.key, timer, toastId, onUndo: input.onUndo };
+  entry = { key: input.key, timer, toastId, toasts, onUndo: input.onUndo };
   heldSends.push(entry);
   publish();
 }
