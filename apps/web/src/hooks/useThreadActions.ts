@@ -5,7 +5,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  ignoreSeenReportAt,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -946,7 +950,8 @@ export function useThreadActions() {
         ),
       );
     }
-    const seenReportAt = readThreadShell(target)?.latestReport?.at ?? null;
+    const shell = readThreadShell(target);
+    const seenReportAt = shell ? ignoreSeenReportAt(shell) : null;
     const action = ThreadUndo.begin("ignore", scopedThreadKey(target));
     const result = await ignoreThreadMutation({
       environmentId: target.environmentId,

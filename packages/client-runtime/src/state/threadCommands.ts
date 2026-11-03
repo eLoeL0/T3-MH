@@ -468,7 +468,6 @@ export function createThreadEnvironmentAtoms<R, E>(
         ? thread
         : {
             ...thread,
-            pendingRuntimeRequest: null,
             ignoredAt: input.seenReportAt === null ? now : DateTime.makeUnsafe(input.seenReportAt),
           },
     ),
