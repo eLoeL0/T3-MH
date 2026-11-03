@@ -345,6 +345,24 @@ describe("buildInboxView membership", () => {
       expect(ids(result.inProgress)).toEqual(["woke-after-reply"]);
     });
 
+    it("brings back a run ignored while working once it ends on the message the card did not show", () => {
+      const working = shell("final-reply", {
+        latestReport: report(later),
+        latestRun: { ...run(at), status: "running", completedAt: null },
+      });
+      const seen = ignoreSeenReportAt(working);
+      expect(seen).toBe(at);
+      const result = view(
+        [
+          { ...working, ignoredAt: seen },
+          { ...working, id: ThreadId.make("finished"), ignoredAt: seen, latestRun: run(later) },
+        ],
+        { "final-reply": "working", finished: "completed" },
+      );
+      expect(ids(result.later)).toEqual(["final-reply"]);
+      expect(ids(result.needsYou)).toEqual(["finished"]);
+    });
+
     it("hides a queued thread and keeps a start failure visible", () => {
       const result = view([
         shell("queued", { ignoredAt: at, latestRun: null, inbox: inbox({ held: true }) }),

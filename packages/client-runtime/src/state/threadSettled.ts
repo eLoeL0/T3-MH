@@ -132,10 +132,25 @@ export function effectiveIgnored(shell: ThreadIgnoreShell): boolean {
   return Number.isNaN(runStartedAtMs) || reportAtMs >= runStartedAtMs;
 }
 
-/** What the user saw when ignoring: the later of the last report and the last failure. */
+/**
+ * What the user saw when ignoring: the later of the last report and the last failure. A working
+ * card does not show its run's messages, so the run start stands in for them.
+ */
 export function ignoreSeenReportAt(shell: ThreadIgnoreShell): string | null {
+  let report = shell.latestReport?.at;
+  const run = shell.latestRun ?? shell.latestTurn ?? null;
+  const runStartedAt = run?.startedAt ?? run?.requestedAt ?? null;
+  if (
+    report != null &&
+    run != null &&
+    run.completedAt == null &&
+    runStartedAt != null &&
+    Date.parse(report) >= Date.parse(runStartedAt)
+  ) {
+    report = runStartedAt;
+  }
   let seen: string | null = null;
-  for (const candidate of [shell.latestReport?.at, failureEdgeAt(shell)]) {
+  for (const candidate of [report, failureEdgeAt(shell)]) {
     if (candidate == null || Number.isNaN(Date.parse(candidate))) continue;
     if (seen === null || Date.parse(candidate) > Date.parse(seen)) seen = candidate;
   }

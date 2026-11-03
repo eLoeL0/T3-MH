@@ -1572,6 +1572,7 @@ const seedRun = Effect.fn("test.seedRun")(function* (
   threadId: ThreadId,
   status: OrchestrationV2Run["status"],
   delegatedCompletion?: OrchestrationV2Run["delegatedCompletion"],
+  providerThreadId: ProviderThreadId | null = null,
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const now = yield* DateTime.now;
@@ -1587,14 +1588,14 @@ const seedRun = Effect.fn("test.seedRun")(function* (
       ordinal: 1,
       providerInstanceId: instanceId,
       modelSelection,
-      providerThreadId: null,
+      providerThreadId,
       userMessageId: MessageId.make(`message:${runId}`),
       rootNodeId: null,
       activeAttemptId: null,
       status,
       requestedAt: now,
       startedAt: status === "queued" ? null : now,
-      completedAt: status === "completed" ? now : null,
+      completedAt: status === "completed" || status === "failed" ? now : null,
       checkpointId: null,
       contextHandoffId: null,
       ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
@@ -1603,7 +1604,7 @@ const seedRun = Effect.fn("test.seedRun")(function* (
   return runId;
 });
 
-it.effect.each(["seen report", "server time"] as const)(
+it.effect.each(["seen report", "future report", "server time"] as const)(
   "thread.ignore stores the %s and changes nothing else on the thread",
   (kind) =>
     Effect.gen(function* () {
@@ -1654,13 +1655,18 @@ it.effect.each(["seen report", "server time"] as const)(
       const before = yield* projections.getThread(threadId);
       yield* TestClock.adjust("1 minute");
       const now = yield* DateTime.now;
+      const seenReportAt = DateTime.subtract(now, { seconds: 30 });
       yield* ignoreThread(
         name,
         threadId,
-        kind === "seen report" ? DateTime.formatIso(seenAt) : null,
+        kind === "seen report"
+          ? DateTime.formatIso(seenReportAt)
+          : kind === "future report"
+            ? DateTime.formatIso(DateTime.add(now, { hours: 1 }))
+            : null,
       );
 
-      const ignoredAt = kind === "seen report" ? seenAt : now;
+      const ignoredAt = kind === "seen report" ? seenReportAt : now;
       assert.deepEqual(yield* projections.getThread(threadId), {
         ...before,
         ignoredAt,
@@ -1808,6 +1814,104 @@ it.effect.each(["user", "notification", "delegatedCompletion"] as const)(
         assert.notInclude(types, "thread.unignored");
       }
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["a reply", "completed", true],
+  ["a failed run", "failed", true],
+  ["commentary from the running run", "running", false],
+] as const)("a notification after %s since ignore clears the stale ignore", ([, status, clears]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const events = yield* EventSink.EventSinkV2;
+    const threadId = yield* createIgnorableThread(`stale-${status}`);
+    yield* ignoreThread(`stale-${status}`, threadId);
+    const ignored = yield* projections.getThread(threadId);
+
+    yield* TestClock.adjust("1 second");
+    const now = yield* DateTime.now;
+    // A wake queues behind a running run on that run's provider thread.
+    const providerThreadId = ProviderThreadId.make(`provider-thread:${threadId}`);
+    yield* projections.apply({
+      id: EventId.make(`event:stale-provider-thread:${threadId}`),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: providerThreadId,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        providerSessionId: null,
+        appThreadId: threadId,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    const runId = yield* seedRun(threadId, status, undefined, providerThreadId);
+    if (status !== "failed") {
+      yield* projections.apply({
+        id: EventId.make(`event:stale-report:${threadId}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "agent",
+          creationSource: "provider",
+          id: MessageId.make(`message:stale-report:${threadId}`),
+          threadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: "**Done**",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    }
+
+    yield* TestClock.adjust("1 second");
+    const commandId = CommandId.make(`message-stale-${status}`);
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId,
+      threadId,
+      messageId: MessageId.make(`message:stale-wake:${threadId}`),
+      text: "Continue",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "provider",
+      notification: {
+        source: { kind: "background_task" },
+        outcome: "updated",
+        summary: "Background activity updated",
+      },
+    });
+
+    const types = (yield* events.readByCommandId({ commandId }).pipe(Stream.runCollect)).map(
+      (row) => row.event.type,
+    );
+    const thread = yield* projections.getThread(threadId);
+    if (clears) {
+      assert.isNull(thread.ignoredAt);
+      assert.include(types, "thread.unignored");
+    } else {
+      assert.deepEqual(thread.ignoredAt, ignored.ignoredAt);
+      assert.notInclude(types, "thread.unignored");
+    }
+  }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect.each(["settle", "settle-again", "snooze"] as const)("thread %s clears ignore", (kind) =>

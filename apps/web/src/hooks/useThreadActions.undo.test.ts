@@ -59,9 +59,11 @@ const threadShell = vi.hoisted(() => ({
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
+const supportsIgnore = vi.hoisted(() => ({ current: true }));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
+  readEnvironmentSupportsThreadIgnore: () => supportsIgnore.current,
   readThreadShell: () => (shellLoaded.current ? threadShell : null),
 }));
 vi.mock("../state/use-atom-command", () => ({
@@ -117,6 +119,7 @@ beforeEach(() => {
   threadShell.snoozedUntil = null;
   threadShell.latestReport = null;
   shellLoaded.current = true;
+  supportsIgnore.current = true;
 });
 afterEach(() => {
   vi.runAllTimers();
@@ -316,6 +319,13 @@ describe("settle and snooze Undo", () => {
       environmentId: target.environmentId,
       input: { threadId: target.threadId },
     });
+  });
+
+  it("does not send Ignore to a server that does not report it", async () => {
+    supportsIgnore.current = false;
+    const result = await useThreadActions().ignoreThread(target);
+    expect(result._tag).toBe("Failure");
+    expect(commands.ignore).not.toHaveBeenCalled();
   });
 
   // regression: #12972 the sidebar undo notice must reverse a snooze
