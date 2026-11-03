@@ -98,7 +98,7 @@ export function threadRaisedHandWhileSnoozed(shell: ThreadSnoozeShell): boolean 
 
 // V2 runtime.updatedAt includes metadata writes; prefer the failed run's completion.
 // Legacy sessions only expose the runtime timestamp.
-function failureEdgeAt(shell: ThreadSnoozeShell): string | null | undefined {
+function failureEdgeAt(shell: QueuedThreadShell): string | null | undefined {
   const runtime = shell.runtime ?? shell.session ?? null;
   if (runtime?.status !== "error" && runtime?.status !== "failed") return undefined;
   const latestRun = shell.latestRun ?? shell.latestTurn ?? null;
@@ -106,6 +106,29 @@ function failureEdgeAt(shell: ThreadSnoozeShell): string | null | undefined {
     return latestRun.completedAt;
   }
   return runtime.updatedAt ?? null;
+}
+
+export interface ThreadIgnoreShell extends QueuedThreadShell {
+  readonly ignoredAt?: string | null;
+  readonly latestReport?: { readonly at: string } | null;
+}
+
+/**
+ * Hidden until the agent has replied since `ignoredAt`, or a run failed since. What the run in
+ * progress writes is commentary, not the reply, so a running thread stays hidden.
+ */
+export function effectiveIgnored(shell: ThreadIgnoreShell): boolean {
+  if (shell.ignoredAt == null) return false;
+  const ignoredAtMs = Date.parse(shell.ignoredAt);
+  if (Number.isNaN(ignoredAtMs)) return false;
+  const failedAt = failureEdgeAt(shell);
+  if (failedAt != null && Date.parse(failedAt) > ignoredAtMs) return false;
+  if (shell.latestReport == null) return true;
+  const reportAtMs = Date.parse(shell.latestReport.at);
+  if (Number.isNaN(reportAtMs) || reportAtMs <= ignoredAtMs) return true;
+  const run = shell.latestRun ?? shell.latestTurn ?? null;
+  if (run == null || run.completedAt != null) return false;
+  return reportAtMs >= Date.parse(run.startedAt ?? run.requestedAt ?? "");
 }
 
 export function canSnooze(

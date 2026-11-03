@@ -183,6 +183,7 @@ export interface EnvironmentThreadShell {
   readonly unsettledAt: string | null;
   readonly snoozedUntil: string | null;
   readonly snoozedAt: string | null;
+  readonly ignoredAt?: string | null;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecovery | null;
   readonly inbox?: import("@t3tools/contracts").OrchestrationV2ThreadInboxSummary | null;
   readonly pinnedAt: string | null;
@@ -343,6 +344,7 @@ export function presentThreadShell(
     unsettledAt: nullableIso(thread.unsettledAt ?? null),
     snoozedUntil: nullableIso(thread.snoozedUntil ?? null),
     snoozedAt: nullableIso(thread.snoozedAt ?? null),
+    ignoredAt: nullableIso(thread.ignoredAt ?? null),
     limitRecovery: thread.limitRecovery ?? null,
     inbox: thread.inbox ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
