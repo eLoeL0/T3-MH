@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   settled: [] as string[],
   ignored: [] as string[],
   unignored: [] as string[],
+  supportsIgnore: true,
   undos: 0,
   // Settled rows leave Needs you, and T3's undo puts the newest one back where it was.
   settledRows: [] as Array<{ readonly row: InboxRow; readonly index: number }>,
@@ -54,6 +55,7 @@ function setup(
   mocks.settled = [];
   mocks.ignored = [];
   mocks.unignored = [];
+  mocks.supportsIgnore = true;
   mocks.undos = 0;
   mocks.settledRows = [];
   mocks.listeners.clear();
@@ -85,6 +87,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProject: () => null,
   useQuietThreadShell: () => null,
+  useEnvironmentSupportsThreadIgnore: () => mocks.supportsIgnore,
   // Only the parts of a projection that the card reads.
   useThreadProjection: (ref) =>
     ref === null
@@ -606,6 +609,20 @@ describe("Inbox page", () => {
     await userEvent.keyboard("i");
     expect(mocks.ignored).toEqual(["thread-c"]);
     await expect.element(card("Fourth")).toBeVisible();
+  });
+
+  it("offers no Ignore when the server cannot ignore threads", async () => {
+    const rows = [inboxRow("thread-a", "First")];
+    setup(rows, { "thread-a": OPTIONS_REPORT });
+    mocks.supportsIgnore = false;
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    await expect.element(card("First")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Ignore/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("i");
+    expect(mocks.ignored).toEqual([]);
+    await expect.element(card("First")).toBeVisible();
   });
 
   it("Later lists an ignored thread until the next reply, and Back to inbox clears it", async () => {

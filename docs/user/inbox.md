@@ -55,8 +55,8 @@ inside the card.
 
 When the agent recommends an option, the card opens with it selected, so
 `Enter` sends it. Options that T3 Code adds itself, such as **Merge it**, are
-never selected for you. Holding `Enter` down sends nothing, and an `Enter` just
-after the card moved on is ignored.
+never selected for you. Holding `Enter` down sends the selected option once, not
+once per repeat, and an `Enter` just after the card moved on is ignored.
 
 After a pick or a reply, the next card opens at once. The answer waits three
 seconds before it sends, so `Z` can take it back and reopen the card. Answers to

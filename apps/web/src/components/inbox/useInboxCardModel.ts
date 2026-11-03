@@ -31,7 +31,11 @@ import { useThreadActions } from "../../hooks/useThreadActions";
 import { newMessageId } from "../../lib/utils";
 import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
 import { findLatestProposedPlan } from "../../session-logic";
-import { useProject, useThreadProjection } from "../../state/entities";
+import {
+  useEnvironmentSupportsThreadIgnore,
+  useProject,
+  useThreadProjection,
+} from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -173,6 +177,7 @@ export function useInboxCardModel(
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
+  const supportsIgnore = useEnvironmentSupportsThreadIgnore(thread?.environmentId ?? null);
   const threadActions = useThreadActions();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
   const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode);
@@ -365,7 +370,7 @@ export function useInboxCardModel(
   };
 
   const ignore: InboxCardModel["ignore"] =
-    row.tab === "needs-you" || row.tab === "in-progress"
+    supportsIgnore && (row.tab === "needs-you" || row.tab === "in-progress")
       ? {
           disabledReason:
             kind === "approval" || kind === "input"

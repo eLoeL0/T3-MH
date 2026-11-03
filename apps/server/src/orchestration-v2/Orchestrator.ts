@@ -688,6 +688,29 @@ function mayStartSubagentFollowup(
   return command.createdBy === "user" || command.creationSource === "mcp";
 }
 
+// Mirrors the client's `effectiveIgnored`: the running run's commentary is not a reply.
+function repliedSinceIgnore(
+  shell: OrchestrationV2ThreadShell | null,
+  ignoredAt: DateTime.Utc,
+): boolean {
+  if (shell === null) return false;
+  const ignoredAtMs = DateTime.toEpochMillis(ignoredAt);
+  const completedAt = shell.latestRunCompletedAt ?? null;
+  if (
+    shell.status === "failed" &&
+    completedAt !== null &&
+    DateTime.toEpochMillis(completedAt) > ignoredAtMs
+  ) {
+    return true;
+  }
+  if (shell.latestReport == null) return false;
+  const reportAtMs = DateTime.toEpochMillis(shell.latestReport.at);
+  if (reportAtMs <= ignoredAtMs) return false;
+  if (shell.latestRunId === null || completedAt !== null) return true;
+  const runStartedAt = shell.latestRunStartedAt ?? shell.latestRunRequestedAt ?? null;
+  return runStartedAt !== null && reportAtMs < DateTime.toEpochMillis(runStartedAt);
+}
+
 /** Waiting runs only drain post-terminal output; their agent turn is over and still needs a wake. */
 function isLiveRun(run: OrchestrationV2Run): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
@@ -3486,7 +3509,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: `Thread ${command.threadId} seen report time ${command.seenReportAt} is not a valid time.`,
           });
         }
-        ignoredAt = parsedSeenReportAt.value;
+        ignoredAt = DateTime.min(parsedSeenReportAt.value, now);
       }
     }
     let markUnreadVisitedAt: DateTime.Utc | null = null;
@@ -5631,7 +5654,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
-    if (projection.thread.ignoredAt != null && !automaticWake) {
+    // A wake keeps Ignore unless the thread already came back. The command projection holds no
+    // assistant messages, so the stored shell supplies the report time.
+    const ignoredAt = projection.thread.ignoredAt;
+    if (
+      ignoredAt != null &&
+      (!automaticWake ||
+        repliedSinceIgnore(
+          yield* projectionStore.getThreadShell(command.threadId).pipe(mapDispatchError(command)),
+          ignoredAt,
+        ))
+    ) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,

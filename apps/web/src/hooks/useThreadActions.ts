@@ -43,6 +43,7 @@ import { readLocalApi } from "../localApi";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadIgnore,
   readEnvironmentThreadRefs,
   readProject,
   readThreadShell,
@@ -922,7 +923,7 @@ export function useThreadActions() {
   };
 
   const unignoreThread = async (target: ScopedThreadRef) => {
-    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
+    if (!readEnvironmentSupportsThreadIgnore(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadIgnoreUnsupportedError({
@@ -940,7 +941,7 @@ export function useThreadActions() {
   };
 
   const ignoreThread = async (target: ScopedThreadRef) => {
-    if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
+    if (!readEnvironmentSupportsThreadIgnore(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
           new ThreadIgnoreUnsupportedError({
