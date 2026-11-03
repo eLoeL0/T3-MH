@@ -1,10 +1,11 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type InboxRow, runChangedFiles } from "@t3tools/client-runtime/state/inbox";
+import { type InboxRow, runFilesChanged } from "@t3tools/client-runtime/state/inbox";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { effectiveIgnored } from "@t3tools/client-runtime/state/thread-settled";
 import {
   derivePendingThreadRequests,
   type ThreadPendingApproval,
@@ -22,6 +23,7 @@ import {
   inboxOptionReply,
   parseAgentReport,
 } from "@t3tools/shared/inbox";
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
@@ -29,16 +31,21 @@ import { useThreadActions } from "../../hooks/useThreadActions";
 import { newMessageId } from "../../lib/utils";
 import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
 import { findLatestProposedPlan } from "../../session-logic";
-import { useProject, useThreadProjection } from "../../state/entities";
+import {
+  useEnvironmentSupportsThreadIgnore,
+  useProject,
+  useThreadProjection,
+} from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import type {
-  InboxCardAction,
-  InboxCardKind,
-  InboxCardModel,
-  InboxCardOption,
-  InboxOutcome,
+import {
+  type InboxCardAction,
+  type InboxCardKind,
+  type InboxCardModel,
+  type InboxCardOption,
+  type InboxOutcome,
+  inboxRowFailed,
 } from "./InboxCard";
 import { pickInboxPrompts } from "./inboxPrompts";
 import { holdInboxSend } from "./inboxSendHold";
@@ -62,6 +69,7 @@ const APPROVAL_DECISIONS: ReadonlyArray<{
 ];
 
 const ANSWER_THE_REQUEST = "Answer the request first.";
+const NOT_STARTED = "The task has not started yet.";
 
 interface InputDraft {
   readonly key: string;
@@ -109,12 +117,14 @@ function option(
     readonly description?: string | null;
     readonly selected?: boolean;
     readonly opensReply?: boolean;
+    readonly preselect?: boolean;
   } = {},
 ): Omit<InboxCardOption, "number"> {
   return {
     label,
     run,
     recommended: extra.recommended ?? false,
+    preselect: extra.preselect ?? false,
     description: extra.description ?? null,
     selected: extra.selected ?? false,
     ...(extra.opensReply ? { opensReply: true } : {}),
@@ -126,8 +136,25 @@ function sentOutcome(label: string): InboxOutcome {
   return label.startsWith("Merge") ? "merged" : "sent";
 }
 
+/** Reply tags on line one would hide the status word from the parser, as the list already strips them. */
+function withPlainHeadline(markdown: string): string {
+  const start = markdown.search(/\S/);
+  if (start === -1) return markdown;
+  const end = markdown.indexOf("\n", start);
+  const stop = end === -1 ? markdown.length : end;
+  return `${markdown.slice(0, start)}${stripReplyTags(markdown.slice(start, stop))}${markdown.slice(stop)}`;
+}
+
+function runMs(run: InboxRow["thread"]["latestRun"]): number | null {
+  if (run?.startedAt == null || run.completedAt == null) return null;
+  const ms = Date.parse(run.completedAt) - Date.parse(run.startedAt);
+  return Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
+const NO_FACTS: InboxCardModel["facts"] = { filesChanged: null, runMs: null };
+
 function mergeItReply(branch: string): string {
-  return `${inboxOptionReply({ number: 1, text: "Merge it", recommended: true })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
+  return `${inboxOptionReply({ number: 1, text: "Merge it" })}\nMerge \`${branch}\` into the branch it was made from, on this machine. Do not push.`;
 }
 
 /**
@@ -150,6 +177,7 @@ export function useInboxCardModel(
   const project = useProject(
     thread ? scopeProjectRef(thread.environmentId, thread.projectId) : null,
   );
+  const supportsIgnore = useEnvironmentSupportsThreadIgnore(thread?.environmentId ?? null);
   const threadActions = useThreadActions();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn);
   const setInteractionMode = useOrchestrationCommand(threadEnvironment.setInteractionMode);
@@ -243,9 +271,13 @@ export function useInboxCardModel(
               createdAt: DateTime.formatIso(message.createdAt),
             })),
           ),
+    status: null,
+    facts: NO_FACTS,
+    fields: [],
     note: null,
     detail: null,
     body: null,
+    details: null,
     cwd: thread.worktreePath ?? project?.workspaceRoot,
     options: [] as ReadonlyArray<InboxCardOption>,
     submit: null,
@@ -256,6 +288,18 @@ export function useInboxCardModel(
   };
 
   const done = ((): InboxCardModel["done"] => {
+    if (row.tab === "later" && effectiveIgnored(thread)) {
+      return {
+        label: "Back to inbox",
+        disabledReason: null,
+        run: () =>
+          runThreadAction(
+            threadActions.unignoreThread(threadRef),
+            "Failed to stop ignoring thread",
+            "done",
+          ),
+      };
+    }
     if (row.tab === "later") {
       return {
         label: "Back to inbox",
@@ -303,7 +347,7 @@ export function useInboxCardModel(
       kind === "approval" || kind === "input"
         ? ANSWER_THE_REQUEST
         : kind === "queued" || kind === "start-failed"
-          ? "The task has not started yet."
+          ? NOT_STARTED
           : null,
     run: (message) => sendReply(message.text, "Reply", "sent", undefined, message),
   };
@@ -325,7 +369,24 @@ export function useInboxCardModel(
       ),
   };
 
-  const common = { ...base, done, reply, later };
+  const ignore: InboxCardModel["ignore"] =
+    supportsIgnore && (row.tab === "needs-you" || row.tab === "in-progress")
+      ? {
+          disabledReason:
+            kind === "approval" || kind === "input"
+              ? ANSWER_THE_REQUEST
+              : (later.disabledReason ??
+                (kind === "queued" || kind === "start-failed" ? NOT_STARTED : null)),
+          run: () =>
+            runThreadAction(
+              threadActions.ignoreThread(threadRef),
+              "Failed to ignore thread",
+              "ignored",
+            ),
+        }
+      : null;
+
+  const common = { ...base, done, reply, later, ignore };
 
   switch (kind) {
     case "approval":
@@ -516,15 +577,23 @@ export function useInboxCardModel(
     }
     const lastMessage = projection?.turnItems.findLast((item) => item.type === "assistant_message");
     const report = parseAgentReport(
-      lastMessage?.type === "assistant_message" ? lastMessage.text : "",
+      withPlainHeadline(lastMessage?.type === "assistant_message" ? lastMessage.text : ""),
     );
     const pickOption = (entry: AgentReportOption) =>
       sendReply(inboxOptionReply(entry), `Option ${entry.number}`, sentOutcome(entry.text));
-    const failed = row.reason === "failed" || row.reason === "limited";
+    const failed = inboxRowFailed(row);
+    const filesChanged = runFilesChanged(
+      projection?.checkpoints ?? [],
+      thread.latestRun?.runId ?? null,
+    );
     const fallback =
       report.options.length > 0
         ? report.options.map((entry) =>
-            option(entry.text, () => pickOption(entry), { recommended: entry.recommended }),
+            option(entry.text, () => pickOption(entry), {
+              recommended: entry.recommended,
+              preselect: entry.recommended,
+              description: entry.cost,
+            }),
           )
         : failed
           ? [
@@ -536,14 +605,16 @@ export function useInboxCardModel(
                     recommended: true,
                   }),
             ]
-          : thread.branch !== null &&
-              thread.worktreePath !== null &&
-              runChangedFiles(projection?.checkpoints ?? [], thread.latestRun?.runId ?? null)
+          : thread.branch !== null && thread.worktreePath !== null && (filesChanged ?? 0) > 0
             ? mergeOffer(thread.branch)
             : [];
     return {
+      status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
+      facts: { filesChanged, runMs: runMs(thread.latestRun) },
+      fields: report.fields,
       body: report.body.trim().length > 0 ? report.body : null,
+      details: report.details,
       note:
         projection === null
           ? "Loading the report…"

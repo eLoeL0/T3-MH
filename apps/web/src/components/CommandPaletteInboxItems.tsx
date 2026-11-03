@@ -1,6 +1,14 @@
 import type { KeybindingCommand } from "@t3tools/contracts";
 import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
-import { CheckIcon, ClockIcon, FlagIcon, FlagOffIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ClockIcon,
+  EyeOffIcon,
+  FlagIcon,
+  FlagOffIcon,
+  PlayIcon,
+  ReplyIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ITEM_ICON_CLASS } from "./CommandPalette.logic";
@@ -31,6 +39,12 @@ export const INBOX_PALETTE_ACTIONS: ReadonlyArray<InboxPaletteAction> = [
     title: "Inbox: Later",
     searchTerms: ["later", "snooze"],
     icon: <ClockIcon className={ITEM_ICON_CLASS} />,
+  },
+  {
+    command: "inbox.ignore",
+    title: "Inbox: Ignore until the next reply",
+    searchTerms: ["ignore", "hide", "mute"],
+    icon: <EyeOffIcon className={ITEM_ICON_CLASS} />,
   },
   {
     command: "inbox.startNow",

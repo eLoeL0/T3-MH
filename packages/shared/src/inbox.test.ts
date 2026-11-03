@@ -5,7 +5,10 @@ import {
   compareInboxQueue,
   INBOX_AGENT_BRIEF,
   inboxBriefMessage,
+  inboxOptionReply,
   inboxScore,
+  parseAgentReport,
+  splitReportStatus,
   summarizeAgentReport,
 } from "./inbox.ts";
 
@@ -41,7 +44,85 @@ describe("inbox comparators", () => {
   });
 });
 
+describe("parseAgentReport", () => {
+  it.each([
+    ["**Decide: push it?**", "decide", "Push it?"],
+    ["**FYI: nothing changed.**", "fyi", "Nothing changed."],
+    ["**Done with the sidebar.**", null, "Done with the sidebar."],
+    ["**Decided: x**", null, "Decided: x"],
+  ])("reads the status of %j", (input, status, headline) => {
+    const report = parseAgentReport(input);
+    expect(report.status).toBe(status);
+    expect(report.headline).toBe(headline);
+  });
+
+  it("reads fields, details and costs", () => {
+    const report = parseAgentReport(
+      "**Decide: go?**\n\nDid: merged.\nFound: a release.\nRisk: no undo.\n\n---\n\nMore here.\n\n## Options\n1. Push now — cannot undo (recommended)\n2. Keep it",
+    );
+    expect(report.fields.map((field) => field.label)).toEqual(["Did", "Found", "Risk"]);
+    expect(report.details).toBe("More here.");
+    expect(report.body).toBe("");
+    expect(report.options[0]).toMatchObject({
+      text: "Push now",
+      cost: "cannot undo",
+      recommended: true,
+    });
+    expect(report.options[1]).toMatchObject({ text: "Keep it", cost: null });
+    expect(inboxOptionReply(report.options[0]!)).toBe("Option 1: Push now");
+  });
+
+  it("keeps an old report and a fenced rule intact", () => {
+    const body = "Plain text.\n\n```\n---\n```\n\nTail.";
+    const report = parseAgentReport(`**Tests pass.**\n\n${body}`);
+    expect(report).toMatchObject({ status: null, fields: [], details: null, body });
+  });
+
+  it("reads only the labels that start the body", () => {
+    const report = parseAgentReport("**Done: x**\n\nDid: a.\nPlain line.\nRisk: late.");
+    expect(report.fields).toEqual([{ label: "Did", text: "a." }]);
+    expect(report.body).toBe("Plain line.\nRisk: late.");
+  });
+
+  it("splits details at the first rule outside a fence", () => {
+    const report = parseAgentReport("**Done: x**\n\n```\n---\n```\n\n---\n\nOne.\n\n---\n\nTwo.");
+    expect(report.body).toBe("```\n---\n```");
+    expect(report.details).toBe("One.\n\n---\n\nTwo.");
+  });
+
+  it("gives a report without a status word today's result", () => {
+    const body = "Did: a.\n\n---\n\nTail.";
+    const report = parseAgentReport(
+      `**Tests pass.**\n\n${body}\n\n## Options\n1. Fix it — then test`,
+    );
+    expect(report).toMatchObject({ status: null, fields: [], details: null, body });
+    expect(report.options[0]).toMatchObject({ text: "Fix it — then test", cost: null });
+  });
+});
+
+describe("splitReportStatus", () => {
+  it.each([
+    ["Decide: push it?", "decide", "Push it?"],
+    ["Blocked: no key.", "blocked", "No key."],
+    ["Done: `vp test` passes.", "done", "`vp test` passes."],
+    ["FYI: Already capital.", "fyi", "Already capital."],
+    ["Done: écrit.", "done", "Écrit."],
+    ["done: lower case", null, "done: lower case"],
+    ["Done", null, "Done"],
+    ["Done:", null, "Done:"],
+  ])("splits %j", (headline, status, text) => {
+    expect(splitReportStatus(headline)).toEqual({ status, text });
+  });
+});
+
 describe("summarizeAgentReport", () => {
+  it("keeps the status word in the stored headline", () => {
+    expect(summarizeAgentReport("**Decide: push it?**\n\nDid: merged.")).toEqual({
+      headline: "Decide: push it?",
+      line: "Decide: push it?",
+    });
+  });
+
   it("drops reply tags from the headline", () => {
     expect(summarizeAgentReport("**<ok>Done</ok>: all green.**\n\nMore.").headline).toBe(
       "Done: all green.",

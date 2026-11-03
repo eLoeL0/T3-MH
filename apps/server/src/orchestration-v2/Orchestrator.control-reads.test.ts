@@ -5,6 +5,7 @@ import {
   EventId,
   NodeId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   PlanId,
   ProjectId,
   ProviderDriverKind,
@@ -1534,6 +1535,462 @@ it.effect("explicit settle clears snooze atomically and stays idempotent after r
     } as const;
     assert.deepInclude(yield* projections.getThreadShell(threadId), active);
     assert.deepInclude((yield* projections.getThreadProjection(threadId)).thread, active);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+const createIgnorableThread = Effect.fn("test.createIgnorableThread")(function* (name: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threadId = ThreadId.make(`thread:ignore-${name}`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create-ignore-${name}`),
+    threadId,
+    projectId: ProjectId.make(`project:ignore-${name}`),
+    title: "Ignored thread",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  return threadId;
+});
+
+const ignoreThread = (name: string, threadId: ThreadId, seenReportAt: string | null = null) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    orchestrator.dispatch({
+      type: "thread.ignore",
+      commandId: CommandId.make(`ignore-${name}`),
+      threadId,
+      seenReportAt,
+    }),
+  );
+
+const seedRun = Effect.fn("test.seedRun")(function* (
+  threadId: ThreadId,
+  status: OrchestrationV2Run["status"],
+  delegatedCompletion?: OrchestrationV2Run["delegatedCompletion"],
+  providerThreadId: ProviderThreadId | null = null,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const now = yield* DateTime.now;
+  const runId = RunId.make(`run:${threadId}:${status}`);
+  yield* projections.apply({
+    id: EventId.make(`event:${runId}`),
+    type: "run.created",
+    threadId,
+    occurredAt: now,
+    payload: {
+      id: runId,
+      threadId,
+      ordinal: 1,
+      providerInstanceId: instanceId,
+      modelSelection,
+      providerThreadId,
+      userMessageId: MessageId.make(`message:${runId}`),
+      rootNodeId: null,
+      activeAttemptId: null,
+      status,
+      requestedAt: now,
+      startedAt: status === "queued" ? null : now,
+      completedAt: status === "completed" || status === "failed" ? now : null,
+      checkpointId: null,
+      contextHandoffId: null,
+      ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
+    },
+  });
+  return runId;
+});
+
+it.effect.each(["seen report", "future report", "server time"] as const)(
+  "thread.ignore stores the %s and changes nothing else on the thread",
+  (kind) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const events = yield* EventSink.EventSinkV2;
+      const name = kind.replace(" ", "-");
+      const threadId = yield* createIgnorableThread(name);
+      const seenAt = DateTime.makeUnsafe("2026-01-02T03:04:05.000Z");
+      const created = yield* events
+        .readByCommandId({ commandId: CommandId.make(`create-ignore-${name}`) })
+        .pipe(Stream.runCollect);
+      assert.notProperty(created[0]?.event.payload, "ignoredAt");
+      const seeded = {
+        ...(yield* projections.getThread(threadId)),
+        settledOverride: "active" as const,
+        pinnedAt: seenAt,
+        pullRequests: [
+          {
+            host: "github.com",
+            repository: "owner/repository",
+            number: 7,
+            url: "https://github.com/owner/repository/pull/7",
+            source: "manual" as const,
+            linkedAt: DateTime.formatIso(seenAt),
+            snapshot: null,
+            stack: null,
+            watch: {
+              startedAt: DateTime.formatIso(seenAt),
+              headSha: null,
+              failedChecks: [],
+              passed: false,
+              passedChecks: [],
+              remarksThrough: DateTime.formatIso(seenAt),
+              remarkIds: [],
+              conflicting: false,
+              wakes: 0,
+            },
+          },
+        ],
+      };
+      yield* projections.apply({
+        id: EventId.make(`event:seed:${threadId}`),
+        type: "thread.metadata-updated",
+        threadId,
+        occurredAt: seenAt,
+        payload: seeded,
+      });
+      const before = yield* projections.getThread(threadId);
+      yield* TestClock.adjust("1 minute");
+      const now = yield* DateTime.now;
+      const seenReportAt = DateTime.subtract(now, { seconds: 30 });
+      yield* ignoreThread(
+        name,
+        threadId,
+        kind === "seen report"
+          ? DateTime.formatIso(seenReportAt)
+          : kind === "future report"
+            ? DateTime.formatIso(DateTime.add(now, { hours: 1 }))
+            : null,
+      );
+
+      const ignoredAt = kind === "seen report" ? seenReportAt : now;
+      assert.deepEqual(yield* projections.getThread(threadId), {
+        ...before,
+        ignoredAt,
+        updatedAt: now,
+      });
+      assert.deepEqual((yield* projections.getThreadShell(threadId))?.ignoredAt, ignoredAt);
+      const committed = yield* events
+        .readByCommandId({ commandId: CommandId.make(`ignore-${name}`) })
+        .pipe(Stream.runCollect);
+      assert.deepEqual(
+        committed.map((row) => row.event.type),
+        ["thread.ignored"],
+      );
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("thread.ignore rejects a report time it cannot read", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* createIgnorableThread("unreadable-time");
+    const error = yield* ignoreThread("unreadable-time", threadId, "not a time").pipe(Effect.flip);
+    assert.equal(error._tag, "OrchestratorDispatchError");
+    assert.include(String(error.cause), "is not a valid time");
+    assert.isUndefined((yield* projections.getThread(threadId)).ignoredAt);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["command", "user_input"] as const)(
+  "thread.ignore rejects a pending %s request",
+  (kind) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* createIgnorableThread(`pending-${kind}`);
+      yield* projections.apply({
+        id: EventId.make(`request:ignore-${kind}`),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: yield* DateTime.now,
+        payload: {
+          id: RuntimeRequestId.make(`ignore-${kind}`),
+          nodeId: NodeId.make(`node:ignore-${kind}`),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind,
+          status: "pending",
+          responseCapability: { type: "not_resumable", reason: "Process stopped" },
+          createdAt: yield* DateTime.now,
+          resolvedAt: null,
+        },
+      });
+      const error = yield* ignoreThread(`pending-${kind}`, threadId).pipe(Effect.flip);
+      assert.equal(error._tag, "OrchestratorDispatchError");
+      assert.include(String(error.cause), "cannot be ignored");
+      assert.isUndefined((yield* projections.getThread(threadId)).ignoredAt);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["queued", "starting", "running", "waiting"] as const)(
+  "thread.ignore accepts a thread with a %s run",
+  (status) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* createIgnorableThread(`working-${status}`);
+      yield* seedRun(threadId, status);
+      yield* ignoreThread(`working-${status}`, threadId);
+      assert.deepEqual((yield* projections.getThread(threadId)).ignoredAt, yield* DateTime.now);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["user", "notification", "delegatedCompletion"] as const)(
+  "a dispatched %s message clears ignore only when someone sent it",
+  (kind) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const events = yield* EventSink.EventSinkV2;
+      const threadId = yield* createIgnorableThread(`dispatch-${kind}`);
+      const messageId = MessageId.make(`message:ignore-dispatch-${kind}`);
+      const parentRunId =
+        kind === "delegatedCompletion"
+          ? yield* seedRun(threadId, "completed", {
+              disposition: "open",
+              nextGeneration: 2,
+              delivery: { generation: 1, messageId, taskIds: [NodeId.make("node:ignore-task")] },
+            })
+          : null;
+      yield* ignoreThread(`dispatch-${kind}`, threadId);
+      const ignored = yield* projections.getThread(threadId);
+      assert.isNotNull(ignored.ignoredAt ?? null);
+
+      yield* TestClock.adjust("1 second");
+      const commandId = CommandId.make(`message-ignore-${kind}`);
+      const common = {
+        type: "message.dispatch" as const,
+        commandId,
+        threadId,
+        messageId,
+        text: "Continue",
+        attachments: [],
+        modelSelection,
+      };
+      if (kind === "user") {
+        yield* orchestrator.dispatch({
+          ...common,
+          dispatchMode: { type: "defer_start" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+      } else if (kind === "notification") {
+        yield* orchestrator.dispatch({
+          ...common,
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "provider",
+          notification: {
+            source: { kind: "background_task" },
+            outcome: "updated",
+            summary: "Background activity updated",
+          },
+        });
+      } else {
+        yield* orchestrator.dispatch({
+          ...common,
+          dispatchMode: { type: "queue_after_active" },
+          createdBy: "agent",
+          creationSource: "server",
+          delegatedCompletion: {
+            parentRunId: parentRunId!,
+            generation: 1,
+            taskIds: [NodeId.make("node:ignore-task")],
+          },
+        });
+      }
+
+      const thread = yield* projections.getThread(threadId);
+      const types = (yield* events.readByCommandId({ commandId }).pipe(Stream.runCollect)).map(
+        (row) => row.event.type,
+      );
+      if (kind === "user") {
+        assert.isNull(thread.ignoredAt);
+        assert.deepEqual(thread.updatedAt, yield* DateTime.now);
+        assert.include(types, "thread.unignored");
+      } else {
+        assert.deepEqual(thread.ignoredAt, ignored.ignoredAt);
+        assert.notInclude(types, "thread.unignored");
+      }
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each([
+  ["a reply", "completed", true],
+  ["a failed run", "failed", true],
+  ["commentary from the running run", "running", false],
+] as const)("a notification after %s since ignore clears the stale ignore", ([, status, clears]) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const events = yield* EventSink.EventSinkV2;
+    const threadId = yield* createIgnorableThread(`stale-${status}`);
+    yield* ignoreThread(`stale-${status}`, threadId);
+    const ignored = yield* projections.getThread(threadId);
+
+    yield* TestClock.adjust("1 second");
+    const now = yield* DateTime.now;
+    // A wake queues behind a running run on that run's provider thread.
+    const providerThreadId = ProviderThreadId.make(`provider-thread:${threadId}`);
+    yield* projections.apply({
+      id: EventId.make(`event:stale-provider-thread:${threadId}`),
+      type: "provider-thread.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: providerThreadId,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        providerSessionId: null,
+        appThreadId: threadId,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    const runId = yield* seedRun(threadId, status, undefined, providerThreadId);
+    if (status !== "failed") {
+      yield* projections.apply({
+        id: EventId.make(`event:stale-report:${threadId}`),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          createdBy: "agent",
+          creationSource: "provider",
+          id: MessageId.make(`message:stale-report:${threadId}`),
+          threadId,
+          runId,
+          nodeId: null,
+          role: "assistant",
+          text: "**Done**",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    }
+
+    yield* TestClock.adjust("1 second");
+    const commandId = CommandId.make(`message-stale-${status}`);
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId,
+      threadId,
+      messageId: MessageId.make(`message:stale-wake:${threadId}`),
+      text: "Continue",
+      attachments: [],
+      modelSelection,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "provider",
+      notification: {
+        source: { kind: "background_task" },
+        outcome: "updated",
+        summary: "Background activity updated",
+      },
+    });
+
+    const types = (yield* events.readByCommandId({ commandId }).pipe(Stream.runCollect)).map(
+      (row) => row.event.type,
+    );
+    const thread = yield* projections.getThread(threadId);
+    if (clears) {
+      assert.isNull(thread.ignoredAt);
+      assert.include(types, "thread.unignored");
+    } else {
+      assert.deepEqual(thread.ignoredAt, ignored.ignoredAt);
+      assert.notInclude(types, "thread.unignored");
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["settle", "settle-again", "snooze"] as const)("thread %s clears ignore", (kind) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* createIgnorableThread(`clear-${kind}`);
+    if (kind === "settle-again") {
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("settle-before-ignore"),
+        threadId,
+      });
+    }
+    yield* ignoreThread(`clear-${kind}`, threadId);
+    yield* TestClock.adjust("1 second");
+    const now = yield* DateTime.now;
+    yield* kind === "snooze"
+      ? orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make("snooze-ignored"),
+          threadId,
+          snoozedUntil: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
+        })
+      : orchestrator.dispatch({
+          type: "thread.settle",
+          commandId: CommandId.make(`settle-ignored-${kind}`),
+          threadId,
+        });
+    const thread = yield* projections.getThread(threadId);
+    assert.isNull(thread.ignoredAt);
+    assert.deepEqual(thread.updatedAt, now);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("thread.unignore clears ignore and keeps updatedAt when there is nothing to clear", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = yield* createIgnorableThread("unignore");
+    const unignore = (name: string) =>
+      orchestrator.dispatch({
+        type: "thread.unignore",
+        commandId: CommandId.make(`unignore-${name}`),
+        threadId,
+      });
+    yield* ignoreThread("unignore", threadId);
+    yield* TestClock.adjust("1 second");
+    yield* unignore("first");
+    const cleared = yield* projections.getThread(threadId);
+    assert.isNull(cleared.ignoredAt);
+    assert.deepEqual(cleared.updatedAt, yield* DateTime.now);
+
+    yield* TestClock.adjust("1 second");
+    yield* unignore("second");
+    assert.deepEqual(yield* projections.getThread(threadId), cleared);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect.each(["ignore", "unignore"] as const)("thread.%s rejects an archived thread", (kind) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = yield* createIgnorableThread(`archived-${kind}`);
+    yield* orchestrator.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make(`archive-${kind}`),
+      threadId,
+    });
+    const error = yield* (
+      kind === "ignore"
+        ? ignoreThread(`archived-${kind}`, threadId)
+        : orchestrator.dispatch({
+            type: "thread.unignore",
+            commandId: CommandId.make("unignore-archived"),
+            threadId,
+          })
+    ).pipe(Effect.flip);
+    assert.equal(error._tag, "OrchestratorDispatchError");
+    assert.include(String(error.cause), "is archived");
   }).pipe(Effect.provide(layerTest)),
 );
 

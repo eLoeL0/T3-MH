@@ -249,10 +249,12 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "e", command: "inbox.done", when: INBOX_PAGE_WHEN },
   { key: "r", command: "inbox.reply", when: INBOX_PAGE_WHEN },
   { key: "l", command: "inbox.later", when: INBOX_PAGE_WHEN },
+  { key: "i", command: "inbox.ignore", when: INBOX_PAGE_WHEN },
   { key: "z", command: "inbox.undo", when: INBOX_PAGE_WHEN },
   { key: "n", command: "inbox.newTask", when: INBOX_PAGE_WHEN },
-  { key: "o", command: "inbox.openThread", when: INBOX_PAGE_WHEN },
+  // The later binding is the one a label shows, so the card names O, not Enter.
   { key: "enter", command: "inbox.openThread", when: INBOX_PAGE_WHEN },
+  { key: "o", command: "inbox.openThread", when: INBOX_PAGE_WHEN },
   { key: "s", command: "inbox.toggleDetails", when: INBOX_PAGE_WHEN },
   { key: "p", command: "inbox.priority", when: INBOX_PAGE_WHEN },
   ...INBOX_PICK_KEYBINDING_COMMANDS.map((command, index) => ({

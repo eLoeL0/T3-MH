@@ -243,6 +243,9 @@ export function useThreadListActions(): {
                   return unsettleThread(thread);
                 case "unsnooze":
                   return unsnoozeThread(thread);
+                // Mobile has no Ignore action, so none of its plans holds this step.
+                case "unignore":
+                  return false;
                 case "pin":
                   return pinThread(thread, step.orderKey);
                 case "snooze": {
