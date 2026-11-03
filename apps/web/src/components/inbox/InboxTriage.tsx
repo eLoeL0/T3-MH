@@ -15,7 +15,7 @@ interface CardUiState {
   readonly replyOpen: boolean;
   readonly priorityMenuOpen: boolean;
   readonly laterMenuOpen: boolean;
-  /** The option `↑`/`↓` selected. Nothing is selected when a card opens. */
+  /** The option `↑`/`↓` selected. Until then the card shows its preselected option. */
   readonly highlighted: number | null;
 }
 
@@ -60,6 +60,10 @@ export function InboxTriage(props: {
   const setUi = (patch: Partial<Omit<CardUiState, "key">>) => setStoredUi({ ...ui, ...patch });
   const [detailsHidden, setDetailsHidden] = useState(false);
   const index = rows.findIndex((row) => row.key === props.selectedKey);
+  const preselected = cardOpen
+    ? (card.options.find((option) => option.preselect)?.number ?? null)
+    : null;
+  const highlighted = ui.highlighted ?? preselected;
 
   const move = (delta: 1 | -1) => {
     const next = rows[index === -1 ? 0 : index + delta];
@@ -70,7 +74,7 @@ export function InboxTriage(props: {
   const highlight = (delta: 1 | -1) => {
     const count = card?.options.length ?? 0;
     if (count === 0) return;
-    const current = ui.highlighted;
+    const current = highlighted;
     const next =
       current === null ? (delta === 1 ? 1 : count) : Math.min(Math.max(current + delta, 1), count);
     setUi({ highlighted: next });
@@ -87,14 +91,16 @@ export function InboxTriage(props: {
     setUi(patch);
     if (!cardOpen && cardKey !== null) props.onOpen(cardKey);
   };
+  /** True, with a toast, when the key was meant for the card that just left. */
+  const guarded = () => {
+    if (!props.numberGuarded()) return false;
+    toastManager.add({ type: "info", title: "That number was for the thread you just left" });
+    return true;
+  };
   const pick = (number: number) => () => {
     if (!cardOpen) return;
     const option = card.options[number - 1];
-    if (option === undefined) return;
-    if (props.numberGuarded()) {
-      toastManager.add({ type: "info", title: "That number was for the thread you just left" });
-      return;
-    }
+    if (option === undefined || guarded()) return;
     choose(option);
   };
   const handlers: InboxCommandHandlers = {
@@ -120,6 +126,9 @@ export function InboxTriage(props: {
     "inbox.later": () => {
       if (card?.later.disabledReason === null) openWith({ laterMenuOpen: true });
     },
+    "inbox.ignore": () => {
+      if (card?.ignore?.disabledReason === null) card.ignore.run();
+    },
     "inbox.priority": () => {
       if (card) openWith({ priorityMenuOpen: true });
     },
@@ -137,9 +146,9 @@ export function InboxTriage(props: {
       if (!enter) props.onOpenThread(card.row);
       else if (!cardOpen) props.onOpen(card.row.key);
       else {
-        const option = ui.highlighted === null ? undefined : card.options[ui.highlighted - 1];
-        if (option) choose(option);
-        else card.submit?.();
+        const option = highlighted === null ? undefined : card.options[highlighted - 1];
+        if (option === undefined) card.submit?.();
+        else if (ui.highlighted !== null || !guarded()) choose(option);
       }
     },
     // Esc in the list belongs to whatever else listens for it. The deck has no list: there Esc
@@ -166,7 +175,7 @@ export function InboxTriage(props: {
       key={card.row.key}
       model={card}
       keybindings={props.keybindings}
-      highlighted={ui.highlighted}
+      highlighted={highlighted}
       detailsHidden={detailsHidden}
       replyOpen={ui.replyOpen}
       onReplyOpenChange={(open) => setUi({ replyOpen: open })}

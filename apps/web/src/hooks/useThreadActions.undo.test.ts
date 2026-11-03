@@ -17,6 +17,8 @@ const commands = vi.hoisted(() => ({
   unsettle: vi.fn(),
   snooze: vi.fn(),
   unsnooze: vi.fn(),
+  ignore: vi.fn(),
+  unignore: vi.fn(),
 }));
 const router = vi.hoisted(() => ({
   navigate: vi.fn(async () => {}),
@@ -50,15 +52,18 @@ const threadShell = vi.hoisted(() => ({
   pinOrderKey: "a0",
   pinnedAt: null as string | null,
   snoozedUntil: null as string | null,
+  latestReport: null as { readonly at: string } | null,
   projectId: "project",
   environmentId: "undo-env",
   session: null,
 }));
 // Archived rows have no loaded shell, so deleting one takes the unresolved path.
 const shellLoaded = vi.hoisted(() => ({ current: true }));
+const supportsIgnore = vi.hoisted(() => ({ current: true }));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
   readEnvironmentServerConfigLoaded: () => true,
+  readEnvironmentSupportsThreadIgnore: () => supportsIgnore.current,
   readThreadShell: () => (shellLoaded.current ? threadShell : null),
 }));
 vi.mock("../state/use-atom-command", () => ({
@@ -82,6 +87,10 @@ vi.mock("../state/use-atom-command", () => ({
         return commands.snooze;
       case threadEnvironment.unsnooze:
         return commands.unsnooze;
+      case threadEnvironment.ignore:
+        return commands.ignore;
+      case threadEnvironment.unignore:
+        return commands.unignore;
       default:
         return vi.fn();
     }
@@ -108,7 +117,9 @@ beforeEach(() => {
   router.state.matches[0]!.params = {};
   threadShell.pinnedAt = null;
   threadShell.snoozedUntil = null;
+  threadShell.latestReport = null;
   shellLoaded.current = true;
+  supportsIgnore.current = true;
 });
 afterEach(() => {
   vi.runAllTimers();
@@ -289,6 +300,32 @@ describe("settle and snooze Undo", () => {
     await actions.settleThread(target);
     await staleUnpinUndo();
     expect(commands.pin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ at: "2026-06-20T00:00:00.000Z" }, "2026-06-20T00:00:00.000Z"],
+    [null, null],
+  ])("ignores with the seen report %j and undoes from the notice", async (report, seenReportAt) => {
+    threadShell.latestReport = report;
+    const actions = useThreadActions();
+    await actions.ignoreThread(target);
+    expect(commands.ignore).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, seenReportAt },
+    });
+    expect(useThreadUndoNotice.getState().notice).toMatchObject({ action: "Ignored", count: 1 });
+    await currentUndo()();
+    expect(commands.unignore).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId },
+    });
+  });
+
+  it("does not send Ignore to a server that does not report it", async () => {
+    supportsIgnore.current = false;
+    const result = await useThreadActions().ignoreThread(target);
+    expect(result._tag).toBe("Failure");
+    expect(commands.ignore).not.toHaveBeenCalled();
   });
 
   // regression: #12972 the sidebar undo notice must reverse a snooze

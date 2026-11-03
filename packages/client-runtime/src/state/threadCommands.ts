@@ -27,6 +27,7 @@ import {
   deleteThread,
   editQueuedRun,
   fileInboxTask,
+  ignoreThread,
   interruptThreadTurn,
   forkSideChat,
   forkThreadFromRun,
@@ -57,6 +58,7 @@ import {
   unlinkThreadPullRequest,
   unpinThread,
   unsettleThread,
+  unignoreThread,
   unsnoozeThread,
   updateThreadMetadata,
   visitThread,
@@ -180,6 +182,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsnooze: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unsnooze",
       execute: unsnoozeThread,
+      scheduler,
+      concurrency,
+    }),
+    ignore: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:ignore",
+      execute: ignoreThread,
+      scheduler,
+      concurrency,
+    }),
+    unignore: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:unignore",
+      execute: unignoreThread,
       scheduler,
       concurrency,
     }),
@@ -421,6 +435,7 @@ export function createThreadEnvironmentAtoms<R, E>(
             pinOrderKey: null,
             snoozedAt: null,
             snoozedUntil: null,
+            ignoredAt: null,
           },
     ),
     unsettle: optimistic.wrap(commands.unsettle, (thread, input, now) => ({
@@ -440,12 +455,25 @@ export function createThreadEnvironmentAtoms<R, E>(
             pendingRuntimeRequest: null,
             snoozedUntil: DateTime.makeUnsafe(input.snoozedUntil),
             snoozedAt: now,
+            ignoredAt: null,
           },
     ),
     unsnooze: optimistic.wrap(commands.unsnooze, (thread) => ({
       ...thread,
       snoozedUntil: null,
       snoozedAt: null,
+    })),
+    ignore: optimistic.wrap(commands.ignore, (thread, input, now, accepted) =>
+      !accepted && thread.pendingRuntimeRequest !== null
+        ? thread
+        : {
+            ...thread,
+            ignoredAt: input.seenReportAt === null ? now : DateTime.makeUnsafe(input.seenReportAt),
+          },
+    ),
+    unignore: optimistic.wrap(commands.unignore, (thread) => ({
+      ...thread,
+      ignoredAt: null,
     })),
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, (thread, input, now) => ({
       ...thread,

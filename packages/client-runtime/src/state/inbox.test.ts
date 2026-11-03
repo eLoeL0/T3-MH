@@ -12,12 +12,13 @@ import { inboxOptionReply, parseAgentReport } from "@t3tools/shared/inbox";
 import {
   buildInboxView,
   inboxTaskTitle,
-  runChangedFiles,
+  runFilesChanged,
   splitInboxTaskList,
   type InboxThreadStatus,
   type InboxView,
 } from "./inbox.ts";
 import { presentThreadShell, type EnvironmentThreadShell } from "./models.ts";
+import { ignoreSeenReportAt } from "./threadSettled.ts";
 import { v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 
 const NOW = Date.parse("2026-06-20T12:00:00.000Z");
@@ -227,6 +228,161 @@ describe("buildInboxView membership", () => {
       seen: false,
       unseen: true,
       never: true,
+    });
+  });
+
+  describe("ignored threads", () => {
+    const at = "2026-06-20T00:00:00.000Z";
+    const later = "2026-06-20T01:00:00.000Z";
+    const report = (time: string) => ({ headline: null, line: "x", at: time });
+    const failedRuntime = (base: EnvironmentThreadShell, updatedAt: string) => ({
+      status: "failed" as const,
+      activeRunId: null,
+      providerInstanceId: base.providerInstanceId,
+      providerName: null,
+      lastError: "boom",
+      updatedAt,
+    });
+    const failedAt = (id: string, failed: string) => {
+      const base = shell(id, {
+        ignoredAt: at,
+        latestReport: report(at),
+        latestRun: run(failed, "failed"),
+      });
+      return { ...base, runtime: failedRuntime(base, failed) };
+    };
+
+    it("hides an ignored thread in later until a newer report or a failure", () => {
+      const result = view(
+        [
+          shell("quiet", { ignoredAt: at, latestReport: report(at) }),
+          shell("waking", { ignoredAt: at, latestReport: report(at) }),
+          shell("replied", { ignoredAt: at, latestReport: report(later) }),
+          shell("asks", { ignoredAt: at, latestReport: report(at), hasPendingUserInput: true }),
+          shell("guest", { ignoredAt: at, latestReport: report(at), pendingGuestMessageCount: 1 }),
+          failedAt("failed", later),
+        ],
+        {
+          quiet: "completed",
+          waking: "working",
+          replied: "completed",
+          asks: "input",
+          guest: "guest",
+          failed: "failed",
+        },
+      );
+      expect(ids(result.later)).toEqual(["quiet", "waking"]);
+      expect(ids(result.needsYou)).toEqual(
+        expect.arrayContaining(["replied", "asks", "guest", "failed"]),
+      );
+    });
+
+    it("compares times by value and keeps a thread with no report ignored", () => {
+      const result = view(
+        [
+          shell("offset-same", {
+            ignoredAt: at,
+            latestReport: report("2026-06-20T02:00:00.000+02:00"),
+          }),
+          shell("no-report", { ignoredAt: at, latestReport: null }),
+          failedAt("failed-before", "2026-06-19T23:00:00.000Z"),
+          shell("pinned", { ignoredAt: at, latestReport: report(at), pinnedAt: at }),
+        ],
+        { "failed-before": "failed" },
+      );
+      expect(ids(result.later)).toEqual(["failed-before", "no-report", "offset-same", "pinned"]);
+    });
+
+    it("ignores a thread whose run failed after its last report until the next change", () => {
+      const t1 = "2026-06-20T01:00:00.000Z";
+      const t2 = "2026-06-20T02:00:00.000Z";
+      const ignoredAfterFailure = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) => {
+        const failed = failedAt(id, t1);
+        const seen = ignoreSeenReportAt(failed);
+        expect(seen).toBe(t1);
+        return { ...failed, ignoredAt: seen, ...overrides };
+      };
+      const failedAgain = ignoredAfterFailure("failed-again", { latestRun: run(t2, "failed") });
+      const result = view(
+        [
+          ignoredAfterFailure("quiet"),
+          { ...failedAgain, runtime: { ...failedAgain.runtime!, updatedAt: t2 } },
+          ignoredAfterFailure("replied", { latestReport: report(t2) }),
+        ],
+        { quiet: "failed", "failed-again": "failed", replied: "failed" },
+      );
+      expect(ids(result.later)).toEqual(["quiet"]);
+      expect(ids(result.needsYou)).toEqual(expect.arrayContaining(["failed-again", "replied"]));
+    });
+
+    it("does not count commentary from the running run as a reply", () => {
+      const running = (startedAt: string) => ({
+        ...run(startedAt),
+        status: "running" as const,
+        completedAt: null,
+      });
+      const result = view(
+        [
+          shell("commentary", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: running(at),
+          }),
+          shell("unknown-start", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: { ...running(at), startedAt: null, requestedAt: null },
+          }),
+          shell("woke-after-reply", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: running("2026-06-20T02:00:00.000Z"),
+          }),
+        ],
+        { commentary: "working", "unknown-start": "working", "woke-after-reply": "working" },
+      );
+      expect(ids(result.later)).toEqual(["commentary", "unknown-start"]);
+      expect(ids(result.inProgress)).toEqual(["woke-after-reply"]);
+    });
+
+    it("brings back a run ignored while working once it ends on the message the card did not show", () => {
+      const working = shell("final-reply", {
+        latestReport: report(later),
+        latestRun: { ...run(at), status: "running", completedAt: null },
+      });
+      const seen = ignoreSeenReportAt(working);
+      expect(seen).toBe(at);
+      const result = view(
+        [
+          { ...working, ignoredAt: seen },
+          { ...working, id: ThreadId.make("finished"), ignoredAt: seen, latestRun: run(later) },
+        ],
+        { "final-reply": "working", finished: "completed" },
+      );
+      expect(ids(result.later)).toEqual(["final-reply"]);
+      expect(ids(result.needsYou)).toEqual(["finished"]);
+    });
+
+    it("hides a queued thread and keeps a start failure visible", () => {
+      const result = view([
+        shell("queued", { ignoredAt: at, latestRun: null, inbox: inbox({ held: true }) }),
+        shell("start-failed", {
+          ignoredAt: at,
+          latestRun: null,
+          inbox: inbox({ held: true, holdError: "no provider" }),
+        }),
+      ]);
+      expect(ids(result.later)).toEqual(["queued"]);
+      expect(ids(result.needsYou)).toEqual(["start-failed"]);
+    });
+
+    it("orders rows with no wake time before timed rows, by key", () => {
+      const result = view([
+        shell("snoozed", { snoozedUntil: future }),
+        shell("b-ignored", { ignoredAt: at }),
+        shell("a-ignored", { ignoredAt: at }),
+      ]);
+      expect(ids(result.later)).toEqual(["a-ignored", "b-ignored", "snoozed"]);
     });
   });
 });
@@ -502,18 +658,21 @@ describe("parseAgentReport", () => {
       ].join("\n"),
     );
     expect(report).toEqual({
+      status: null,
       headline: "Ship the parser fix?",
+      fields: [],
       body: "I fixed the parser. The tests pass.",
+      details: null,
       options: [
-        { number: 1, text: "Ship it", recommended: true },
-        { number: 2, text: "Change the error text first", recommended: false },
+        { number: 1, text: "Ship it", cost: null, recommended: true },
+        { number: 2, text: "Change the error text first", cost: null, recommended: false },
       ],
     });
   });
 
   it("keeps trailing punctuation after the bold headline", () => {
     expect(parseAgentReport("**Done: the tests pass**.\n\nNothing needs you.").headline).toBe(
-      "Done: the tests pass.",
+      "The tests pass.",
     );
   });
 
@@ -523,7 +682,9 @@ describe("parseAgentReport", () => {
     );
     expect(report.headline).toBeNull();
     expect(report.body).toBe("I looked at **two** files.\n\nMore text.");
-    expect(report.options).toEqual([{ number: 1, text: "Keep going", recommended: false }]);
+    expect(report.options).toEqual([
+      { number: 1, text: "Keep going", cost: null, recommended: false },
+    ]);
   });
 
   it("uses the last Options heading and ends the section at the next heading", () => {
@@ -549,14 +710,17 @@ describe("parseAgentReport", () => {
     const lines = Array.from({ length: 11 }, (_, index) => `${index + 1}. Option ${index + 1}`);
     const report = parseAgentReport(["## Options", ...lines].join("\n"));
     expect(report.options).toHaveLength(9);
-    expect(report.options.at(-1)).toEqual({ number: 9, text: "Option 9", recommended: false });
+    expect(report.options.at(-1)).toEqual({
+      number: 9,
+      text: "Option 9",
+      cost: null,
+      recommended: false,
+    });
     expect(report.body).toBe("");
   });
 
   it("formats an option pick as a reply", () => {
-    expect(inboxOptionReply({ number: 2, text: "Ship it", recommended: true })).toBe(
-      "Option 2: Ship it",
-    );
+    expect(inboxOptionReply({ number: 2, text: "Ship it" })).toBe("Option 2: Ship it");
   });
 });
 
@@ -588,32 +752,44 @@ describe("inboxTaskTitle", () => {
   });
 });
 
-describe("runChangedFiles", () => {
+describe("runFilesChanged", () => {
   const file = { path: "a.ts", kind: "modified", additions: 1, deletions: 0 } as const;
+  const ready = "ready" as const;
 
-  it("is true when a checkpoint of the run lists files", () => {
-    expect(runChangedFiles([{ runId: "run-1", files: [file] }], "run-1")).toBe(true);
-  });
-
-  it("counts the totals when the file list is cut", () => {
-    expect(
-      runChangedFiles([{ runId: "run-1", files: [], filesTotal: { count: 3 } }], "run-1"),
-    ).toBe(true);
-  });
-
-  it("is false when the run changed nothing, such as a run that only merged elsewhere", () => {
-    expect(
-      runChangedFiles(
-        [
-          { runId: "run-1", files: [file] },
-          { runId: "run-2", files: [] },
-        ],
-        "run-2",
-      ),
-    ).toBe(false);
-  });
-
-  it("is false with no run", () => {
-    expect(runChangedFiles([{ runId: "run-1", files: [file] }], null)).toBe(false);
+  it.each([
+    ["counts the listed files", [{ runId: "run-1", status: ready, files: [file] }], "run-1", 1],
+    [
+      "counts the totals when the file list is cut",
+      [{ runId: "run-1", status: ready, files: [], filesTotal: { count: 3 } }],
+      "run-1",
+      3,
+    ],
+    [
+      "is 0 when the run changed nothing, such as a run that only merged elsewhere",
+      [
+        { runId: "run-1", status: ready, files: [file] },
+        { runId: "run-2", status: ready, files: [] },
+      ],
+      "run-2",
+      0,
+    ],
+    [
+      "reads the run's last ready checkpoint",
+      [
+        { runId: "run-1", status: ready, files: [file] },
+        { runId: "run-1", status: "missing" as const, files: [] },
+      ],
+      "run-1",
+      1,
+    ],
+    [
+      "is unknown when no checkpoint could be captured, such as a folder without git",
+      [{ runId: "run-1", status: "missing" as const, files: [] }],
+      "run-1",
+      null,
+    ],
+    ["is unknown with no run", [{ runId: "run-1", status: ready, files: [file] }], null, null],
+  ])("%s", (_name, checkpoints, runId, expected) => {
+    expect(runFilesChanged(checkpoints, runId)).toBe(expected);
   });
 });

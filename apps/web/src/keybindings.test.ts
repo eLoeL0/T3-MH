@@ -983,6 +983,18 @@ describe("Inbox shortcuts", () => {
     assert.isNull(resolveShortcutCommand(event({ key: "3" }), DEFAULT_RESOLVED_KEYBINDINGS));
   });
 
+  it("I ignores, and the open-thread label names O, not Enter", () => {
+    const inboxPage = { context: { inboxPageOpen: true }, platform: "Linux" } as const;
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: "i" }), DEFAULT_RESOLVED_KEYBINDINGS, inboxPage),
+      "inbox.ignore",
+    );
+    assert.strictEqual(
+      shortcutLabelForCommand(DEFAULT_RESOLVED_KEYBINDINGS, "inbox.openThread", inboxPage),
+      "O",
+    );
+  });
+
   it.each([
     ["MacIntel", { key: "ˆ", code: "KeyI", metaKey: true, altKey: true, shiftKey: true }],
     ["Linux", { key: "I", code: "KeyI", ctrlKey: true, altKey: true, shiftKey: true }],

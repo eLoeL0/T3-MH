@@ -1,9 +1,15 @@
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { OrchestrationV2InboxPriority, ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
+import {
+  type AgentReport,
+  type AgentReportStatus,
+  INBOX_PRIORITIES,
+  INBOX_PRIORITY_LABELS,
+} from "@t3tools/shared/inbox";
 import { formatModelSlugName } from "@t3tools/shared/model";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronUpIcon } from "lucide-react";
+import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -17,6 +23,7 @@ import { RelativeTime } from "../RelativeTime";
 import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
 import type { InboxPromptHistory } from "./inboxPrompts";
@@ -33,13 +40,22 @@ export type InboxCardKind =
   | "report";
 
 /** What the user did to a card that took it out of its tab. The deck stamps it on the card. */
-export type InboxOutcome = "sent" | "merged" | "done" | "later" | "approved" | "declined";
+export type InboxOutcome =
+  | "sent"
+  | "merged"
+  | "done"
+  | "later"
+  | "ignored"
+  | "approved"
+  | "declined";
 
 export interface InboxCardOption {
   readonly number: number;
   readonly label: string;
   readonly description: string | null;
   readonly recommended: boolean;
+  /** Highlighted when the card opens, so Enter sends it. Only an option the agent recommended. */
+  readonly preselect: boolean;
   readonly selected: boolean;
   /** Picking it opens the reply box and sends nothing. */
   readonly opensReply?: boolean;
@@ -58,12 +74,19 @@ export interface InboxCardModel {
   readonly project: ProjectFaviconProject | null;
   /** The user's prompts in this thread; null while the thread loads. */
   readonly prompts: InboxPromptHistory | null;
+  /** The report's status word; a failed run shows as blocked. */
+  readonly status: AgentReportStatus | null;
   readonly headline: string;
+  /** What the app knows about the latest run; null when it does not know. */
+  readonly facts: { readonly filesChanged: number | null; readonly runMs: number | null };
+  readonly fields: AgentReport["fields"];
   readonly note: string | null;
   /** Verbatim text such as a command or an error, shown in a code block. */
   readonly detail: string | null;
   /** Markdown body of the agent's report. */
   readonly body: string | null;
+  /** Markdown below the report's `---` line, folded. */
+  readonly details: string | null;
   readonly cwd: string | undefined;
   readonly options: ReadonlyArray<InboxCardOption>;
   /** Enter submits a multi-select answer. */
@@ -71,6 +94,8 @@ export interface InboxCardModel {
   readonly done: InboxCardAction & { readonly label: string };
   readonly reply: InboxCardAction<InboxReplyMessage>;
   readonly later: InboxCardAction<string>;
+  /** Null outside Needs you and In progress. */
+  readonly ignore: InboxCardAction | null;
   readonly startNow: (() => void) | null;
   readonly setPriority: (priority: OrchestrationV2InboxPriority | null) => void;
 }
@@ -81,6 +106,35 @@ const PRIORITY_BADGE_VARIANT = {
   medium: "info",
   low: "secondary",
 } as const satisfies Record<OrchestrationV2InboxPriority, string>;
+
+const REPORT_STATUS_BADGE = {
+  decide: { label: "Decide", variant: "default" },
+  blocked: { label: "Blocked", variant: "error" },
+  done: { label: "Done", variant: "success" },
+  fyi: { label: "FYI", variant: "secondary" },
+} as const satisfies Record<
+  AgentReportStatus,
+  { readonly label: string; readonly variant: string }
+>;
+
+/** A failed or limited run shows as Blocked on the card and in the list, whatever the report says. */
+export function inboxRowFailed(row: InboxRow): boolean {
+  return row.reason === "failed" || row.reason === "limited";
+}
+
+export function ReportStatusBadge(props: { readonly status: AgentReportStatus }) {
+  const { label, variant } = REPORT_STATUS_BADGE[props.status];
+  return (
+    <Badge size="sm" variant={variant}>
+      {label}
+    </Badge>
+  );
+}
+
+function filesChangedLabel(count: number): string {
+  if (count === 0) return "No files changed";
+  return count === 1 ? "1 file changed" : `${count} files changed`;
+}
 
 function keyLabel(keybindings: ResolvedKeybindingsConfig, command: InboxPageCommand) {
   return shortcutLabelForCommand(keybindings, command, { context: { inboxPageOpen: true } });
@@ -109,6 +163,11 @@ export function InboxCard(props: {
 }) {
   const { model, keybindings } = props;
   const thread = model.row.thread;
+  const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+  const facts = [
+    model.facts.filesChanged === null ? null : filesChangedLabel(model.facts.filesChanged),
+    model.facts.runMs === null ? null : formatDuration(model.facts.runMs),
+  ].filter((fact) => fact !== null);
   const priority = thread.inbox?.priority ?? null;
   const modelName = formatModelSlugName(thread.modelSelection.model);
   const hint = (command: InboxPageCommand, text: string, when = true) => {
@@ -126,12 +185,14 @@ export function InboxCard(props: {
     hint("inbox.reply", "reply", model.reply.disabledReason === null),
     hint("inbox.done", model.done.label.toLowerCase(), model.done.disabledReason === null),
     hint("inbox.later", "later", model.later.disabledReason === null),
+    hint("inbox.ignore", "ignore", model.ignore?.disabledReason === null),
     hint("inbox.undo", "undo"),
     nextKeys ? `${nextKeys} next` : null,
   ].filter((entry) => entry !== null);
   const offReasons = [
     model.done.disabledReason ? `${model.done.label}: ${model.done.disabledReason}` : null,
     model.later.disabledReason ? `Later: ${model.later.disabledReason}` : null,
+    model.ignore?.disabledReason ? `Ignore: ${model.ignore.disabledReason}` : null,
     model.reply.disabledReason ? `Reply: ${model.reply.disabledReason}` : null,
   ].filter((reason) => reason !== null);
 
@@ -194,10 +255,29 @@ export function InboxCard(props: {
           <InboxPromptBox history={model.prompts} />
         ) : null}
 
-        {model.headline !== thread.title || model.note ? (
+        {model.headline !== thread.title || model.note || model.status || facts.length > 0 ? (
           <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
-            {model.headline !== thread.title ? (
-              <p className="text-base font-semibold text-foreground">{model.headline}</p>
+            {model.headline !== thread.title || model.status ? (
+              <div className="flex min-w-0 items-baseline gap-2">
+                {model.status ? <ReportStatusBadge status={model.status} /> : null}
+                {model.headline !== thread.title ? (
+                  <p className="min-w-0 text-base font-semibold text-foreground">
+                    {model.headline}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {facts.length > 0 ? (
+              <ul aria-label="Run facts" className="flex flex-wrap gap-1.5">
+                {facts.map((fact) => (
+                  <li
+                    key={fact}
+                    className="rounded-md border px-2 py-0.5 text-xs text-foreground tabular-nums"
+                  >
+                    {fact}
+                  </li>
+                ))}
+              </ul>
             ) : null}
             {model.note ? <p className="text-sm text-muted-foreground">{model.note}</p> : null}
           </div>
@@ -209,15 +289,61 @@ export function InboxCard(props: {
               {model.detail}
             </pre>
           ) : null}
+          {model.fields.length > 0 ? (
+            <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm leading-relaxed">
+              {model.fields.map((field) => (
+                <div key={field.label} className="contents">
+                  <dt className="pt-0.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                    {field.label}
+                  </dt>
+                  <dd
+                    className={
+                      field.label === "Risk" ? "min-w-0 text-warning-foreground" : "min-w-0"
+                    }
+                  >
+                    <ChatMarkdown
+                      inline
+                      text={field.text}
+                      cwd={model.cwd}
+                      threadRef={threadRef}
+                      environmentId={thread.environmentId}
+                      replyStyle
+                    />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
           {model.body && !props.detailsHidden ? (
             <div className="min-w-0 text-sm leading-relaxed">
               <ChatMarkdown
                 text={model.body}
                 cwd={model.cwd}
-                threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+                threadRef={threadRef}
                 environmentId={thread.environmentId}
                 replyStyle
               />
+            </div>
+          ) : null}
+          {model.details && !props.detailsHidden ? (
+            <div className="border-t pt-2">
+              <Collapsible>
+                <CollapsibleTrigger className="flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>svg]:rotate-90">
+                  <ChevronRightIcon aria-hidden className="size-3.5" />
+                  Details
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <div className="min-w-0 pt-2 text-sm leading-relaxed">
+                    <ChatMarkdown
+                      text={model.details}
+                      cwd={model.cwd}
+                      threadRef={threadRef}
+                      environmentId={thread.environmentId}
+                      replyStyle
+                    />
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
             </div>
           ) : null}
         </InboxCardScroll>
@@ -318,6 +444,18 @@ export function InboxCard(props: {
               shortcut={keyLabel(keybindings, "inbox.later")}
               onSnooze={model.later.run}
             />
+            {model.ignore ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={model.ignore.disabledReason !== null}
+                title={model.ignore.disabledReason ?? "Hide until the agent replies"}
+                onClick={() => model.ignore?.run()}
+              >
+                Ignore
+                <Kbd>{keyLabel(keybindings, "inbox.ignore")}</Kbd>
+              </Button>
+            ) : null}
           </div>
           <p>{hints.join(" · ")}</p>
           {offReasons.map((reason) => (

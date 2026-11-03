@@ -5,7 +5,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  ignoreSeenReportAt,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -39,6 +43,7 @@ import { readLocalApi } from "../localApi";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadIgnore,
   readEnvironmentThreadRefs,
   readProject,
   readThreadShell,
@@ -93,6 +98,18 @@ export class ThreadSnoozeUnsupportedError extends Schema.TaggedError<ThreadSnooz
 ) {
   override get message(): string {
     return "This environment's server does not support snoozing yet. Update the server to use Snooze.";
+  }
+}
+
+export class ThreadIgnoreUnsupportedError extends Schema.TaggedError<ThreadIgnoreUnsupportedError>()(
+  "ThreadIgnoreUnsupportedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return "This environment's server does not support ignoring threads yet. Update the server to use Ignore.";
   }
 }
 
@@ -233,7 +250,7 @@ export function useAcknowledgeThreadWoke() {
 }
 
 // These Undos restore a thread's place in the list, which archiving or deleting it ends.
-const LIST_PLACEMENT_UNDO_KINDS = ["settle", "snooze", "pin"];
+const LIST_PLACEMENT_UNDO_KINDS = ["settle", "snooze", "ignore", "pin"];
 
 function expireThreadUndos(target: ScopedThreadRef, kinds: readonly string[]) {
   for (const kind of kinds) ThreadUndo.invalidate(kind, scopedThreadKey(target));
@@ -308,6 +325,12 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const unsnoozeThreadMutation = useOrchestrationCommand(threadEnvironment.unsnooze, {
+    reportFailure: false,
+  });
+  const ignoreThreadMutation = useOrchestrationCommand(threadEnvironment.ignore, {
+    reportFailure: false,
+  });
+  const unignoreThreadMutation = useOrchestrationCommand(threadEnvironment.unignore, {
     reportFailure: false,
   });
   const markThreadUnread = useMarkThreadUnread();
@@ -762,6 +785,7 @@ export function useThreadActions() {
     // treats either as a promotion that un-settles; settling supersedes them.
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
+    ThreadUndo.invalidate("ignore", scopedThreadKey(target));
     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
     const result = await settleThreadMutation({
       environmentId: target.environmentId,
@@ -878,6 +902,8 @@ export function useThreadActions() {
         ),
       );
     }
+    // Snoozing clears Ignore on the server, so an older Ignored Undo has nothing left to reverse.
+    ThreadUndo.invalidate("ignore", scopedThreadKey(target));
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
@@ -896,6 +922,55 @@ export function useThreadActions() {
     return result;
   };
 
+  const unignoreThread = async (target: ScopedThreadRef) => {
+    if (!readEnvironmentSupportsThreadIgnore(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadIgnoreUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    ThreadUndo.invalidate("ignore", scopedThreadKey(target));
+    return unignoreThreadMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId },
+    });
+  };
+
+  const ignoreThread = async (target: ScopedThreadRef) => {
+    if (!readEnvironmentSupportsThreadIgnore(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadIgnoreUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    const shell = readThreadShell(target);
+    const seenReportAt = shell ? ignoreSeenReportAt(shell) : null;
+    const action = ThreadUndo.begin("ignore", scopedThreadKey(target));
+    const result = await ignoreThreadMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, seenReportAt },
+    });
+    if (result._tag !== "Success") {
+      action.finish();
+      return result;
+    }
+    showThreadUndoNotice({
+      action: "Ignored",
+      claim: action,
+      undo: () => runUndoPlan(target, ThreadUndo.planThreadUndo("ignore")),
+      failureTitle: "Failed to undo ignore",
+    });
+    return result;
+  };
+
   const runUndoPlan = (target: ScopedThreadRef, plan: ThreadUndo.ThreadUndoPlan) =>
     ThreadUndo.executeThreadUndo(
       plan,
@@ -905,6 +980,8 @@ export function useThreadActions() {
             return unsettleThread(target);
           case "unsnooze":
             return unsnoozeThread(target);
+          case "unignore":
+            return unignoreThread(target);
           case "pin":
             return pinThread(
               target,
@@ -957,6 +1034,8 @@ export function useThreadActions() {
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    ignoreThread,
+    unignoreThread,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,

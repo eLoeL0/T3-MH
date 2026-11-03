@@ -357,6 +357,34 @@ it.effect("sql: the user-authored message time ignores agent notifications", () 
   }).pipe(Effect.provide(layerSql)),
 );
 
+it.effect("sql: ignoredAt survives the stored payload, and a payload without it still reads", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const stale = yield* createThread("ignore-old-payload");
+    const ignored = yield* createThread("ignored");
+    const payload = yield* store.getThread(ignored);
+    yield* store.apply({
+      id: EventId.make("event:settlement:ignored"),
+      type: "thread.ignored",
+      threadId: ignored,
+      occurredAt: now,
+      payload: { ...payload, ignoredAt: old },
+    });
+
+    assert.isUndefined((yield* store.getThread(stale)).ignoredAt);
+    assert.deepEqual((yield* store.getThread(ignored)).ignoredAt, old);
+    const shell = yield* store.getShellSnapshot({ location: "active" });
+    const shellOf = (id: ThreadId) => shell.threads.find((thread) => thread.id === id);
+    assert.isNull(shellOf(stale)?.ignoredAt);
+    assert.deepEqual(shellOf(ignored)?.ignoredAt, old);
+    assert.deepEqual(
+      ProjectionStore.threadShellFromProjection(yield* store.getThreadProjection(ignored))
+        .ignoredAt,
+      old,
+    );
+  }).pipe(Effect.provide(layerSql)),
+);
+
 const pullRequestLink = (number: number) => ({
   host: "github.com",
   repository: "owner/repository",

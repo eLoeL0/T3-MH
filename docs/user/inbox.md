@@ -32,25 +32,47 @@ once, and the rest start in order as slots free up. Change the limit in
 start with **Start now**, does not wait for a slot. A task that cannot start
 shows the reason in Needs you and waits for you to try again.
 
-Filed tasks ask the agent to end with a short bold summary and numbered options,
-so its answer fits on one card.
+Filed tasks ask the agent to start with a status word (Done, Decide, Blocked, or
+FYI) and a short bold summary, and to end with numbered options, so its answer
+fits on one card.
 
 ## Answer a card
 
 Press `Enter` on a row to open its card in place of the list. The card shows the
-agent's bold headline, a short summary, and its numbered options. A long message
-is cut short; choose **Show the whole message** to read all of it.
+status, the agent's bold headline, what it did, found, and risks, and its
+numbered options with what each one costs. Under the headline, the card shows
+how many files the run changed and how long it took, when T3 Code knows them.
+The agent's deeper detail is folded under **Details**. A long message scrolls
+inside the card.
 
 - `1`–`9` pick an option, approve or decline a request, or answer a question.
 - `↑` and `↓` select an option, and `Enter` sends the selected one.
 - `R` replies in your own words. `E` marks the thread done. `L` snoozes it.
-- `P` sets the priority. `O` opens the full thread. `Esc` goes back to the list.
-- `J` and `K` move between cards. `Z` undoes the last action.
+- `I` ignores the thread until the agent replies.
+- `P` sets the priority. `O` opens the full thread. `S` hides the message.
+- `Esc` goes back to the list. `J` and `K` move between cards. `Z` undoes the
+  last action.
+
+When the agent recommends an option, the card opens with it selected, so
+`Enter` sends it. Options that T3 Code adds itself, such as **Merge it**, are
+never selected for you. Holding `Enter` down sends the selected option once, not
+once per repeat, and an `Enter` just after the card moved on is ignored.
 
 After a pick or a reply, the next card opens at once. The answer waits three
 seconds before it sends, so `Z` can take it back and reopen the card. Answers to
 approvals and questions send at once, because the agent is waiting on them. `E`
 never approves anything: approvals and questions only take a number.
+
+## Ignore a thread
+
+Press `I` or choose **Ignore** to hide a thread from Needs you and In progress
+while the agent keeps working. It comes back to Needs you when the agent sends
+its next reply, when the run fails, or when the agent asks for approval or
+input. A message you send to the thread also ends Ignore.
+
+Ignored threads list under **Later**, marked "Until next reply". Choose **Back
+to inbox** there, or press `Z` just after, to bring one back. Ignore is off
+while a card waits for your approval or answer.
 
 ## Merge it
 

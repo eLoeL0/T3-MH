@@ -85,6 +85,7 @@ export function makeSubagentChildThread(input: {
     settledAt: null,
     snoozedUntil: null,
     snoozedAt: null,
+    ignoredAt: null,
     pinnedAt: null,
     pinOrderKey: null,
     autoSettleDisabledAt: null,

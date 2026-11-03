@@ -9,7 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveIgnored, effectiveSnoozed } from "./threadSettled.ts";
 import { resolveSettledThreadTimestamp, toSortableTimestamp } from "./threadSort.ts";
 
 export type InboxTab = "needs-you" | "in-progress" | "later" | "done";
@@ -86,15 +86,17 @@ function placeThread(
     return { tab: "needs-you", reason: status, activity: null };
   }
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
+  const ignored = effectiveIgnored(thread);
   const settled = thread.settledOverride === "settled";
   if (held) {
     if (thread.inbox?.holdError != null) {
       return { tab: "needs-you", reason: "start-failed", activity: null };
     }
-    if (snoozed) return { tab: "later", reason: null, activity: null };
+    if (snoozed || ignored) return { tab: "later", reason: null, activity: null };
     if (settled) return { tab: "done", reason: null, activity: null };
     return { tab: "in-progress", reason: null, activity: "queued" };
   }
+  if (ignored) return { tab: "later", reason: null, activity: null };
   if (status === "working" || status === "connecting" || status === "waiting") {
     return { tab: "in-progress", reason: null, activity: status };
   }
@@ -281,21 +283,26 @@ export function buildInboxView(input: {
 
 const LIST_ITEM = /^(?:[-*•]|\d+[.)])\s+(.*)$/;
 
-/** Whether the run left a change in its folder, read from that run's checkpoints. */
-export function runChangedFiles(
+/**
+ * How many files the run changed in its folder, from the run's last ready checkpoint. Null when
+ * no checkpoint could be captured, such as in a folder without git.
+ */
+export function runFilesChanged(
   checkpoints: ReadonlyArray<{
     readonly runId: string | null;
+    readonly status: string;
     readonly files: ReadonlyArray<unknown>;
     readonly filesTotal?: { readonly count: number } | undefined;
   }>,
   runId: string | null,
-): boolean {
-  if (runId === null) return false;
-  return checkpoints.some(
-    (checkpoint) =>
-      checkpoint.runId === runId &&
-      (checkpoint.files.length > 0 || (checkpoint.filesTotal?.count ?? 0) > 0),
+): number | null {
+  if (runId === null) return null;
+  const checkpoint = checkpoints.findLast(
+    (entry) => entry.runId === runId && entry.status === "ready",
   );
+  return checkpoint === undefined
+    ? null
+    : (checkpoint.filesTotal?.count ?? checkpoint.files.length);
 }
 
 /** The items of a pasted list, or null unless every non-empty line is one of 2+ list items. */
