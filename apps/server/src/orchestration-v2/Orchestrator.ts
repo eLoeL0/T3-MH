@@ -544,6 +544,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.unsettle":
     case "thread.snooze":
     case "thread.unsnooze":
+    case "thread.ignore":
+    case "thread.unignore":
     case "thread.auto-settle.set":
     case "thread.pin":
     case "thread.unpin":
@@ -3050,6 +3052,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.unsettle"
           | "thread.snooze"
           | "thread.unsnooze"
+          | "thread.ignore"
+          | "thread.unignore"
           | "thread.auto-settle.set"
           | "thread.pin"
           | "thread.unpin"
@@ -3198,6 +3202,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.unsettle" ||
         command.type === "thread.snooze" ||
         command.type === "thread.unsnooze" ||
+        command.type === "thread.ignore" ||
+        command.type === "thread.unignore" ||
         command.type === "thread.auto-settle.set" ||
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
@@ -3457,6 +3463,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       snoozedUntil = parsedSnoozedUntil.value;
     }
+    let ignoredAt: DateTime.Utc | null = null;
+    if (command.type === "thread.ignore") {
+      const projection = yield* loadProjectionForCommand(command, ["runtimeRequests"], {
+        turnItemTypes: [],
+      });
+      if (projection.runtimeRequests.some((request) => request.status === "pending")) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has a pending approval or user-input request and cannot be ignored.`,
+        });
+      }
+      if (command.seenReportAt === null) {
+        ignoredAt = now;
+      } else {
+        const parsedSeenReportAt = DateTime.make(command.seenReportAt);
+        if (Option.isNone(parsedSeenReportAt)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: `Thread ${command.threadId} seen report time ${command.seenReportAt} is not a valid time.`,
+          });
+        }
+        ignoredAt = parsedSeenReportAt.value;
+      }
+    }
     let markUnreadVisitedAt: DateTime.Utc | null = null;
     if (command.type === "thread.mark-unread") {
       const shell = yield* projectionStore
@@ -3504,8 +3536,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             activeOrderKey: null,
             snoozedUntil: null,
             snoozedAt: null,
+            ignoredAt: null,
             updatedAt:
-              alreadySettled && thread.snoozedUntil == null && thread.snoozedAt == null
+              alreadySettled &&
+              thread.snoozedUntil == null &&
+              thread.snoozedAt == null &&
+              thread.ignoredAt == null
                 ? thread.updatedAt
                 : now,
           };
@@ -3527,6 +3563,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             snoozedUntil,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
+            ignoredAt: null,
             updatedAt: now,
           };
         }
@@ -3540,6 +3577,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: alreadyAwake ? thread.updatedAt : now,
           };
         }
+        case "thread.ignore":
+          return { ...thread, ignoredAt, updatedAt: now };
+        case "thread.unignore":
+          return {
+            ...thread,
+            ignoredAt: null,
+            updatedAt: thread.ignoredAt == null ? thread.updatedAt : now,
+          };
         case "thread.auto-settle.set": {
           const unchanged = command.enabled === (thread.autoSettleDisabledAt == null);
           return {
@@ -3975,6 +4020,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.snoozed" as const;
         case "thread.unsnooze":
           return "thread.unsnoozed" as const;
+        case "thread.ignore":
+          return "thread.ignored" as const;
+        case "thread.unignore":
+          return "thread.unignored" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
         case "thread.pin":
@@ -5575,6 +5624,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
       )({
         type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    if (projection.thread.ignoredAt != null && !automaticWake) {
+      const now = yield* DateTime.now;
+      const thread: OrchestrationV2AppThread = {
+        ...projection.thread,
+        ignoredAt: null,
+        updatedAt: now,
+      };
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.unignored",
         threadId: command.threadId,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
@@ -13120,6 +13188,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
+      case "thread.ignore":
+      case "thread.unignore":
       case "thread.auto-settle.set":
       case "thread.pin":
       case "thread.unpin":
