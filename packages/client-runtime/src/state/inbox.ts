@@ -9,7 +9,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveIgnored, effectiveSnoozed } from "./threadSettled.ts";
 import { resolveSettledThreadTimestamp, toSortableTimestamp } from "./threadSort.ts";
 
 export type InboxTab = "needs-you" | "in-progress" | "later" | "done";
@@ -86,15 +86,17 @@ function placeThread(
     return { tab: "needs-you", reason: status, activity: null };
   }
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
+  const ignored = effectiveIgnored(thread);
   const settled = thread.settledOverride === "settled";
   if (held) {
     if (thread.inbox?.holdError != null) {
       return { tab: "needs-you", reason: "start-failed", activity: null };
     }
-    if (snoozed) return { tab: "later", reason: null, activity: null };
+    if (snoozed || ignored) return { tab: "later", reason: null, activity: null };
     if (settled) return { tab: "done", reason: null, activity: null };
     return { tab: "in-progress", reason: null, activity: "queued" };
   }
+  if (ignored) return { tab: "later", reason: null, activity: null };
   if (status === "working" || status === "connecting" || status === "waiting") {
     return { tab: "in-progress", reason: null, activity: status };
   }

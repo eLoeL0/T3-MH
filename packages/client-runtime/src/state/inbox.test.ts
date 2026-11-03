@@ -229,6 +229,116 @@ describe("buildInboxView membership", () => {
       never: true,
     });
   });
+
+  describe("ignored threads", () => {
+    const at = "2026-06-20T00:00:00.000Z";
+    const later = "2026-06-20T01:00:00.000Z";
+    const report = (time: string) => ({ headline: null, line: "x", at: time });
+    const failedRuntime = (base: EnvironmentThreadShell, updatedAt: string) => ({
+      status: "failed" as const,
+      activeRunId: null,
+      providerInstanceId: base.providerInstanceId,
+      providerName: null,
+      lastError: "boom",
+      updatedAt,
+    });
+    const failedAt = (id: string, failed: string) => {
+      const base = shell(id, {
+        ignoredAt: at,
+        latestReport: report(at),
+        latestRun: run(failed, "failed"),
+      });
+      return { ...base, runtime: failedRuntime(base, failed) };
+    };
+
+    it("hides an ignored thread in later until a newer report or a failure", () => {
+      const result = view(
+        [
+          shell("quiet", { ignoredAt: at, latestReport: report(at) }),
+          shell("waking", { ignoredAt: at, latestReport: report(at) }),
+          shell("replied", { ignoredAt: at, latestReport: report(later) }),
+          shell("asks", { ignoredAt: at, latestReport: report(at), hasPendingUserInput: true }),
+          shell("guest", { ignoredAt: at, latestReport: report(at), pendingGuestMessageCount: 1 }),
+          failedAt("failed", later),
+        ],
+        {
+          quiet: "completed",
+          waking: "working",
+          replied: "completed",
+          asks: "input",
+          guest: "guest",
+          failed: "failed",
+        },
+      );
+      expect(ids(result.later)).toEqual(["quiet", "waking"]);
+      expect(ids(result.needsYou)).toEqual(
+        expect.arrayContaining(["replied", "asks", "guest", "failed"]),
+      );
+    });
+
+    it("compares times by value and keeps a thread with no report ignored", () => {
+      const result = view(
+        [
+          shell("offset-same", {
+            ignoredAt: at,
+            latestReport: report("2026-06-20T02:00:00.000+02:00"),
+          }),
+          shell("no-report", { ignoredAt: at, latestReport: null }),
+          failedAt("failed-before", "2026-06-19T23:00:00.000Z"),
+          shell("pinned", { ignoredAt: at, latestReport: report(at), pinnedAt: at }),
+        ],
+        { "failed-before": "failed" },
+      );
+      expect(ids(result.later)).toEqual(["failed-before", "no-report", "offset-same", "pinned"]);
+    });
+
+    it("does not count commentary from the running run as a reply", () => {
+      const running = (startedAt: string) => ({
+        ...run(startedAt),
+        status: "running" as const,
+        completedAt: null,
+      });
+      const result = view(
+        [
+          shell("commentary", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: running(at),
+          }),
+          shell("woke-after-reply", {
+            ignoredAt: at,
+            latestReport: report(later),
+            latestRun: running("2026-06-20T02:00:00.000Z"),
+          }),
+        ],
+        { commentary: "working", "woke-after-reply": "working" },
+      );
+      expect(ids(result.later)).toEqual(["commentary"]);
+      expect(ids(result.inProgress)).toEqual(["woke-after-reply"]);
+    });
+
+    it("hides a queued thread and keeps a start failure visible", () => {
+      const result = view([
+        shell("queued", { ignoredAt: at, latestRun: null, inbox: inbox({ held: true }) }),
+        shell("start-failed", {
+          ignoredAt: at,
+          latestRun: null,
+          inbox: inbox({ held: true, holdError: "no provider" }),
+        }),
+      ]);
+      expect(ids(result.later)).toEqual(["queued"]);
+      expect(ids(result.needsYou)).toEqual(["start-failed"]);
+    });
+
+    it("orders rows with no wake time before timed rows, by key", () => {
+      const result = view([
+        shell("snoozed", { snoozedUntil: future }),
+        shell("b-ignored", { ignoredAt: at }),
+        shell("a-ignored", { ignoredAt: at }),
+      ]);
+      expect(ids(result.later)).toEqual(["a-ignored", "b-ignored", "snoozed"]);
+    });
+  });
 });
 
 describe("buildInboxView order", () => {

@@ -38,13 +38,14 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle" }
   | { readonly action: "unsnooze" }
+  | { readonly action: "unignore" }
   | { readonly action: "pin"; readonly orderKey?: string }
   | { readonly action: "snooze"; readonly snoozedUntil: string };
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
 export function planThreadUndo(
-  action: "settle" | "snooze" | "unpin",
+  action: "settle" | "snooze" | "ignore" | "unpin",
   thread?: {
     readonly pinnedAt?: string | null;
     readonly pinOrderKey?: string | null;
@@ -52,6 +53,7 @@ export function planThreadUndo(
   } | null,
 ): ThreadUndoPlan {
   if (action === "snooze") return [{ action: "unsnooze" }];
+  if (action === "ignore") return [{ action: "unignore" }];
   const pin: ThreadUndoStep = {
     action: "pin",
     ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),

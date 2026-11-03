@@ -121,6 +121,10 @@ export interface UnsnoozeThreadInput extends ThreadCommandInput {
   readonly reason: "user";
 }
 
+export interface IgnoreThreadInput extends ThreadCommandInput {
+  readonly seenReportAt: string | null;
+}
+
 export interface VisitThreadInput extends ThreadCommandInput {
   readonly visitedAt: string;
   /** Counts toward search frecency; `searchQuery` is the palette query that picked it. */
@@ -660,6 +664,27 @@ export const unsnoozeThread = Effect.fn("EnvironmentCommands.unsnoozeThread")(fu
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     reason: input.reason,
+  });
+});
+
+export const ignoreThread = Effect.fn("EnvironmentCommands.ignoreThread")(function* (
+  input: IgnoreThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.ignore",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    seenReportAt: input.seenReportAt,
+  });
+});
+
+export const unignoreThread = Effect.fn("EnvironmentCommands.unignoreThread")(function* (
+  input: ThreadCommandInput,
+) {
+  return yield* dispatch({
+    type: "thread.unignore",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
   });
 });
 
