@@ -49,6 +49,7 @@ const STAMPS: Record<InboxOutcome, { readonly label: string; readonly tone: stri
   done: { label: "Done", tone: "border-success text-success-foreground" },
   approved: { label: "Approved", tone: "border-success text-success-foreground" },
   later: { label: "Later", tone: "border-warning text-warning-foreground" },
+  ignored: { label: "Ignored", tone: "border-muted-foreground text-muted-foreground" },
   declined: { label: "Declined", tone: "border-destructive text-destructive-foreground" },
 };
 const STAMP_CLASS =
@@ -56,7 +57,8 @@ const STAMP_CLASS =
 
 const BURST = Array.from({ length: 12 }, (_, index) => index);
 
-const sideOf = (outcome: InboxOutcome | null): 1 | -1 => (outcome === "later" ? -1 : 1);
+const sideOf = (outcome: InboxOutcome | null): 1 | -1 =>
+  outcome === "later" || outcome === "ignored" ? -1 : 1;
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The top card's message card; the decision panel beside it stays put. */

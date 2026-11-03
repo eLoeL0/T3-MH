@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   changed: new Set<string>(),
   sent: [] as Array<{ readonly threadId: string; readonly text: string }>,
   settled: [] as string[],
+  ignored: [] as string[],
+  unignored: [] as string[],
   undos: 0,
   // Settled rows leave Needs you, and T3's undo puts the newest one back where it was.
   settledRows: [] as Array<{ readonly row: InboxRow; readonly index: number }>,
@@ -50,6 +52,8 @@ function setup(
   mocks.changed = new Set(changed);
   mocks.sent = [];
   mocks.settled = [];
+  mocks.ignored = [];
+  mocks.unignored = [];
   mocks.undos = 0;
   mocks.settledRows = [];
   mocks.listeners.clear();
@@ -122,6 +126,18 @@ vi.mock(import("../../hooks/useThreadActions"), () => ({
       }
       return { _tag: "Success", value: undefined };
     },
+    ignoreThread: async (ref: { readonly threadId: string }) => {
+      mocks.ignored.push(ref.threadId);
+      publishView({
+        ...mocks.view,
+        needsYou: mocks.view.needsYou.filter((row) => row.thread.id !== ref.threadId),
+      });
+      return { _tag: "Success", value: undefined };
+    },
+    unignoreThread: async (ref: { readonly threadId: string }) => {
+      mocks.unignored.push(ref.threadId);
+      return { _tag: "Success", value: undefined };
+    },
   })) as never,
 }));
 vi.mock(import("../../hooks/showThreadUndoNotice"), async (original) => ({
@@ -148,6 +164,24 @@ vi.mock(import("../chat/ThreadVisitWatermark"), () => ({ ThreadVisitWatermark: (
 
 const OPTIONS_REPORT =
   "**Done**\n\nIt works.\n\n## Options\n1. Merge it (recommended)\n2. Leave it";
+// The agent wrote the options but recommended none, so nothing is highlighted when the card opens.
+const PLAIN_OPTIONS_REPORT = "**Done**\n\nIt works.\n\n## Options\n1. Merge it\n2. Leave it";
+// The status word may arrive in a reply tag, against the brief.
+const DECIDE_REPORT = [
+  "**<info>Decide</info>: drop the old column now?**",
+  "",
+  "Did: Moved every read to the new column.",
+  "Found: No reader uses the old one.",
+  "Risk: The drop cannot be undone.",
+  "",
+  "---",
+  "",
+  "The migration ran on a copy first.",
+  "",
+  "## Options",
+  "1. Drop the old column — cannot undo (recommended)",
+  "2. Keep it for a week",
+].join("\n");
 
 function inboxRow(
   id: string,
@@ -157,6 +191,8 @@ function inboxRow(
     readonly branch?: string;
     readonly summary?: string;
     readonly tab?: InboxRow["tab"];
+    readonly ignoredAt?: string;
+    readonly run?: { readonly startedAt: string; readonly completedAt: string };
   } = {},
 ): InboxRow {
   const thread = makeThreadFixture({
@@ -164,12 +200,13 @@ function inboxRow(
     title,
     branch: extra.branch ?? null,
     worktreePath: extra.branch ? `/tmp/${id}` : null,
+    ignoredAt: extra.ignoredAt ?? null,
     latestRun: {
       runId: RunId.make("run-1"),
       status: "completed",
       requestedAt: null,
-      startedAt: null,
-      completedAt: null,
+      startedAt: extra.run?.startedAt ?? null,
+      completedAt: extra.run?.completedAt ?? null,
       assistantMessageId: null,
     },
   });
@@ -420,6 +457,11 @@ describe("Inbox page", () => {
 
     const options = page.getByRole("list", { name: "Options" });
     await expect.element(options).toHaveTextContent("1Merge itRecommended2Change something first");
+    await expect.element(page.getByText("1 file changed")).toBeVisible();
+    // An app-built offer is never highlighted, so Enter cannot merge a branch.
+    expect(document.querySelector("[data-highlighted]")).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(_toast).not.toHaveBeenCalled();
     await userEvent.keyboard("2");
     await expect.element(page.getByRole("textbox", { name: "Reply" })).toHaveFocus();
     expect(mocks.sent).toEqual([]);
@@ -452,7 +494,7 @@ describe("Inbox page", () => {
 
   it("arrows select an option and Enter sends the selected one", async () => {
     const rows = [inboxRow("thread-a", "First")];
-    setup(rows, { "thread-a": OPTIONS_REPORT });
+    setup(rows, { "thread-a": PLAIN_OPTIONS_REPORT });
     using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const { screen } = await renderInbox(openSearch(rows[0]!));
     await using _screen = screen;
@@ -468,6 +510,142 @@ describe("Inbox page", () => {
     await userEvent.keyboard("{Enter}");
     await advance(3_000);
     expect(mocks.sent).toEqual([{ threadId: "thread-a", text: "Option 2: Leave it" }]);
+  });
+
+  it("the agent's recommended option is highlighted on open, and Enter sends it after the hold", async () => {
+    const rows = [inboxRow("thread-a", "First"), inboxRow("thread-b", "Second")];
+    setup(rows, { "thread-a": DECIDE_REPORT, "thread-b": DECIDE_REPORT });
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    const drop = page.getByRole("button", { name: /Drop the old column/ });
+    await expect.element(drop).toHaveAttribute("data-highlighted", "");
+    await expect.element(drop).toHaveTextContent("1Drop the old columncannot undo↵ send");
+    using _timers = fakeTimers();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(card("Second")).toBeVisible();
+    await advance(2_900);
+    expect(mocks.sent).toEqual([]);
+    await advance(100);
+    expect(mocks.sent).toEqual([{ threadId: "thread-a", text: "Option 1: Drop the old column" }]);
+  });
+
+  it("a held Enter that repeats sends nothing", async () => {
+    const rows = [inboxRow("thread-a", "First")];
+    setup(rows, { "thread-a": DECIDE_REPORT });
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+    await expect
+      .element(page.getByRole("button", { name: /Drop the old column/ }))
+      .toHaveAttribute("data-highlighted", "");
+
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", code: "Enter", repeat: true, bubbles: true }),
+    );
+    expect(_toast).not.toHaveBeenCalled();
+    await expect.element(card("First")).toBeVisible();
+  });
+
+  it("Enter right after the card moved on sends nothing and says why", async () => {
+    const rows = [inboxRow("thread-a", "First"), inboxRow("thread-b", "Second")];
+    setup(rows, { "thread-a": DECIDE_REPORT, "thread-b": DECIDE_REPORT });
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+    await expect.element(card("First")).toBeVisible();
+    using _timers = fakeTimers();
+
+    await userEvent.keyboard("1");
+    await expect.element(card("Second")).toBeVisible();
+    await advance(300);
+    await userEvent.keyboard("{Enter}");
+    expect(_toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "That number was for the thread you just left" }),
+    );
+    await expect.element(card("Second")).toBeVisible();
+    await advance(3_000);
+    expect(mocks.sent).toEqual([{ threadId: "thread-a", text: "Option 1: Drop the old column" }]);
+  });
+
+  it("I ignores a report card, but is off on approval and input cards", async () => {
+    const rows = [
+      inboxRow("thread-a", "First", { reason: "approval" }),
+      inboxRow("thread-b", "Second", { reason: "input" }),
+      inboxRow("thread-c", "Third"),
+      inboxRow("thread-d", "Fourth"),
+    ];
+    setup(rows, { "thread-c": OPTIONS_REPORT, "thread-d": OPTIONS_REPORT });
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    for (const title of ["First", "Second"]) {
+      await expect.element(card(title)).toBeVisible();
+      await expect.element(page.getByRole("button", { name: /^Ignore/ })).toBeDisabled();
+      await userEvent.keyboard("i");
+      expect(mocks.ignored).toEqual([]);
+      await userEvent.keyboard("j");
+    }
+    await expect.element(card("Third")).toBeVisible();
+    await expect.element(page.getByText(/I ignore/)).toBeVisible();
+    await userEvent.keyboard("i");
+    expect(mocks.ignored).toEqual(["thread-c"]);
+    await expect.element(card("Fourth")).toBeVisible();
+  });
+
+  it("Later lists an ignored thread until the next reply, and Back to inbox clears it", async () => {
+    const rows = [
+      inboxRow("thread-a", "First", { tab: "later", ignoredAt: "2026-11-03T10:00:00.000Z" }),
+    ];
+    setup(rows, { "thread-a": OPTIONS_REPORT }, [], "later");
+    const { screen } = await renderInbox("?tab=later");
+    await using _screen = screen;
+
+    await expect.element(page.getByText("Until next reply")).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(card("First")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Ignore/ })).not.toBeInTheDocument();
+    await userEvent.keyboard("e");
+    expect(mocks.unignored).toEqual(["thread-a"]);
+  });
+
+  it("a new-format report shows its status, run facts and fields, with Details folded", async () => {
+    const rows = [
+      inboxRow("thread-a", "First", {
+        run: { startedAt: "2026-11-03T10:00:00.000Z", completedAt: "2026-11-03T10:02:05.000Z" },
+      }),
+    ];
+    setup(rows, { "thread-a": DECIDE_REPORT });
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    await expect.element(page.getByText("Decide", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("drop the old column now?")).toBeVisible();
+    await expect.element(page.getByText("2m 5s")).toBeVisible();
+    await expect.element(page.getByText("Moved every read to the new column.")).toBeVisible();
+    await expect.element(page.getByText("The drop cannot be undone.")).toBeVisible();
+    const details = page.getByText("The migration ran on a copy first.");
+    await expect.element(details).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Details" }));
+    await expect.element(details).toBeVisible();
+  });
+
+  it("an old-format report keeps its whole body, with no status, fields or Details", async () => {
+    const rows = [inboxRow("thread-a", "First")];
+    setup(rows, {
+      "thread-a": "**Fixed the parser**\n\nDid: moved the cut.\n\n---\n\nMore below the rule.",
+    });
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    await expect.element(page.getByText("Fixed the parser")).toBeVisible();
+    await expect
+      .element(page.getByTestId("markdown"))
+      .toHaveTextContent("Did: moved the cut. --- More below the rule.");
+    expect(document.querySelector("[data-inbox-card] [data-slot='badge']")).toBeNull();
+    expect(document.querySelector("[data-inbox-card] dl")).toBeNull();
+    await expect.element(page.getByRole("button", { name: "Details" })).not.toBeInTheDocument();
   });
 
   it("E marks the thread done and moves on, but never on an approval card", async () => {

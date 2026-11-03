@@ -1,8 +1,9 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
+import { effectiveIgnored } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { OrchestrationV2InboxPriority } from "@t3tools/contracts";
-import { INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
+import { INBOX_PRIORITY_LABELS, splitReportStatus } from "@t3tools/shared/inbox";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
@@ -10,6 +11,7 @@ import { useProject } from "../../state/entities";
 import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { RelativeTime } from "../RelativeTime";
 import { snoozeWakeLabel } from "../Sidebar.snooze";
+import { ReportStatusBadge } from "./InboxCard";
 
 // Medium is the default, so the row names only the priorities that stand out.
 const PRIORITY_WORD_CLASS: Partial<Record<OrchestrationV2InboxPriority, string>> = {
@@ -62,6 +64,10 @@ function InboxListRow(props: {
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const priority = thread.inbox?.priority ?? null;
   const priorityClass = priority === null ? undefined : PRIORITY_WORD_CLASS[priority];
+  const headline = thread.latestReport?.headline ?? null;
+  // The chip goes with the report line only, never with a fixed summary or a stale report.
+  const report = headline !== null && row.summary === headline ? splitReportStatus(headline) : null;
+  const summary = report?.status ? report.text : row.summary;
   return (
     <button
       type="button"
@@ -86,7 +92,10 @@ function InboxListRow(props: {
         >
           {thread.title}
         </span>
-        <span className="min-h-[1lh] truncate text-sm text-muted-foreground">{row.summary}</span>
+        <span className="flex min-h-[1lh] min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+          {report?.status ? <ReportStatusBadge status={report.status} /> : null}
+          <span className="min-w-0 truncate">{summary}</span>
+        </span>
       </span>
       <span className="flex shrink-0 items-baseline gap-3 pt-0.5 text-xs text-muted-foreground tabular-nums">
         {project ? (
@@ -108,6 +117,7 @@ function InboxListRow(props: {
 function InboxRowTime(props: { readonly row: InboxRow }) {
   const { row } = props;
   const thread = row.thread;
+  if (row.tab === "later" && effectiveIgnored(thread)) return "Until next reply";
   if (row.tab === "later" && thread.snoozedUntil !== null) {
     return <InboxWakeTime snoozedUntil={thread.snoozedUntil} />;
   }
