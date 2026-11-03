@@ -73,20 +73,22 @@ export const INBOX_BRIEF_CONTEXT_KIND = "inbox-brief";
 const INBOX_BRIEF_CONTEXT_ID = "inbox-brief-v1";
 const INBOX_BRIEF_LABEL = "Inbox reply format";
 
+// oxlint-disable-next-line t3code/no-em-dash-copy -- agents write this mark and parseAgentReport reads it
 export const INBOX_AGENT_BRIEF = `## Inbox task
 
 The user filed this task in the T3 Code Inbox. They do not watch you work. They read your last message as a card, among many other tasks, and answer it with one key. Work on your own until the task is done or you truly need them.
 
 Your last message is the card:
-- Line one is bold, with nothing above it: no breadcrumb, header or status line, even if your instruction files ask for one. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
-- Then the short version in plain sentences: what you did, what you measured, what you recommend. Under 200 words, no headings, no bullets. Never give a number you did not measure.
+- Line one is bold, with nothing above it: no breadcrumb, header or status line, even if your instruction files ask for one. It starts with one status word: "Done:", "Decide:", "Blocked:" or "FYI:". The status word takes no color tag. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
+- Then up to three lines, each one sentence that starts with a label: "Did:" for what you did, "Found:" for what you measured or learned, "Risk:" for what could go wrong. Leave out "Risk:" if there is no risk. You may use reply color tags on the key words in these lines.
+- Deeper detail goes below a "---" line. The whole message stays under 200 words, with no headings and no bullets. Never give a number you did not measure.
 - End with this section, in these words. Leave it out only when the task is finished and no next step is worth a key press:
 
 ## Options
 1. The move you would make (recommended)
 2. A real alternative
 
-Offer one to four options and mark exactly one "(recommended)". Each option is something you would start without another question. The options answer line one.
+Offer one to four options and mark exactly one "(recommended)". Each option is something you would start without another question. The options answer line one. An option may add its cost after " — ", for example "1. Drop the old column — cannot undo (recommended)".
 - If your run left a change on your branch that they have not approved, the usual options are:
 
 ## Options
@@ -129,15 +131,24 @@ export function inboxBriefMessage(
   return { text: `${text}\n\n${reference}`, context: { version: 1, records: [record] } };
 }
 
+export type AgentReportStatus = "done" | "decide" | "blocked" | "fyi";
+
 export interface AgentReportOption {
   readonly number: number;
   readonly text: string;
+  readonly cost: string | null;
   readonly recommended: boolean;
 }
 
 export interface AgentReport {
+  readonly status: AgentReportStatus | null;
   readonly headline: string | null;
+  readonly fields: ReadonlyArray<{
+    readonly label: "Did" | "Found" | "Risk";
+    readonly text: string;
+  }>;
   readonly body: string;
+  readonly details: string | null;
   readonly options: ReadonlyArray<AgentReportOption>;
 }
 
@@ -146,6 +157,16 @@ const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
 const ANY_HEADING = /^#{1,6}\s/;
 const NUMBERED_LINE = /^\s*\d+[.)]\s+(.*)$/;
 const RECOMMENDED = /\(recommended\)/i;
+const FENCE = /^\s*(?:```|~~~)/;
+// oxlint-disable-next-line t3code/no-em-dash-copy -- the syntax the brief teaches, never shown as copy
+const OPTION_COST_MARK = " — ";
+const FIELD_LABELS = ["Did", "Found", "Risk"] as const;
+const STATUS_WORDS: ReadonlyArray<readonly [string, AgentReportStatus]> = [
+  ["Done:", "done"],
+  ["Decide:", "decide"],
+  ["Blocked:", "blocked"],
+  ["FYI:", "fyi"],
+];
 
 function boldHeadline(line: string): string | null {
   const match = /^\*\*(.+)\*\*([.!?:;,…]*)$/.exec(line.trim());
@@ -154,10 +175,49 @@ function boldHeadline(line: string): string | null {
   return text.length === 0 ? null : text;
 }
 
+/** Reads the status word from a parsed headline or from the headline stored on a thread shell. */
+export function splitReportStatus(headline: string): {
+  readonly status: AgentReportStatus | null;
+  readonly text: string;
+} {
+  for (const [word, status] of STATUS_WORDS) {
+    if (!headline.startsWith(word)) continue;
+    const text = headline.slice(word.length).trim();
+    if (text.length > 0) return { status, text };
+  }
+  return { status: null, text: headline };
+}
+
+function splitOptionCost(text: string): { readonly text: string; readonly cost: string | null } {
+  const mark = text.indexOf(OPTION_COST_MARK);
+  return mark === -1
+    ? { text, cost: null }
+    : { text: text.slice(0, mark), cost: text.slice(mark + OPTION_COST_MARK.length) };
+}
+
+function reportField(line: string): AgentReport["fields"][number] | null {
+  const trimmed = line.trim();
+  const label = FIELD_LABELS.find((candidate) => trimmed.startsWith(`${candidate}:`));
+  if (label === undefined) return null;
+  const text = trimmed.slice(label.length + 1).trim();
+  return text.length === 0 ? null : { label, text };
+}
+
+function firstRuleOutsideFence(lines: ReadonlyArray<string>): number {
+  let inFence = false;
+  return lines.findIndex((line) => {
+    if (FENCE.test(line)) inFence = !inFence;
+    return !inFence && line.trim() === "---";
+  });
+}
+
 export function parseAgentReport(markdown: string): AgentReport {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const firstIndex = lines.findIndex((line) => line.trim().length > 0);
-  const headline = firstIndex === -1 ? null : boldHeadline(lines[firstIndex]!);
+  const rawHeadline = firstIndex === -1 ? null : boldHeadline(lines[firstIndex]!);
+  const split = rawHeadline === null ? null : splitReportStatus(rawHeadline);
+  const status = split?.status ?? null;
+  const headline = split?.text ?? null;
 
   let optionsStart = -1;
   for (const [index, line] of lines.entries()) {
@@ -179,7 +239,9 @@ export function parseAgentReport(markdown: string): AgentReport {
         .replaceAll(/\(recommended\)/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
-      if (text.length > 0) options.push({ number: options.length + 1, text, recommended });
+      if (text.length === 0) continue;
+      const parts = status === null ? { text, cost: null } : splitOptionCost(text);
+      options.push({ number: options.length + 1, ...parts, recommended });
     }
   }
 
@@ -188,15 +250,51 @@ export function parseAgentReport(markdown: string): AgentReport {
       !(headline !== null && index === firstIndex) &&
       !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd),
   );
-  return { headline, body: bodyLines.join("\n").trim(), options };
+  // Only a status word marks the new format, so an old reply with a rule or a label keeps its body.
+  if (status === null) {
+    return {
+      status,
+      headline,
+      fields: [],
+      body: bodyLines.join("\n").trim(),
+      details: null,
+      options,
+    };
+  }
+
+  const rule = firstRuleOutsideFence(bodyLines);
+  const mainLines = rule === -1 ? bodyLines : bodyLines.slice(0, rule);
+  const details =
+    rule === -1
+      ? ""
+      : bodyLines
+          .slice(rule + 1)
+          .join("\n")
+          .trim();
+  const fields: Array<AgentReport["fields"][number]> = [];
+  let bodyStart = 0;
+  for (; bodyStart < mainLines.length; bodyStart++) {
+    const line = mainLines[bodyStart]!;
+    if (line.trim().length === 0) continue;
+    const field = reportField(line);
+    if (field === null) break;
+    fields.push(field);
+  }
+  return {
+    status,
+    headline,
+    fields,
+    body: mainLines.slice(bodyStart).join("\n").trim(),
+    details: details.length === 0 ? null : details,
+    options,
+  };
 }
 
-export function inboxOptionReply(option: AgentReportOption): string {
+export function inboxOptionReply(option: Pick<AgentReportOption, "number" | "text">): string {
   return `Option ${option.number}: ${option.text}`;
 }
 
 const REPORT_TEXT_MAX_CHARS = 112;
-const FENCE = /^\s*(?:```|~~~)/;
 const LIST_MARK = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 const DROPPED_LINE = /^\s*(?:#{1,6}\s|\||(?:[-*_]\s*){3,}$)/;
 const SENTENCE = /^.*?[.!?…](?=\s|$)/;
@@ -237,15 +335,19 @@ function firstPlainParagraph(body: string): string {
   return paragraph.join(" ");
 }
 
-/** The headline and one plain line for a list row, each at most 112 characters. */
+/**
+ * The headline and one plain line for a list row, each at most 112 characters. The stored headline
+ * keeps its status word, because the list reads it with `splitReportStatus`.
+ */
 export function summarizeAgentReport(markdown: string): {
   readonly headline: string | null;
   readonly line: string;
 } {
-  const report = parseAgentReport(stripReplyTags(markdown));
+  const plain = stripReplyTags(markdown);
+  const rawHeadline = boldHeadline(plain.trimStart().split(/\r\n?|\n/, 1)[0] ?? "");
   const headline =
-    report.headline === null ? null : cutInboxLine(stripInlineMarkdown(report.headline)) || null;
+    rawHeadline === null ? null : cutInboxLine(stripInlineMarkdown(rawHeadline)) || null;
   if (headline !== null) return { headline, line: headline };
-  const paragraph = firstPlainParagraph(report.body);
+  const paragraph = firstPlainParagraph(parseAgentReport(plain).body);
   return { headline: null, line: cutInboxLine(SENTENCE.exec(paragraph)?.[0] ?? paragraph) };
 }
