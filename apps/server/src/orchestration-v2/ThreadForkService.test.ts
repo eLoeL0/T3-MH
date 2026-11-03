@@ -140,6 +140,7 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
     const sourceThread: OrchestrationV2AppThread = {
       ...makeSourceThread(),
       lastSnoozeWakeAt: snoozedAt,
+      ignoredAt: snoozedAt,
       pinnedAt: snoozedAt,
       pinOrderKey: "a0",
       activeOrderKey: "a1",
@@ -162,6 +163,7 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
     assert.isNull(result.targetThread.snoozedUntil);
     assert.isNull(result.targetThread.snoozedAt);
     assert.isNull(result.targetThread.lastSnoozeWakeAt);
+    assert.isNull(result.targetThread.ignoredAt);
     assert.isNull(result.targetThread.pinnedAt);
     assert.isNull(result.targetThread.pinOrderKey);
     assert.isNull(result.targetThread.activeOrderKey);

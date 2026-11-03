@@ -204,6 +204,8 @@ export const layer: Layer.Layer<
       "thread.unsettled",
       "thread.snoozed",
       "thread.unsnoozed",
+      "thread.ignored",
+      "thread.unignored",
       "thread.pinned",
       "thread.auto-settle-set",
       "thread.unpinned",
