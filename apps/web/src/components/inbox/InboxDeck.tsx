@@ -296,9 +296,16 @@ export function InboxDeck({
                 className="pointer-events-none absolute inset-0 z-10"
               />
             </div>
+            {/* The send toast hangs from here, into the corner the peeks leave free. */}
+            <div
+              data-inbox-toast-corner
+              aria-hidden
+              className="hidden h-0 w-(--inbox-aside) self-end @4xl:block"
+            />
+            {/* A fixed height, so the card does not grow as the peeks run out and the corner fits the toast. */}
             <div
               ref={peeksRef}
-              className="flex shrink-0 flex-col @4xl:mr-[calc(var(--inbox-aside)+0.75rem)]"
+              className="flex shrink-0 flex-col @4xl:mr-[calc(var(--inbox-aside)+0.75rem)] @4xl:min-h-9"
             >
               {peeks[0] ? (
                 <div className="relative z-10 -mt-4 flex h-11 origin-top scale-[0.96] items-end truncate rounded-b-2xl border border-t-0 border-foreground/10 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-b-2xl before:bg-linear-to-b before:from-black/8 before:to-accent/30 dark:border-white/15 dark:before:from-white/3 dark:before:to-white/10 px-5 pb-1.5 text-xs text-muted-foreground shadow-lg shadow-black/25 dark:shadow-black/60">
