@@ -32,6 +32,8 @@ export type ThreadToastData = {
   threadId?: ThreadId | null;
   leadingIcon?: ReactNode;
   tooltipStyle?: boolean;
+  /** One line, as wide as its anchor: title, then the action. */
+  fitAnchor?: boolean;
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   hideCopyButton?: boolean;
@@ -719,6 +721,7 @@ function AnchoredToasts() {
           .filter((toast) => shouldRenderThreadScopedToast(toast.data, activeThreadRef))
           .map((toast) => {
             const tooltipStyle = toast.data?.tooltipStyle ?? false;
+            const fitAnchor = toast.data?.fitAnchor ?? false;
             const positionerProps = toast.positionerProps;
             const bodyDescriptor = deriveToastBodyDescriptor(toast);
             const { stackedActionLayout, inlineContentEndPad } = bodyDescriptor;
@@ -729,7 +732,11 @@ function AnchoredToasts() {
 
             return (
               <Toast.Positioner
-                className="z-100 max-w-[min(--spacing(64),var(--available-width))]"
+                className={
+                  fitAnchor
+                    ? "z-100 w-(--anchor-width)"
+                    : "z-100 max-w-[min(--spacing(64),var(--available-width))]"
+                }
                 data-slot="toast-positioner"
                 key={toast.id}
                 sideOffset={positionerProps.sideOffset ?? 4}
@@ -746,6 +753,24 @@ function AnchoredToasts() {
                   {tooltipStyle ? (
                     <Toast.Content className="pointer-events-auto px-2 py-1">
                       <Toast.Title data-slot="toast-title" />
+                    </Toast.Content>
+                  ) : fitAnchor ? (
+                    <Toast.Content className="pointer-events-auto flex h-9 items-center gap-2 py-1.5 pr-1.5 pl-3">
+                      <Toast.Title
+                        className="min-w-0 flex-1 truncate font-medium"
+                        data-slot="toast-title"
+                      />
+                      {hasVisibleToastAction(toast.actionProps) ? (
+                        <Toast.Action
+                          className={cn(
+                            buttonVariants({ size: "xs", variant: "default" }),
+                            "shrink-0",
+                          )}
+                          data-slot="toast-action"
+                        >
+                          {toast.actionProps?.children}
+                        </Toast.Action>
+                      ) : null}
                     </Toast.Content>
                   ) : (
                     <>
