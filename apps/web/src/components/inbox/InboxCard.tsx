@@ -9,6 +9,7 @@ import {
 } from "@t3tools/shared/inbox";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
@@ -218,12 +219,13 @@ export function InboxCard(props: {
             ) : null}
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
               {model.status ? <ReportStatusBadge status={model.status} /> : null}
-              <h2 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">
+              <h2 className="line-clamp-3 min-w-0 text-2xl font-semibold tracking-tight text-foreground">
                 {model.headline}
               </h2>
               {model.headlineReliability ? (
                 <ChatMarkdown
                   inline
+                  className="w-auto"
                   text={model.headlineReliability}
                   cwd={model.cwd}
                   threadRef={threadRef}
@@ -410,14 +412,17 @@ export function InboxCard(props: {
                     onClick={() => props.onChoose(option)}
                     className={cn(
                       "flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent data-highlighted:bg-accent",
-                      option.recommended && "bg-success/10 ring-1 ring-success/40 ring-inset",
+                      option.recommended &&
+                        "bg-success/10 ring-1 ring-success/40 ring-inset hover:bg-success/20 aria-pressed:bg-success/20 data-highlighted:bg-success/20",
                     )}
                   >
                     <Kbd>{option.number}</Kbd>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="text-foreground">{option.label}</span>
+                      <span className="text-foreground">{stripReplyTags(option.label)}</span>
                       {option.description ? (
-                        <span className="text-xs text-muted-foreground">{option.description}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {stripReplyTags(option.description)}
+                        </span>
                       ) : null}
                     </span>
                     {highlighted ? (

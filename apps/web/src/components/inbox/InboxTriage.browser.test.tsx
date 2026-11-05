@@ -713,7 +713,7 @@ describe("Inbox page", () => {
         "**Decide: add a 2-second wait between API retries?** <sure proven>3 of 3 runs</sure>",
         "- **Cause:** retries are too fast",
         "## Decided myself\n- Added logging for failed requests",
-        "## Options\n1. Add the wait everywhere — about 10 min (recommended)\n2. Stop here",
+        "## Options\n1. Add the wait everywhere — about 10 min (recommended)\n2. Stop here — <sure untested>logging</sure> only",
       ].join("\n\n"),
     });
     const { screen } = await renderInbox(openSearch(rows[0]!));
@@ -727,6 +727,7 @@ describe("Inbox page", () => {
     await expect.element(page.getByText("API errors on sync", { exact: true })).toBeVisible();
     await expect.element(page.getByText("<sure proven>3 of 3 runs</sure>")).toBeVisible();
     await expect.element(page.getByText("about 10 min", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("[untested: logging] only", { exact: true })).toBeVisible();
 
     const decided = page.getByRole("button", { name: "I decided 1 thing myself" });
     await expect.element(decided).toBeVisible();
