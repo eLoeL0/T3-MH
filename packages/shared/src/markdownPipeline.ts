@@ -16,6 +16,7 @@ import {
 } from "./codexMarkdownDirectives.ts";
 import { isWindowsDrivePathHref, normalizeMarkdownLinkDestination } from "./markdownLinks.ts";
 import { THREAD_LINK_PROTOCOL } from "./threadLinks.ts";
+import { rehypeReplyFlows } from "./replyFlows.ts";
 import { rehypeReplyTags } from "./replyTags.ts";
 
 type MarkdownImageHastNode = {
@@ -189,6 +190,9 @@ const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "dataReplyTag",
       "dataReplyColor",
       "dataReplyStyles",
+      "dataReplyLevel",
+      "dataReplyMark",
+      "title",
     ],
     a: [...(defaultSchema.attributes?.a ?? []), "dataPullRequestAutolink"],
     img: [
@@ -314,6 +318,7 @@ export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   rehypePreserveBareAnchorPlaceholders,
   rehypeRawWhenPresent,
   rehypeReplyTags,
+  rehypeReplyFlows,
   rehypePreserveImageSourceMeta,
   [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
 ];

@@ -16,10 +16,16 @@ const REPLY_TAG_COLORS: ReadonlySet<string> = new Set([
 /** Plain styles the renderer draws; `b i s kbd` are native HTML the sanitizer already allows. */
 const REPLY_TAG_STYLES: ReadonlySet<string> = new Set(["hl", "grad", "rainbow", "dim", "u"]);
 
+/** Reliability levels for `<sure LEVEL>`, weakest first. */
+const RELIABILITY_LEVELS = ["concept", "unsure", "untested", "proven", "certain"] as const;
+
+const RELIABILITY_LEVEL_SET: ReadonlySet<string> = new Set(RELIABILITY_LEVELS);
+
 const REPLY_TAG_NAMES: ReadonlySet<string> = new Set([
   ...REPLY_TAG_COLORS,
   ...REPLY_TAG_STYLES,
   "badge",
+  "sure",
   "t",
   "text",
   "panel",
@@ -29,6 +35,11 @@ const REPLY_TAG_NAMES: ReadonlySet<string> = new Set([
   "kbd",
 ]);
 
+const SURE_TAG = new RegExp(
+  `<sure\\s+(${RELIABILITY_LEVELS.join("|")})\\s*>([\\s\\S]*?)(?:<\\/sure>|<\\/>)`,
+  "gi",
+);
+const SURE_OPEN = new RegExp(`^<sure\\s+(${RELIABILITY_LEVELS.join("|")})\\s*>$`, "i");
 const TAG = /<\/>|<(\/?)([A-Za-z][A-Za-z0-9]*)(?:\s[^<>]*)?>/g;
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 
@@ -102,15 +113,31 @@ function segmentsOf(markdown: string): Segment[] {
 /** Removes known reply tags and `</>` outside code, keeping their inner text. */
 export function stripReplyTags(text: string): string {
   if (!text.includes("<")) return text;
-  return segmentsOf(text)
+  // A pill whose evidence holds a code span opens and closes in different prose segments.
+  const open: Array<{ readonly name: string; readonly pill: boolean }> = [];
+  const close = (at: number) => (at !== -1 && open.splice(at).at(0)?.pill ? "]" : "");
+  const stripped = segmentsOf(text)
     .map((segment) =>
       segment.code
         ? segment.text
-        : segment.text.replace(TAG, (tag, _slash: string | undefined, name: string | undefined) =>
-            name === undefined || REPLY_TAG_NAMES.has(name.toLowerCase()) ? "" : tag,
-          ),
+        : segment.text
+            .replace(SURE_TAG, (_tag, level: string, evidence: string) =>
+              evidence.trim()
+                ? `[${level.toLowerCase()}: ${evidence.trim()}]`
+                : `[${level.toLowerCase()}]`,
+            )
+            .replace(TAG, (tag, slash: string | undefined, name: string | undefined) => {
+              if (name === undefined) return close(open.length - 1);
+              const lower = name.toLowerCase();
+              if (!REPLY_TAG_NAMES.has(lower)) return tag;
+              if (slash) return close(open.findLastIndex((entry) => entry.name === lower));
+              const level = lower === "sure" ? SURE_OPEN.exec(tag)?.[1] : undefined;
+              open.push({ name: lower, pill: level !== undefined });
+              return level === undefined ? "" : `[${level.toLowerCase()}: `;
+            }),
     )
     .join("");
+  return open.some((entry) => entry.pill) ? `${stripped}]` : stripped;
 }
 
 // A panel tag line must stand alone as an HTML block: a blank line on each side of it.
@@ -167,6 +194,7 @@ const T_TAG_STYLES = new Set(["bold", "italic", "underline", "strike", "dim"]);
 
 interface ReplyTagHastNode {
   type?: string;
+  value?: string;
   tagName?: string;
   properties?: Record<string, unknown>;
   children?: ReplyTagHastNode[];
@@ -195,6 +223,12 @@ function replyTagElement(
       properties: { dataReplyTag: "badge", dataReplyColor: color ?? "accent" },
     };
   }
+  if (name === "sure") {
+    const level = Object.keys(properties).find((key) => RELIABILITY_LEVEL_SET.has(key));
+    return level === undefined
+      ? null
+      : { tagName: "span", properties: { dataReplyTag: "sure", dataReplyLevel: level } };
+  }
   if (name === "t" || name === "text") {
     const styles = Object.keys(properties).filter((key) => T_TAG_STYLES.has(key));
     return {
@@ -220,6 +254,38 @@ function replyTagElement(
   return null;
 }
 
+function textOf(node: ReplyTagHastNode): string {
+  return node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("");
+}
+
+const MAX_PILL_EVIDENCE = 80;
+const NOT_PILL_CONTENT = new Set([
+  "a",
+  "p",
+  "div",
+  "ul",
+  "ol",
+  "li",
+  "pre",
+  "blockquote",
+  "table",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+]);
+
+function holdsLinkOrBlock(node: ReplyTagHastNode): boolean {
+  return (node.children ?? []).some(
+    (child) =>
+      (child.type === "element" && NOT_PILL_CONTENT.has(child.tagName ?? "")) ||
+      holdsLinkOrBlock(child),
+  );
+}
+
 /** Runs after `rehype-raw`: turns known reply tags into the spans and blocks the chat CSS styles. */
 export function rehypeReplyTags() {
   const visit = (node: ReplyTagHastNode) => {
@@ -228,6 +294,16 @@ export function rehypeReplyTags() {
       if (mapped) {
         node.tagName = mapped.tagName;
         node.properties = mapped.properties;
+        const level = mapped.properties.dataReplyLevel;
+        if (typeof level === "string") {
+          const evidence = textOf(node).trim();
+          if (evidence.length > MAX_PILL_EVIDENCE || holdsLinkOrBlock(node)) {
+            node.properties = {};
+          } else {
+            node.properties = { ...mapped.properties, ...(evidence ? { title: evidence } : {}) };
+            node.children = [{ type: "text", value: level }];
+          }
+        }
       }
     }
     node.children?.forEach(visit);
