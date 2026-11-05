@@ -17,7 +17,7 @@ const REPLY_TAG_COLORS: ReadonlySet<string> = new Set([
 const REPLY_TAG_STYLES: ReadonlySet<string> = new Set(["hl", "grad", "rainbow", "dim", "u"]);
 
 /** Reliability levels for `<sure LEVEL>`, weakest first. */
-const RELIABILITY_LEVELS = ["concept", "unsure", "untested", "proven", "certain"] as const;
+export const RELIABILITY_LEVELS = ["concept", "unsure", "untested", "proven", "certain"] as const;
 
 const RELIABILITY_LEVEL_SET: ReadonlySet<string> = new Set(RELIABILITY_LEVELS);
 

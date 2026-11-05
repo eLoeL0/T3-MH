@@ -32,9 +32,11 @@ once, and the rest start in order as slots free up. Change the limit in
 start with **Start now**, does not wait for a slot. A task that cannot start
 shows the reason in Needs you and waits for you to try again.
 
-Filed tasks ask the agent to start with a status word (Done, Decide, Blocked, or
-FYI) and a short bold summary, and to end with numbered options, so its answer
-fits on one card.
+Filed tasks ask the agent to ask you less. Its answer starts with a status word
+(Done, Decide, Blocked, or FYI) and a bold question or result that shows how sure
+it is, then a few short points, what it decided on its own, and numbered options
+with their costs, so it fits on one card. To reverse something it decided on its
+own, reply, for example "undo the timeout change".
 
 ## Answer a card
 
