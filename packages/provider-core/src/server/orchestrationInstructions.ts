@@ -32,7 +32,7 @@ T3 Code colors your Markdown replies. Tags add meaning colors:
 - A box around Markdown: \`<panel title="Next step" color="info">\` on its own line, the Markdown, then \`</panel>\` on its own line.
 - \`</>\` closes the innermost tag.
 - A line or list item with \` → \` draws as chips: \`App retries at once → server floods → ✗ 502\`. Marks \`✓ ✗ ⚠ ● ○\` color a chip, \`~~old~~ → new\` shows a swap, and a leading \`label: \` becomes a row key. Use one only when it replaces a sentence.
-- \`<sure LEVEL>evidence</sure>\` after a key claim shows how sure you are. Levels, weakest first: \`concept\` (an idea), \`unsure\` (partial evidence), \`untested\` (built, not run), \`proven\` (a named test or measurement passed), \`certain\` (checked end to end in the real app). Evidence sets the level: if you cannot name the test or check, use a lower level.
+- \`<sure LEVEL>evidence</sure>\` after the claim a decision rests on shows how sure you are. Use one or two per reply, never one per sentence. Levels, weakest first: \`concept\` (an idea), \`unsure\` (partial evidence), \`untested\` (built, not run), \`proven\` (a named test or measurement passed), \`certain\` (checked end to end in the real app). Evidence sets the level: if you cannot name the test or check, use a lower level.
 
 Colors are only these names: \`ok warn err info accent muted c1 c2 c3 c4 c5\`. No hex or other color names. Use tags in prose replies to the user only, never inside code, file contents, tool inputs, commit messages, or PR text. Color carries meaning, so use a few accents per reply. Plain Markdown already looks good.`,
 ];
