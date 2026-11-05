@@ -660,9 +660,11 @@ describe("parseAgentReport", () => {
     expect(report).toEqual({
       status: null,
       headline: "Ship the parser fix?",
+      headlineReliability: null,
       fields: [],
       body: "I fixed the parser. The tests pass.",
       details: null,
+      decided: [],
       options: [
         { number: 1, text: "Ship it", cost: null, recommended: true },
         { number: 2, text: "Change the error text first", cost: null, recommended: false },
