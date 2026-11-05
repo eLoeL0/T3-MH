@@ -23,7 +23,6 @@ import {
   inboxOptionReply,
   parseAgentReport,
 } from "@t3tools/shared/inbox";
-import { stripReplyTags } from "@t3tools/shared/replyTags";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 
@@ -134,15 +133,6 @@ function option(
 /** An answer whose option starts with "Merge" is stamped Merged, every other one Sent. */
 function sentOutcome(label: string): InboxOutcome {
   return label.startsWith("Merge") ? "merged" : "sent";
-}
-
-/** Reply tags on line one would hide the status word from the parser, as the list already strips them. */
-function withPlainHeadline(markdown: string): string {
-  const start = markdown.search(/\S/);
-  if (start === -1) return markdown;
-  const end = markdown.indexOf("\n", start);
-  const stop = end === -1 ? markdown.length : end;
-  return `${markdown.slice(0, start)}${stripReplyTags(markdown.slice(start, stop))}${markdown.slice(stop)}`;
 }
 
 function runMs(run: InboxRow["thread"]["latestRun"]): number | null {
@@ -272,8 +262,10 @@ export function useInboxCardModel(
             })),
           ),
     status: null,
+    headlineReliability: null,
     facts: NO_FACTS,
     fields: [],
+    decided: [],
     note: null,
     detail: null,
     body: null,
@@ -577,7 +569,7 @@ export function useInboxCardModel(
     }
     const lastMessage = projection?.turnItems.findLast((item) => item.type === "assistant_message");
     const report = parseAgentReport(
-      withPlainHeadline(lastMessage?.type === "assistant_message" ? lastMessage.text : ""),
+      lastMessage?.type === "assistant_message" ? lastMessage.text : "",
     );
     const pickOption = (entry: AgentReportOption) =>
       sendReply(inboxOptionReply(entry), `Option ${entry.number}`, sentOutcome(entry.text));
@@ -611,6 +603,8 @@ export function useInboxCardModel(
     return {
       status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
+      headlineReliability: report.headlineReliability,
+      decided: report.decided,
       facts: { filesChanged, runMs: runMs(thread.latestRun) },
       fields: report.fields,
       body: report.body.trim().length > 0 ? report.body : null,
