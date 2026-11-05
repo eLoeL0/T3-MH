@@ -2310,6 +2310,129 @@ code {
   vertical-align: 0.08em;
 }
 
+.chat-markdown:not([data-reply-style]) [data-reply-tag="sure"]::before {
+  content: "[";
+}
+.chat-markdown:not([data-reply-style]) [data-reply-tag="sure"]::after {
+  content: "]";
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="sure"] {
+  --reply-color: var(--reply-ok);
+  display: inline-block;
+  border: 1px solid color-mix(in oklch, var(--reply-color) 50%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--reply-color) 10%, transparent);
+  padding: 0.15em 0.75em;
+  color: var(--reply-color);
+  font-size: 0.75em;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: 0.08em;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="sure"]::before {
+  margin-inline-end: 0.35em;
+  font-size: 0.87em;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="concept"] {
+  --reply-color: var(--reply-c3);
+  border-style: dashed;
+  border-color: color-mix(in oklch, var(--reply-color) 55%, transparent);
+  background: color-mix(in oklch, var(--reply-color) 14%, transparent);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="concept"]::before {
+  content: "◇";
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="unsure"] {
+  --reply-color: var(--reply-warn);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="unsure"]::before {
+  content: "?";
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="untested"] {
+  --reply-color: var(--reply-info);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="untested"]::before {
+  content: "◐";
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="proven"]::before {
+  content: "✓";
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="certain"] {
+  border-width: 1.5px;
+  border-color: var(--reply-color);
+  background: color-mix(in oklch, var(--reply-color) 38%, transparent);
+  color: var(--foreground);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="sure"][data-reply-level="certain"]::before {
+  content: "✓✓";
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="flow"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+/* A flow is its own row, so the line break after it would add an empty line. */
+.chat-markdown[data-reply-style] [data-reply-tag="flow"] + br {
+  display: none;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="key"] {
+  flex: none;
+  width: 6.5rem;
+  overflow-wrap: anywhere;
+  color: var(--reply-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="chip"] {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--secondary);
+  padding: 3px 8px;
+  font-size: 12.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown[data-reply-style] [data-reply-tag="arrow"],
+.chat-markdown[data-reply-style] [data-reply-tag="note"] {
+  color: var(--reply-muted);
+}
+
+.chat-markdown[data-reply-style]
+  [data-reply-tag="chip"]:is(
+    [data-reply-mark="ok"],
+    [data-reply-mark="err"],
+    [data-reply-mark="warn"]
+  ) {
+  border-color: color-mix(in oklch, var(--reply-color) 45%, transparent);
+  color: var(--reply-color);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="chip"][data-reply-mark="ok"] {
+  --reply-color: var(--reply-ok);
+  background: color-mix(in oklch, var(--reply-color) 10%, transparent);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="chip"][data-reply-mark="err"] {
+  --reply-color: var(--reply-err);
+  background: color-mix(in oklch, var(--reply-color) 10%, transparent);
+}
+.chat-markdown[data-reply-style] [data-reply-tag="chip"][data-reply-mark="warn"] {
+  --reply-color: var(--reply-warn);
+}
+.chat-markdown[data-reply-style]
+  [data-reply-tag="chip"]:is([data-reply-mark="muted"], [data-reply-mark="struck"]) {
+  color: var(--reply-muted);
+}
+
 .chat-markdown[data-reply-style] [data-reply-tag="hl"] {
   border-radius: 0.1875rem;
   background: color-mix(in oklch, var(--reply-hl) var(--reply-hl-mix), transparent);

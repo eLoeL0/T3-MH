@@ -95,6 +95,8 @@ describe("T3 reply styling instructions", () => {
     );
     assert.include(styling, "<badge");
     assert.include(styling, "<panel");
+    assert.include(styling, "<sure LEVEL>evidence</sure>");
+    assert.include(styling, " → ");
     assert.match(styling ?? "", /never inside code/i);
   });
 });
