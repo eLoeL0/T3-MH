@@ -104,8 +104,9 @@ describe("parseAgentReport", () => {
         "",
         "## Options",
         "1. Add the wait everywhere (recommended): about 10 min",
-        "2. Change the wording first: tell me what to edit",
-        "3. Fix `a: b` now",
+        "2. Commit the README change and merge it into master in the main checkout (recommended), without a push",
+        "3. Change the wording first: tell me what to edit",
+        "4. Fix `a: b` now",
       ].join("\n"),
     );
     expect(report).toMatchObject({
@@ -119,20 +120,31 @@ describe("parseAgentReport", () => {
       { number: 1, text: "Add the wait everywhere", cost: "about 10 min", recommended: true },
       {
         number: 2,
+        text: "Commit the README change and merge it into master in the main checkout, without a push",
+        cost: null,
+        recommended: true,
+      },
+      {
+        number: 3,
         text: "Change the wording first",
         cost: "tell me what to edit",
         recommended: false,
       },
-      { number: 3, text: "Fix `a: b` now", cost: null, recommended: false },
+      { number: 4, text: "Fix `a: b` now", cost: null, recommended: false },
     ]);
   });
 
   it.each([
-    ["<sure proven>vp test</sure>.", "<sure proven>vp test</sure>"],
-    ["<sure proven>vp <ok>test</ok></sure>", "<sure proven>vp <ok>test</ok></sure>"],
-    ["<sure proven>p < 0.05</sure>", "<sure proven>p < 0.05</sure>"],
-  ])("keeps the headline and status when line one ends with %j", (tail, pill) => {
-    const markdown = `**Done: tests pass.** ${tail}\n\nMore.`;
+    ["**Done: tests pass.** <sure proven>vp test</sure>.", "<sure proven>vp test</sure>"],
+    [
+      "**Done: tests pass.** <sure proven>vp <ok>test</ok></sure>",
+      "<sure proven>vp <ok>test</ok></sure>",
+    ],
+    ["**Done: tests pass.** <sure proven>p < 0.05</sure>", "<sure proven>p < 0.05</sure>"],
+    ["**Done: tests pass. <sure proven>vp test</sure>**", "<sure proven>vp test</sure>"],
+    ["**Done: tests pass. <sure proven>vp test</>**", "<sure proven>vp test</>"],
+  ])("keeps the headline and status when line one is %j", (lineOne, pill) => {
+    const markdown = `${lineOne}\n\nMore.`;
     expect(parseAgentReport(markdown)).toMatchObject({
       status: "done",
       headline: "Tests pass.",

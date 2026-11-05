@@ -169,9 +169,10 @@ const MAX_REPORT_OPTIONS = 9;
 const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
 const DECIDED_HEADING = /^#{2,3}\s+decided myself\s*:?\s*$/i;
 const BULLET_LINE = /^\s*[-*+]\s+(.*)$/;
-// The last pill on the line: its evidence may hold tags or "<", but never another pill.
+// The last pill on the line, after the bold text or just inside its closing `**`. Its evidence
+// may hold tags or "<", but never another pill.
 const TRAILING_PILL = new RegExp(
-  `\\s*(<sure\\s+(?:${RELIABILITY_LEVELS.join("|")})\\s*>(?:(?!<sure\\s)[\\s\\S])*?(?:<\\/sure>|<\\/>))[.!?]*\\s*$`,
+  `\\s*(<sure\\s+(?:${RELIABILITY_LEVELS.join("|")})\\s*>(?:(?!<sure\\s)[\\s\\S])*?(?:<\\/sure>|<\\/>))[.!?]*(\\*\\*[.!?:;,…]*)?\\s*$`,
   "i",
 );
 const ANY_HEADING = /^#{1,6}\s/;
@@ -201,7 +202,8 @@ function readHeadlineLine(line: string): {
   readonly pill: string | null;
 } {
   const pill = TRAILING_PILL.exec(line);
-  const headline = boldHeadline(stripReplyTags(pill === null ? line : line.slice(0, pill.index)));
+  const rest = pill === null ? line : `${line.slice(0, pill.index)}${pill[2] ?? ""}`;
+  const headline = boldHeadline(stripReplyTags(rest));
   return { headline, pill: headline === null ? null : (pill?.[1] ?? null) };
 }
 
@@ -303,6 +305,7 @@ export function parseAgentReport(markdown: string): AgentReport {
       if (match === null || options.length >= MAX_REPORT_OPTIONS) continue;
       const recommended = RECOMMENDED.test(match[1]!);
       const text = match[1]!
+        .replaceAll(/\s*\(recommended\)(?=\s*[,.;:!?])/gi, "")
         .replaceAll(/\(recommended\)/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
