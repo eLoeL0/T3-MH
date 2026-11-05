@@ -352,6 +352,104 @@ it("maps reply tags to styled elements the sanitizer keeps", () => {
   ]);
 });
 
+it("maps a reliability pill to a span with its level and evidence", () => {
+  expect(replyTagElements("Done <sure proven>3 of 3 runs</sure>")).toMatchObject([
+    {
+      tagName: "span",
+      properties: { dataReplyTag: "sure", dataReplyLevel: "proven", title: "3 of 3 runs" },
+      text: "proven",
+    },
+  ]);
+  expect(replyTagElements("<sure maybe>x</sure>")).toEqual([]);
+  const evidence = "evidence ".repeat(10).trim();
+  expect(replyTagElements(`<ok>A <sure proven>${evidence}</sure></ok>`)).toMatchObject([
+    { properties: { dataReplyTag: "color" }, text: `A ${evidence}` },
+  ]);
+  expect(replyTagElements('A <sure proven>see <a href="https://x.dev">run</a></sure>')).toEqual([]);
+});
+
+it("turns an arrow line into chips with marks and a row key", () => {
+  const els = replyTagElements("errors: 12/hour → ✓ 0/hour");
+  expect(els.map((e) => [e.properties?.dataReplyTag, e.text, e.properties?.dataReplyMark])).toEqual(
+    [
+      ["flow", "errors: 12/hour → ✓ 0/hour", undefined],
+      ["key", "errors:", undefined],
+      ["chip", "12/hour", undefined],
+      ["arrow", "→", undefined],
+      ["chip", "✓ 0/hour", "ok"],
+    ],
+  );
+  expect(
+    replyTagElements("a → b\nlong prose line without any arrow\nc → ✗ d")
+      .filter((e) => e.properties?.dataReplyTag === "flow")
+      .map((e) => e.text),
+  ).toEqual(["a → b", "c → ✗ d"]);
+  expect(
+    replyTagElements("10:30 → 11:00").map((e) => [e.properties?.dataReplyTag, e.text]),
+  ).toEqual([
+    ["flow", "10:30 → 11:00"],
+    ["chip", "10:30"],
+    ["arrow", "→"],
+    ["chip", "11:00"],
+  ]);
+  expect(
+    replyTagElements("- **Cause:** retries fire early → server floods → ✗ 502").map((e) => [
+      e.properties?.dataReplyTag,
+      e.text,
+    ]),
+  ).toEqual([
+    ["flow", "Cause: retries fire early → server floods → ✗ 502"],
+    ["key", "Cause:"],
+    ["chip", "retries fire early"],
+    ["arrow", "→"],
+    ["chip", "server floods"],
+    ["arrow", "→"],
+    ["chip", "✗ 502"],
+  ]);
+});
+
+it("marks a struck segment and a list item flow", () => {
+  const els = replyTagElements("- ~~new library~~ → existing helper");
+  expect(
+    els
+      .filter((e) => e.properties?.dataReplyTag === "chip")
+      .map((e) => e.properties?.dataReplyMark),
+  ).toEqual(["struck", undefined]);
+
+  const noted =
+    "Long usage guide → one example call, plus a line on the attempt count (smaller change)";
+  expect(
+    replyTagElements(`- ~~${noted.replace("Long usage guide", "Long usage guide~~")}`).map((e) => [
+      e.properties?.dataReplyTag,
+      e.text,
+      e.properties?.dataReplyMark,
+    ]),
+  ).toEqual([
+    ["flow", noted, undefined],
+    ["chip", "Long usage guide", "struck"],
+    ["arrow", "→", undefined],
+    ["chip", "one example call, plus a line on the attempt count", undefined],
+    ["note", "(smaller change)", undefined],
+  ]);
+  expect(
+    replyTagElements(
+      "- ~~No delay~~ → exponential backoff, base 500 ms, to ease load on the slow server (a fixed delay also works, but it hits the server as steadily).",
+    )
+      .filter((e) => e.properties?.dataReplyTag === "note")
+      .map((e) => e.text),
+  ).toEqual(["(a fixed delay also works, but it hits the server as steadily)."]);
+});
+
+it("leaves prose, code spans and fences alone", () => {
+  expect(
+    replyTagElements(
+      "We moved from A → B because the old API was slow and the new one caches every result for an hour",
+    ),
+  ).toEqual([]);
+  expect(replyTagElements("Run `a → b` now")).toEqual([]);
+  expect(replyTagElements("```\na → b\n```")).toEqual([]);
+});
+
 it("maps a panel around Markdown to a titled block", () => {
   const [panel] = replyTagElements('<panel title="Next" color="c3">\n\n**hi**\n\n</panel>');
   expect(panel).toMatchObject({

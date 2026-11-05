@@ -9,12 +9,14 @@ import {
 } from "@t3tools/shared/inbox";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { cn } from "../../lib/utils";
 import type { InboxPageCommand } from "../../shortcuts/inboxCommands";
 import ChatMarkdown from "../ChatMarkdown";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -77,6 +79,8 @@ export interface InboxCardModel {
   /** The report's status word; a failed run shows as blocked. */
   readonly status: AgentReportStatus | null;
   readonly headline: string;
+  /** Raw `<sure …>` pill markup that ended the agent's line one. */
+  readonly headlineReliability: string | null;
   /** What the app knows about the latest run; null when it does not know. */
   readonly facts: { readonly filesChanged: number | null; readonly runMs: number | null };
   readonly fields: AgentReport["fields"];
@@ -87,6 +91,8 @@ export interface InboxCardModel {
   readonly body: string | null;
   /** Markdown below the report's `---` line, folded. */
   readonly details: string | null;
+  /** The choices the agent made without asking, shown folded and read-only. */
+  readonly decided: ReadonlyArray<string>;
   readonly cwd: string | undefined;
   readonly options: ReadonlyArray<InboxCardOption>;
   /** Enter submits a multi-select answer. */
@@ -170,6 +176,7 @@ export function InboxCard(props: {
   ].filter((fact) => fact !== null);
   const priority = thread.inbox?.priority ?? null;
   const modelName = formatModelSlugName(thread.modelSelection.model);
+  const asksQuestion = model.headline !== thread.title;
   const hint = (command: InboxPageCommand, text: string, when = true) => {
     const label = when ? keyLabel(keybindings, command) : null;
     return label === null ? null : `${label} ${text}`;
@@ -206,16 +213,35 @@ export function InboxCard(props: {
         className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col gap-4 rounded-2xl border border-foreground/10 isolate bg-background before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-2xl before:bg-accent/60 p-5 shadow-xl shadow-black/15 inset-shadow-2xs inset-shadow-white/5 dark:shadow-black/50"
       >
         <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
             {model.project ? (
-              <ProjectFavicon project={model.project} className="size-6 shrink-0" />
+              <ProjectFavicon project={model.project} className="mt-1 size-6 shrink-0" />
             ) : null}
-            <h2 className="min-w-0 text-2xl font-semibold tracking-tight text-foreground">
-              {thread.title}
-            </h2>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+              {model.status ? <ReportStatusBadge status={model.status} /> : null}
+              <h2 className="line-clamp-3 min-w-0 text-2xl font-semibold tracking-tight text-foreground">
+                {model.headline}
+              </h2>
+              {model.headlineReliability ? (
+                <ChatMarkdown
+                  inline
+                  className="w-auto"
+                  text={model.headlineReliability}
+                  cwd={model.cwd}
+                  threadRef={threadRef}
+                  environmentId={thread.environmentId}
+                  replyStyle
+                />
+              ) : null}
+            </div>
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
-            {[model.project?.title ?? null, thread.branch, modelName]
+            {[
+              asksQuestion ? thread.title : null,
+              model.project?.title ?? null,
+              thread.branch,
+              modelName,
+            ]
               .filter((part) => part !== null && part.length > 0)
               .map((part) => (
                 <span key={part} className="truncate after:ms-1.5 after:content-['·']">
@@ -255,18 +281,8 @@ export function InboxCard(props: {
           <InboxPromptBox history={model.prompts} />
         ) : null}
 
-        {model.headline !== thread.title || model.note || model.status || facts.length > 0 ? (
+        {model.note || facts.length > 0 ? (
           <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
-            {model.headline !== thread.title || model.status ? (
-              <div className="flex min-w-0 items-baseline gap-2">
-                {model.status ? <ReportStatusBadge status={model.status} /> : null}
-                {model.headline !== thread.title ? (
-                  <p className="min-w-0 text-base font-semibold text-foreground">
-                    {model.headline}
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
             {facts.length > 0 ? (
               <ul aria-label="Run facts" className="flex flex-wrap gap-1.5">
                 {facts.map((fact) => (
@@ -325,6 +341,28 @@ export function InboxCard(props: {
               />
             </div>
           ) : null}
+          {model.decided.length > 0 && !props.detailsHidden ? (
+            <Collapsible>
+              <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                <CollapsibleTrigger className="flex items-center gap-1 font-semibold hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>svg]:rotate-90">
+                  <ChevronRightIcon aria-hidden className="size-3.5" />
+                  {`I decided ${model.decided.length} ${model.decided.length === 1 ? "thing" : "things"} myself`}
+                </CollapsibleTrigger>
+                <span>{'· reply "undo …" to reverse'}</span>
+              </div>
+              <CollapsiblePanel>
+                <div className="min-w-0 pt-2 text-sm leading-relaxed">
+                  <ChatMarkdown
+                    text={model.decided.map((item) => `- ${item}`).join("\n")}
+                    cwd={model.cwd}
+                    threadRef={threadRef}
+                    environmentId={thread.environmentId}
+                    replyStyle
+                  />
+                </div>
+              </CollapsiblePanel>
+            </Collapsible>
+          ) : null}
           {model.details && !props.detailsHidden ? (
             <div className="border-t pt-2">
               <Collapsible>
@@ -372,13 +410,19 @@ export function InboxCard(props: {
                     aria-pressed={option.selected}
                     data-highlighted={highlighted ? "" : undefined}
                     onClick={() => props.onChoose(option)}
-                    className="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent data-highlighted:bg-accent"
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-accent data-highlighted:bg-accent",
+                      option.recommended &&
+                        "bg-success/10 ring-1 ring-success/40 ring-inset hover:bg-success/20 aria-pressed:bg-success/20 data-highlighted:bg-success/20",
+                    )}
                   >
                     <Kbd>{option.number}</Kbd>
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="text-foreground">{option.label}</span>
+                      <span className="text-foreground">{stripReplyTags(option.label)}</span>
                       {option.description ? (
-                        <span className="text-xs text-muted-foreground">{option.description}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {stripReplyTags(option.description)}
+                        </span>
                       ) : null}
                     </span>
                     {highlighted ? (

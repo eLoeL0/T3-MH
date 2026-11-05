@@ -706,6 +706,38 @@ describe("Inbox page", () => {
     await expect.element(page.getByRole("button", { name: "Details" })).not.toBeInTheDocument();
   });
 
+  it("the question is the title, with its pill, the thread title below, and a folded decided row", async () => {
+    const rows = [inboxRow("thread-a", "API errors on sync")];
+    setup(rows, {
+      "thread-a": [
+        "**Decide: add a 2-second wait between API retries?** <sure proven>3 of 3 runs</sure>",
+        "- **Cause:** retries are too fast",
+        "## Decided myself\n- Added logging for failed requests",
+        "## Options\n1. Add the wait everywhere — about 10 min (recommended)\n2. Stop here — <sure untested>logging</sure> only",
+      ].join("\n\n"),
+    });
+    const { screen } = await renderInbox(openSearch(rows[0]!));
+    await using _screen = screen;
+
+    await expect
+      .element(
+        page.getByRole("heading", { level: 2, name: "Add a 2-second wait between API retries?" }),
+      )
+      .toBeVisible();
+    await expect.element(page.getByText("API errors on sync", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("<sure proven>3 of 3 runs</sure>")).toBeVisible();
+    await expect.element(page.getByText("about 10 min", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("[untested: logging] only", { exact: true })).toBeVisible();
+
+    const decided = page.getByRole("button", { name: "I decided 1 thing myself" });
+    await expect.element(decided).toBeVisible();
+    await expect.element(page.getByText('· reply "undo …" to reverse')).toBeVisible();
+    const item = page.getByText("- Added logging for failed requests");
+    await expect.element(item).not.toBeInTheDocument();
+    await userEvent.click(decided);
+    await expect.element(item).toBeVisible();
+  });
+
   it("E marks the thread done and moves on, but never on an approval card", async () => {
     const rows = [
       inboxRow("thread-a", "First", { reason: "approval" }),

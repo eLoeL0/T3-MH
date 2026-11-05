@@ -1,4 +1,4 @@
-import { stripReplyTags } from "./replyTags.ts";
+import { RELIABILITY_LEVELS, stripReplyTags } from "./replyTags.ts";
 import type {
   OrchestrationMessageContext,
   OrchestrationV2InboxPriority,
@@ -78,17 +78,26 @@ export const INBOX_AGENT_BRIEF = `## Inbox task
 
 The user filed this task in the T3 Code Inbox. They do not watch you work. They read your last message as a card, among many other tasks, and answer it with one key. Work on your own until the task is done or you truly need them.
 
+Ask less. If one choice is clearly right, or a wrong choice is cheap to undo, make it and list it under "Decided myself". Stop for them only when the next step deletes data, pushes, publishes or spends money, when it is a product or taste call, when two real paths cost very different amounts, or when you are blocked.
+
 Your last message is the card:
-- Line one is bold, with nothing above it: no breadcrumb, header or status line, even if your instruction files ask for one. It starts with one status word: "Done:", "Decide:", "Blocked:" or "FYI:". The status word takes no color tag. It is the one thing they must say back. If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**" One sentence, under 15 words and 110 characters, no file names, no jargon.
-- Then up to three lines, each one sentence that starts with a label: "Did:" for what you did, "Found:" for what you measured or learned, "Risk:" for what could go wrong. Leave out "Risk:" if there is no risk. You may use reply color tags on the key words in these lines.
-- Deeper detail goes below a "---" line. The whole message stays under 200 words, with no headings and no bullets. Never give a number you did not measure.
+- Line one is bold, with nothing above it: no breadcrumb, header or status line, even if your instruction files ask for one. It starts with one status word: "Done:", "Decide:", "Blocked:" or "FYI:". The status word takes no color tag. One sentence, under 15 words and 110 characters, no file names, no jargon. If they must decide, it is the full question and makes sense alone, for example "**Decide: draft the plan for the API retry fix now?**" If nothing is left to decide, it says what happened, for example "**Done: the tests pass and nothing needs you.**"
+- End line one with a pill, on the same line, after the bold text: "**Decide: draft the plan for the API retry fix now?** <sure concept>idea only</sure>". Levels, weakest first: \`concept\` (an idea, nothing built), \`unsure\` (partial or conflicting evidence), \`untested\` (built, not run), \`proven\` (a test or measurement passed, name it), \`certain\` (checked end to end in the real app, say how). Evidence sets the level, not your feeling: if you cannot name the test or check, use a lower level. Add one after each key claim too.
+- Then 2 to 4 bullets, one fact each, each with a bold lead word, in plain words. Bad news first. Name every thing in full, never "step 2" or "the fix". No labels such as "Did:", "Found:" or "Risk:", no other headings, no tables, no file paths. You may use reply color tags on the key words. Never give a number you did not measure.
+- Use an arrow line where it replaces a sentence: "App retries at once → server floods → ✗ 502".
+- Deeper detail, if any, goes below a "---" line, where the card folds it. The whole message stays under 200 words.
+- If you made choices on your own, list them, one bullet each, in this section:
+
+## Decided myself
+- ~~new library~~ → existing helper (smaller change)
+
 - End with this section, in these words. Leave it out only when the task is finished and no next step is worth a key press:
 
 ## Options
-1. The move you would make (recommended)
-2. A real alternative
+1. Add the wait to all three sync jobs — one small change, I test all three (recommended)
+2. Fix only the login job now — faster, the other two keep failing
 
-Offer one to four options and mark exactly one "(recommended)". Each option is something you would start without another question. The options answer line one. An option may add its cost after " — ", for example "1. Drop the old column — cannot undo (recommended)".
+Offer one to four options and mark exactly one "(recommended)". Each option is a full action, never "Do it" or "Option A", then " — " and its cost or effect. Each option is something you would start without another question. The options answer line one.
 - If your run left a change on your branch that they have not approved, the usual options are:
 
 ## Options
@@ -143,17 +152,29 @@ export interface AgentReportOption {
 export interface AgentReport {
   readonly status: AgentReportStatus | null;
   readonly headline: string | null;
+  /** The raw `<sure …>…</sure>` pill that ends line one. */
+  readonly headlineReliability: string | null;
   readonly fields: ReadonlyArray<{
     readonly label: "Did" | "Found" | "Risk";
     readonly text: string;
   }>;
   readonly body: string;
   readonly details: string | null;
+  /** The bullets under `## Decided myself`: choices the agent made without asking. */
+  readonly decided: ReadonlyArray<string>;
   readonly options: ReadonlyArray<AgentReportOption>;
 }
 
 const MAX_REPORT_OPTIONS = 9;
 const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
+const DECIDED_HEADING = /^#{2,3}\s+decided myself\s*:?\s*$/i;
+const BULLET_LINE = /^\s*[-*+]\s+(.*)$/;
+// The last pill on the line, after the bold text or just inside its closing `**`. Its evidence
+// may hold tags or "<", but never another pill.
+const TRAILING_PILL = new RegExp(
+  `\\s*(<sure\\s+(?:${RELIABILITY_LEVELS.join("|")})\\s*>(?:(?!<sure\\s)[\\s\\S])*?(?:<\\/sure>|<\\/>))[.!?]*(\\*\\*[.!?:;,…]*)?\\s*$`,
+  "i",
+);
 const ANY_HEADING = /^#{1,6}\s/;
 const NUMBERED_LINE = /^\s*\d+[.)]\s+(.*)$/;
 const RECOMMENDED = /\(recommended\)/i;
@@ -175,6 +196,17 @@ function boldHeadline(line: string): string | null {
   return text.length === 0 ? null : text;
 }
 
+/** Line one as plain bold text, with the pill that ends it cut off. */
+function readHeadlineLine(line: string): {
+  readonly headline: string | null;
+  readonly pill: string | null;
+} {
+  const pill = TRAILING_PILL.exec(line);
+  const rest = pill === null ? line : `${line.slice(0, pill.index)}${pill[2] ?? ""}`;
+  const headline = boldHeadline(stripReplyTags(rest));
+  return { headline, pill: headline === null ? null : (pill?.[1] ?? null) };
+}
+
 /** Reads the status word from a parsed headline or from the headline stored on a thread shell. */
 export function splitReportStatus(headline: string): {
   readonly status: AgentReportStatus | null;
@@ -189,11 +221,45 @@ export function splitReportStatus(headline: string): {
   return { status: null, text: headline };
 }
 
+function colonOutsideCode(text: string): number {
+  let inCode = false;
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] === "`") inCode = !inCode;
+    else if (!inCode && text.startsWith(": ", index)) return index;
+  }
+  return -1;
+}
+
+/** The cost follows the first cost mark, or else the first `: ` outside a code span. */
 function splitOptionCost(text: string): { readonly text: string; readonly cost: string | null } {
-  const mark = text.indexOf(OPTION_COST_MARK);
-  return mark === -1
-    ? { text, cost: null }
-    : { text: text.slice(0, mark), cost: text.slice(mark + OPTION_COST_MARK.length) };
+  const dash = text.indexOf(OPTION_COST_MARK);
+  const [mark, width] = dash === -1 ? [colonOutsideCode(text), 2] : [dash, OPTION_COST_MARK.length];
+  const label = mark === -1 ? text : text.slice(0, mark).trim();
+  const cost = mark === -1 ? "" : text.slice(mark + width).trim();
+  return label.length === 0 ? { text, cost: null } : { text: label, cost: cost || null };
+}
+
+/** The list under `## Decided myself` ends before the first line that is neither blank nor a bullet. */
+function decidedSection(lines: ReadonlyArray<string>): {
+  readonly start: number;
+  readonly end: number;
+  readonly items: ReadonlyArray<string>;
+} | null {
+  const start = lines.findLastIndex((line) => DECIDED_HEADING.test(line.trim()));
+  if (start === -1) return null;
+  const items: string[] = [];
+  let end = start + 1;
+  for (let index = start + 1; index < lines.length; index++) {
+    const line = lines[index]!;
+    const item = BULLET_LINE.exec(line)?.[1]?.trim();
+    if (item === undefined) {
+      if (line.trim().length > 0) break;
+      continue;
+    }
+    if (item.length > 0) items.push(item);
+    end = index + 1;
+  }
+  return { start, end, items };
 }
 
 function reportField(line: string): AgentReport["fields"][number] | null {
@@ -215,10 +281,12 @@ function firstRuleOutsideFence(lines: ReadonlyArray<string>): number {
 export function parseAgentReport(markdown: string): AgentReport {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const firstIndex = lines.findIndex((line) => line.trim().length > 0);
-  const rawHeadline = firstIndex === -1 ? null : boldHeadline(lines[firstIndex]!);
-  const split = rawHeadline === null ? null : splitReportStatus(rawHeadline);
+  const first = firstIndex === -1 ? null : readHeadlineLine(lines[firstIndex]!);
+  const split = first?.headline == null ? null : splitReportStatus(first.headline);
   const status = split?.status ?? null;
-  const headline = split?.text ?? null;
+  const headline = split === null ? null : stripInlineMarkdown(split.text) || null;
+  const headlineReliability = headline === null ? null : (first?.pill ?? null);
+  const decided = decidedSection(lines);
 
   let optionsStart = -1;
   for (const [index, line] of lines.entries()) {
@@ -237,6 +305,7 @@ export function parseAgentReport(markdown: string): AgentReport {
       if (match === null || options.length >= MAX_REPORT_OPTIONS) continue;
       const recommended = RECOMMENDED.test(match[1]!);
       const text = match[1]!
+        .replaceAll(/\s*\(recommended\)(?=\s*[,.;:!?])/gi, "")
         .replaceAll(/\(recommended\)/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -249,18 +318,13 @@ export function parseAgentReport(markdown: string): AgentReport {
   const bodyLines = lines.filter(
     (_line, index) =>
       !(headline !== null && index === firstIndex) &&
-      !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd),
+      !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd) &&
+      !(decided !== null && index >= decided.start && index < decided.end),
   );
+  const shared = { status, headline, headlineReliability, decided: decided?.items ?? [], options };
   // Only a status word marks the new format, so an old reply with a rule or a label keeps its body.
   if (status === null) {
-    return {
-      status,
-      headline,
-      fields: [],
-      body: bodyLines.join("\n").trim(),
-      details: null,
-      options,
-    };
+    return { ...shared, fields: [], body: bodyLines.join("\n").trim(), details: null };
   }
 
   const rule = firstRuleOutsideFence(bodyLines);
@@ -282,12 +346,10 @@ export function parseAgentReport(markdown: string): AgentReport {
     fields.push(field);
   }
   return {
-    status,
-    headline,
+    ...shared,
     fields,
     body: mainLines.slice(bodyStart).join("\n").trim(),
     details: details.length === 0 ? null : details,
-    options,
   };
 }
 
@@ -345,7 +407,7 @@ export function summarizeAgentReport(markdown: string): {
   readonly line: string;
 } {
   const plain = stripReplyTags(markdown);
-  const rawHeadline = boldHeadline(plain.trimStart().split(/\r\n?|\n/, 1)[0] ?? "");
+  const rawHeadline = readHeadlineLine(markdown.trimStart().split(/\r\n?|\n/, 1)[0] ?? "").headline;
   const headline =
     rawHeadline === null ? null : cutInboxLine(stripInlineMarkdown(rawHeadline)) || null;
   if (headline !== null) return { headline, line: headline };
