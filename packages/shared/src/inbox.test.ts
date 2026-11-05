@@ -90,6 +90,69 @@ describe("parseAgentReport", () => {
     expect(report.details).toBe("One.\n\n---\n\nTwo.");
   });
 
+  it("cuts the pill off line one, reads the decided list, and keeps text after it in the body", () => {
+    const report = parseAgentReport(
+      [
+        "**Decide: add a 2-second wait to `retry`?** <sure proven>3 of 3 runs</sure>",
+        "",
+        "- **Cause:** retries are too fast",
+        "",
+        "## Decided myself",
+        "- ~~new library~~ → existing helper",
+        "",
+        "Also, the cache is stale.",
+        "",
+        "## Options",
+        "1. Add the wait everywhere (recommended): about 10 min",
+        "2. Commit the README change and merge it into master in the main checkout (recommended), without a push",
+        "3. Change the wording first: tell me what to edit",
+        "4. Fix `a: b` now",
+      ].join("\n"),
+    );
+    expect(report).toMatchObject({
+      status: "decide",
+      headline: "Add a 2-second wait to retry?",
+      headlineReliability: "<sure proven>3 of 3 runs</sure>",
+      decided: ["~~new library~~ → existing helper"],
+      body: "- **Cause:** retries are too fast\n\n\nAlso, the cache is stale.",
+    });
+    expect(report.options).toEqual([
+      { number: 1, text: "Add the wait everywhere", cost: "about 10 min", recommended: true },
+      {
+        number: 2,
+        text: "Commit the README change and merge it into master in the main checkout, without a push",
+        cost: null,
+        recommended: true,
+      },
+      {
+        number: 3,
+        text: "Change the wording first",
+        cost: "tell me what to edit",
+        recommended: false,
+      },
+      { number: 4, text: "Fix `a: b` now", cost: null, recommended: false },
+    ]);
+  });
+
+  it.each([
+    ["**Done: tests pass.** <sure proven>vp test</sure>.", "<sure proven>vp test</sure>"],
+    [
+      "**Done: tests pass.** <sure proven>vp <ok>test</ok></sure>",
+      "<sure proven>vp <ok>test</ok></sure>",
+    ],
+    ["**Done: tests pass.** <sure proven>p < 0.05</sure>", "<sure proven>p < 0.05</sure>"],
+    ["**Done: tests pass. <sure proven>vp test</sure>**", "<sure proven>vp test</sure>"],
+    ["**Done: tests pass. <sure proven>vp test</>**", "<sure proven>vp test</>"],
+  ])("keeps the headline and status when line one is %j", (lineOne, pill) => {
+    const markdown = `${lineOne}\n\nMore.`;
+    expect(parseAgentReport(markdown)).toMatchObject({
+      status: "done",
+      headline: "Tests pass.",
+      headlineReliability: pill,
+    });
+    expect(summarizeAgentReport(markdown).headline).toBe("Done: tests pass.");
+  });
+
   it("gives a report without a status word today's result", () => {
     const body = "Did: a.\n\n---\n\nTail.";
     const report = parseAgentReport(
@@ -121,6 +184,12 @@ describe("summarizeAgentReport", () => {
       headline: "Decide: push it?",
       line: "Decide: push it?",
     });
+  });
+
+  it("keeps the bold headline when a pill follows it", () => {
+    expect(
+      summarizeAgentReport("**Done: tests pass.** <sure proven>vp test</sure>\nMore.").headline,
+    ).toBe("Done: tests pass.");
   });
 
   it("drops reply tags from the headline", () => {
@@ -185,6 +254,29 @@ describe("inbox brief", () => {
     expect(INBOX_AGENT_BRIEF).toContain("1. Merge it (recommended)");
     expect(INBOX_AGENT_BRIEF).toContain("never push");
     expect(INBOX_AGENT_BRIEF).not.toContain("Ship it");
+  });
+
+  it("asks less, drops the field labels, and its examples parse into a card", () => {
+    expect(INBOX_AGENT_BRIEF).toContain("Ask less.");
+    expect(INBOX_AGENT_BRIEF).not.toMatch(/"Did:" for|no bullets/i);
+
+    const example = (from: string, to: string) => {
+      const start = INBOX_AGENT_BRIEF.indexOf(from);
+      return INBOX_AGENT_BRIEF.slice(start, INBOX_AGENT_BRIEF.indexOf(to, start)).trim();
+    };
+    const report = parseAgentReport(
+      [
+        example("**Decide: draft the plan for the API retry fix now?** <sure", '"'),
+        "- **Cause:** the retry fires before the server is up.",
+        example("## Decided myself", "\n\n- End"),
+        example("## Options\n1. Add", "\n\nOffer"),
+      ].join("\n\n"),
+    );
+    expect(report.status).toBe("decide");
+    expect(report.headlineReliability).not.toBeNull();
+    expect(report.decided).toHaveLength(1);
+    expect(report.options).toHaveLength(2);
+    expect(report.options.every((option) => option.cost !== null)).toBe(true);
   });
 
   it("names the base branch only when it is known", () => {

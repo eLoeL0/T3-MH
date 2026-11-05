@@ -19,8 +19,17 @@ describe("stripReplyTags", () => {
     ["Status <badge ok>PA", "Status PA"],
     ["half <bad", "half <bad"],
     ["a < b and c > d", "a < b and c > d"],
+    ["Fix works <sure proven>`vp test` passed</sure>.", "Fix works [proven: `vp test` passed]."],
   ])("strips %j", (input, expected) => {
     expect(stripReplyTags(input)).toBe(expected);
+  });
+
+  it("keeps the reliability level as plain text", () => {
+    expect(stripReplyTags("Fix works <sure proven>3 of 3 runs</sure>.")).toBe(
+      "Fix works [proven: 3 of 3 runs].",
+    );
+    expect(stripReplyTags("Idea <sure concept></sure>")).toBe("Idea [concept]");
+    expect(stripReplyTags("`<sure proven>x</sure>`")).toBe("`<sure proven>x</sure>`");
   });
 });
 
