@@ -668,7 +668,7 @@ describe("Inbox page", () => {
     expect(third?.querySelector("[data-slot='badge']")).toBeNull();
   });
 
-  it("a new-format report shows its status, run facts and fields, with Details folded", async () => {
+  it("a new-format report shows run facts and fields with Details folded, and no status chip on the card", async () => {
     const rows = [
       inboxRow("thread-a", "First", {
         run: { startedAt: "2026-11-03T10:00:00.000Z", completedAt: "2026-11-03T10:02:05.000Z" },
@@ -678,7 +678,9 @@ describe("Inbox page", () => {
     const { screen } = await renderInbox(openSearch(rows[0]!));
     await using _screen = screen;
 
-    await expect.element(page.getByText("Decide", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("article").getByText("Decide", { exact: true }))
+      .not.toBeInTheDocument();
     await expect.element(page.getByText("Drop the old column now?", { exact: true })).toBeVisible();
     await expect.element(page.getByText("2m 5s")).toBeVisible();
     await expect.element(page.getByText("Moved every read to the new column.")).toBeVisible();

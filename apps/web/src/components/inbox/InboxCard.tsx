@@ -218,7 +218,6 @@ export function InboxCard(props: {
               <ProjectFavicon project={model.project} className="mt-1 size-6 shrink-0" />
             ) : null}
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-              {model.status ? <ReportStatusBadge status={model.status} /> : null}
               <h2 className="line-clamp-3 min-w-0 text-2xl font-semibold tracking-tight text-foreground">
                 {model.headline}
               </h2>
