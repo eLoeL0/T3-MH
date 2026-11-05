@@ -41,8 +41,9 @@ own, reply, for example "undo the timeout change".
 ## Answer a card
 
 Press `Enter` on a row to open its card in place of the list. The card shows the
-status, the agent's bold headline, what it did, found, and risks, and its
-numbered options with what each one costs. Under the headline, the card shows
+status and the agent's question or result as the title, with a pill that shows
+how sure the agent is. Below it come a few short points, a folded list of what
+the agent decided on its own, and the numbered options with what each one costs. Under the headline, the card shows
 how many files the run changed and how long it took, when T3 Code knows them.
 The agent's deeper detail is folded under **Details**. A long message scrolls
 inside the card.

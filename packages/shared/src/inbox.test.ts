@@ -127,6 +127,20 @@ describe("parseAgentReport", () => {
     ]);
   });
 
+  it.each([
+    ["<sure proven>vp test</sure>.", "<sure proven>vp test</sure>"],
+    ["<sure proven>vp <ok>test</ok></sure>", "<sure proven>vp <ok>test</ok></sure>"],
+    ["<sure proven>p < 0.05</sure>", "<sure proven>p < 0.05</sure>"],
+  ])("keeps the headline and status when line one ends with %j", (tail, pill) => {
+    const markdown = `**Done: tests pass.** ${tail}\n\nMore.`;
+    expect(parseAgentReport(markdown)).toMatchObject({
+      status: "done",
+      headline: "Tests pass.",
+      headlineReliability: pill,
+    });
+    expect(summarizeAgentReport(markdown).headline).toBe("Done: tests pass.");
+  });
+
   it("gives a report without a status word today's result", () => {
     const body = "Did: a.\n\n---\n\nTail.";
     const report = parseAgentReport(
