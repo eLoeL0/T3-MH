@@ -169,8 +169,9 @@ const MAX_REPORT_OPTIONS = 9;
 const OPTIONS_HEADING = /^#{2,3}\s+options\s*:?\s*$/i;
 const DECIDED_HEADING = /^#{2,3}\s+decided myself\s*:?\s*$/i;
 const BULLET_LINE = /^\s*[-*+]\s+(.*)$/;
+// The last pill on the line: its evidence may hold tags or "<", but never another pill.
 const TRAILING_PILL = new RegExp(
-  `\\s*(<sure\\s+(?:${RELIABILITY_LEVELS.join("|")})\\s*>[^<]*(?:<\\/sure>|<\\/>))\\s*$`,
+  `\\s*(<sure\\s+(?:${RELIABILITY_LEVELS.join("|")})\\s*>(?:(?!<sure\\s)[\\s\\S])*?(?:<\\/sure>|<\\/>))[.!?]*\\s*$`,
   "i",
 );
 const ANY_HEADING = /^#{1,6}\s/;
