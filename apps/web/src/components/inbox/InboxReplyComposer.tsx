@@ -106,6 +106,11 @@ const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 const NO_SKILLS: ServerProvider["skills"] = [];
 const NO_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 const NO_IDS: ReadonlyArray<string> = [];
+// A reply keeps the thread's model, so it offers no model mentions.
+const NO_MODEL_MENTIONS: Parameters<typeof useComposerMenuItems>[0]["modelMentions"] = {
+  instanceEntries: [],
+  modelOptionsByInstance: new Map(),
+};
 
 /** Only skills and provider commands travel in a reply's text; the other menus edit thread state. */
 function replyTrigger(text: string, expandedCursor: number) {
@@ -195,7 +200,6 @@ export function InboxReplyComposer(props: {
     pullRequestProjectId: null,
     pullRequestRepository: null,
     threadPullRequests: undefined,
-    planModeUiEnabled: false,
     compactSlashCommandAvailable: false,
     sideChatAvailable: false,
     sideChatDisabledReason: null,
@@ -204,6 +208,8 @@ export function InboxReplyComposer(props: {
     selectedProviderSlashCommands: slashCommands,
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     questionAttachmentTarget: null,
+    freshSessionAvailable: false,
+    modelMentions: NO_MODEL_MENTIONS,
   });
   // `/model` changes the thread, which a reply cannot carry.
   const menuItems = menu.items.filter((item) => item.type !== "slash-command");
@@ -397,7 +403,6 @@ export function InboxReplyComposer(props: {
           models: providerEntry.models,
           modelOptions: thread.modelSelection.options,
           promptInjectionState: getComposerPromptInjectionState(messageText),
-          planModeEnabled: settings.planModeEnabled,
         })
       : null;
     const text = providerEntry
