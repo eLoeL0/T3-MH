@@ -7,6 +7,7 @@ import "./index.css";
 import { hasCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
+import { startGlassWallpaper } from "./glassWallpaper";
 import { AppRoot } from "./AppRoot";
 import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
 import { isMacPlatform } from "./lib/utils";
@@ -14,6 +15,7 @@ import { isMacPlatform } from "./lib/utils";
 // The macOS desktop window is transparent over native vibrancy; index.css paints the glass shell.
 if (isElectron && isMacPlatform(navigator.platform)) {
   document.documentElement.dataset.glassShell = "";
+  if (window.desktopBridge) startGlassWallpaper(window.desktopBridge);
 }
 
 const router = startAppServices();

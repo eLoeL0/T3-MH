@@ -1,5 +1,6 @@
 import type {
   DesktopBridge,
+  DesktopGlassWallpaperEvent,
   DesktopPreviewOpenLinkEvent,
   DesktopPreviewPointerEvent,
   DesktopPreviewRecordingInputEvent,
@@ -255,6 +256,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getWindowFullscreenState: () =>
     ipcRenderer.sendSync(IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL) === true,
   getWindowZoomFactor: () => webFrame.getZoomFactor(),
+  watchGlassWallpaper: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+      if (typeof event !== "object" || event === null) return;
+      listener(event as DesktopGlassWallpaperEvent);
+    };
+    ipcRenderer.on(IpcChannels.GLASS_WALLPAPER_EVENT_CHANNEL, wrappedListener);
+    void ipcRenderer.invoke(IpcChannels.WATCH_GLASS_WALLPAPER_CHANNEL);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.GLASS_WALLPAPER_EVENT_CHANNEL, wrappedListener);
+    };
+  },
   onWindowFullscreenStateChange: (listener) => {
     const wrappedListener = (_event: Electron.IpcRendererEvent, fullscreen: unknown) => {
       if (typeof fullscreen !== "boolean") return;
