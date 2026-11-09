@@ -3028,7 +3028,8 @@ code {
 html.dark[data-glass-shell] {
   --glass-shell-gap: 7px;
   --glass-shell-radius: 15px;
-  --glass-shell-tint: rgb(16 16 20 / 0.65);
+  --glass-shell-tint: rgb(16 16 20 / 0.8);
+  --glass-shell-smoke: rgb(14 14 17 / 0.9);
   --glass-shell-card: #0e0e11;
   --glass-shell-card-shadow: 0 14px 36px -6px rgb(0 0 0 / 0.5), 0 2px 6px -1px rgb(0 0 0 / 0.33);
   --glass-shell-card-edge:
@@ -3152,11 +3153,21 @@ html.dark[data-glass-shell] {
     content: none;
   }
 
+  /* Smoked chat card: its two full-size fills step aside so the glass shows faintly through. */
   & [data-chat-workspace] > [data-chat-column] > [data-chat-surface] {
     overflow: clip;
-    background-color: var(--glass-shell-card);
+    background-color: var(--glass-shell-smoke);
     background-image: var(--surface-grain);
     background-size: var(--surface-grain-size);
+  }
+
+  & [data-chat-surface] > [data-chat-header],
+  & [data-chat-surface] [data-workspace-area="conversation"] {
+    background-color: transparent;
+  }
+
+  & [data-chat-workspace] > [data-preview-panel-mode="inline"] {
+    background-color: var(--glass-shell-smoke);
   }
 
   /* The gap rides inside the collapsing grid row, so a closed drawer leaves no gap. */
