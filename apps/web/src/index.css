@@ -2901,15 +2901,20 @@ code {
   margin: 0;
 }
 
-@layer components {
-  .chat-composer-lane {
+@utility chat-composer-lane {
+  padding-inline-start: calc(
+    env(safe-area-inset-left) + 0.75rem + var(--chat-lane-inset-start, 0px)
+  );
+  padding-inline-end: calc(env(safe-area-inset-right) + 0.75rem + var(--chat-lane-inset-end, 0px));
+  @media (min-width: 640px) {
     padding-inline-start: calc(
-      env(safe-area-inset-left) + 0.75rem + var(--chat-lane-inset-start, 0px)
+      env(safe-area-inset-left) + 3rem + var(--chat-lane-inset-start, 0px)
     );
-    padding-inline-end: calc(
-      env(safe-area-inset-right) + 0.75rem + var(--chat-lane-inset-end, 0px)
-    );
+    padding-inline-end: calc(env(safe-area-inset-right) + 3rem + var(--chat-lane-inset-end, 0px));
   }
+}
+
+@layer components {
   [data-chat-canvas] .messages-timeline-scroll {
     padding-inline-start: calc(
       0.75rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
@@ -2924,12 +2929,6 @@ code {
     inset-inline-end: var(--chat-lane-inset-end, 0px);
   }
   @media (min-width: 640px) {
-    .chat-composer-lane {
-      padding-inline-start: calc(
-        env(safe-area-inset-left) + 3rem + var(--chat-lane-inset-start, 0px)
-      );
-      padding-inline-end: calc(env(safe-area-inset-right) + 3rem + var(--chat-lane-inset-end, 0px));
-    }
     [data-chat-canvas] .messages-timeline-scroll {
       padding-inline-start: calc(
         3rem + var(--chat-lane-inset-start, 0px) - var(--chat-timeline-gutter, 0px)
@@ -2945,4 +2944,215 @@ code {
 [data-workspace-area]:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
+}
+
+/* Panel motion: offcanvas sidebar contents and the terminal drawer card fade and slide with
+   their panel. Compositor-only properties, run only while panel animations are on. */
+[data-panel-animations="true"] [data-collapsible-mode="offcanvas"] [data-slot="sidebar-inner"],
+[data-panel-animations="true"] [data-terminal-drawer-frame] [data-terminal-owner="drawer"] {
+  transition-property: opacity, transform;
+  transition-duration: var(--panel-animation-duration);
+  transition-timing-function: var(--ease-drawer);
+}
+
+[data-collapsible="offcanvas"] [data-slot="sidebar-inner"] {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+[data-terminal-drawer-frame="closed"] [data-terminal-owner="drawer"] {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+[data-panel-animations="true"] [data-terminal-drawer-frame="open"] [data-terminal-owner="drawer"] {
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Glass shell: the macOS desktop window in dark appearance. The window is transparent over
+   native vibrancy (WindowServer blurs the wallpaper for free, so no backdrop-filter here). The
+   sidebar sits on the tinted glass, and the main content floats above it as opaque cards. The
+   thread view splits into separate chat, terminal and right panel cards. Light mode keeps the
+   opaque html and body that index.html and useTheme paint. */
+html.dark[data-glass-shell] {
+  --glass-shell-gap: 7px;
+  --glass-shell-radius: 15px;
+  --glass-shell-tint: rgb(16 16 20 / 0.65);
+  --glass-shell-card: #0e0e11;
+  --glass-shell-card-shadow: 0 14px 36px -6px rgb(0 0 0 / 0.5), 0 2px 6px -1px rgb(0 0 0 / 0.33);
+  --glass-shell-card-edge:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --glass-shell-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.07'/%3E%3C/svg%3E");
+  /* useTheme writes an opaque inline background on html and body. */
+  background: transparent !important;
+
+  & body {
+    background-color: var(--glass-shell-tint) !important;
+    background-image: var(--glass-shell-grain);
+    background-size: 256px 256px;
+  }
+
+  & [data-app-sidebar] {
+    --sidebar: transparent;
+    --sidebar-stage-fade: transparent;
+    --sidebar-control-surface: rgb(255 255 255 / 0.05);
+    --sidebar-row-hover: rgb(255 255 255 / 0.06);
+    --sidebar-row-active: rgb(255 255 255 / 0.11);
+    --sidebar-row-selected: rgb(255 255 255 / 0.09);
+    border-color: transparent;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+
+  & [data-app-sidebar] [data-slot="sidebar-inner"] {
+    background-image: none;
+  }
+
+  /* Header controls center on the traffic lights (y = 26px) inside a card that starts 7px down. */
+  & [data-slot="sidebar"] ~ [data-slot="sidebar-inset"] {
+    --background: var(--glass-shell-card);
+    --workspace-topbar-height: 38px;
+    --workspace-controls-top: var(--glass-shell-gap);
+  }
+
+  & [data-slot="sidebar-inset"] [data-workspace-titlebar-controls].absolute {
+    top: 0;
+  }
+
+  & [data-slot="sidebar"] ~ [data-slot="sidebar-inset"]:not([data-glass-split]),
+  & [data-glass-split] > [data-slot="sidebar-inset"] {
+    height: calc(100dvh - 2 * var(--glass-shell-gap));
+    min-height: 0;
+    margin: var(--glass-shell-gap) var(--glass-shell-gap) var(--glass-shell-gap) 0;
+    overflow: hidden;
+    border-radius: var(--glass-shell-radius);
+    box-shadow: var(--glass-shell-card-shadow);
+  }
+
+  &
+    [data-slot="sidebar"][data-state="collapsed"]
+    ~ [data-slot="sidebar-inset"]:not([data-glass-split]),
+  &
+    [data-slot="sidebar"][data-state="collapsed"]
+    ~ [data-glass-split]
+    > [data-slot="sidebar-inset"] {
+    margin-left: var(--glass-shell-gap);
+  }
+
+  & [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-glass-split] {
+    background: transparent;
+  }
+
+  & [data-glass-split] [data-chat-workspace] {
+    padding: var(--glass-shell-gap) var(--glass-shell-gap) var(--glass-shell-gap) 0;
+    background: transparent;
+  }
+
+  & [data-slot="sidebar"][data-state="collapsed"] ~ [data-glass-split] [data-chat-workspace] {
+    padding-left: var(--glass-shell-gap);
+  }
+
+  /* The cards clip their own content, so the column lets their shadows reach the gaps. */
+  & [data-chat-workspace] > [data-chat-column-maximized-away="false"] {
+    overflow: visible;
+  }
+
+  & [data-chat-workspace] > [data-chat-column] > [data-chat-surface],
+  &
+    [data-chat-workspace]
+    > [data-chat-column]
+    > [data-terminal-drawer-frame]
+    [data-terminal-owner="drawer"],
+  & [data-chat-workspace] > [data-preview-panel-mode="inline"] {
+    position: relative;
+    border-radius: var(--glass-shell-radius);
+    box-shadow: var(--glass-shell-card-shadow);
+  }
+
+  & [data-slot="sidebar"] ~ [data-slot="sidebar-inset"]::after,
+  & [data-glass-split] > [data-slot="sidebar-inset"]::after,
+  & [data-chat-workspace] > [data-chat-column] > [data-chat-surface]::after,
+  &
+    [data-chat-workspace]
+    > [data-chat-column]
+    > [data-terminal-drawer-frame]
+    [data-terminal-owner="drawer"]::after,
+  &
+    [data-chat-workspace]
+    > [data-preview-panel-mode="inline"]:not([data-workspace-unavailable])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--glass-shell-card-edge);
+    pointer-events: none;
+  }
+
+  & [data-slot="sidebar"] ~ [data-slot="sidebar-inset"][data-glass-split]::after {
+    content: none;
+  }
+
+  & [data-chat-workspace] > [data-chat-column] > [data-chat-surface] {
+    overflow: clip;
+    background-color: var(--glass-shell-card);
+    background-image: var(--surface-grain);
+    background-size: var(--surface-grain-size);
+  }
+
+  /* The gap rides inside the collapsing grid row, so a closed drawer leaves no gap. */
+  & [data-chat-workspace] > [data-chat-column] > [data-terminal-drawer-frame] > div {
+    padding-top: var(--glass-shell-gap);
+  }
+
+  & [data-chat-workspace] > [data-chat-column] > [data-terminal-drawer-frame="open"],
+  & [data-chat-workspace] > [data-chat-column] > [data-terminal-drawer-frame="open"] > div {
+    overflow-clip-margin: var(--glass-shell-gap);
+  }
+
+  &
+    [data-chat-workspace]
+    > [data-chat-column]
+    > [data-terminal-drawer-frame]
+    [data-terminal-owner="drawer"] {
+    border-top-width: 0;
+  }
+
+  & [data-chat-workspace] > [data-preview-panel-mode="inline"] {
+    margin-left: var(--glass-shell-gap);
+    border-left-width: 0;
+
+    & > div:not([role="separator"]) {
+      overflow: clip;
+      border-radius: inherit;
+    }
+
+    & > [role="separator"] {
+      left: calc(-1 * var(--glass-shell-gap));
+      width: var(--glass-shell-gap);
+    }
+  }
+
+  & [data-chat-workspace] > [data-preview-panel-mode="inline"][data-workspace-unavailable],
+  &
+    [data-chat-workspace]
+    > [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"] {
+    margin-left: 0;
+  }
+
+  & [data-chat-workspace] > [data-preview-panel-mode="inline"][data-workspace-unavailable] {
+    box-shadow: none;
+  }
+
+  & [data-panel-animations="true"] [data-chat-workspace] > [data-preview-panel-mode="inline"] {
+    transition-property: width, margin-left;
+  }
+
+  & [data-panel-animations="true"] [data-slot="sidebar"] ~ [data-slot="sidebar-inset"],
+  & [data-panel-animations="true"] [data-glass-split] [data-chat-workspace] {
+    transition-property: margin-left, padding-left;
+    transition-duration: var(--panel-animation-duration);
+    transition-timing-function: var(--ease-drawer);
+  }
 }
