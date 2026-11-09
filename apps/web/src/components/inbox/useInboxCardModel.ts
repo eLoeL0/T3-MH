@@ -28,8 +28,7 @@ import { useState } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { newMessageId } from "../../lib/utils";
-import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
-import { findLatestProposedPlan } from "../../session-logic";
+import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 import {
   useEnvironmentSupportsThreadIgnore,
   useProject,
@@ -545,18 +544,21 @@ export function useInboxCardModel(
   function reportCard() {
     if (row === null || thread === null) return { headline: "" };
     if (row.reason === "plan") {
-      const plan = findLatestProposedPlan(projection, thread.latestRun?.runId ?? null);
-      if (plan !== null) {
+      const latestRunId = thread.latestRun?.runId ?? null;
+      const plans = (projection?.plans ?? []).flatMap((entry) =>
+        entry.kind === "proposed_plan" ? [entry] : [],
+      );
+      const plan = plans.findLast((entry) => entry.runId === latestRunId) ?? plans.at(-1);
+      if (plan !== undefined) {
         return {
           headline: "The plan is ready",
-          body: plan.planMarkdown,
+          body: plan.markdown,
           options: numbered([
             option(
               "Implement the plan",
               () =>
                 sendReply(
-                  resolvePlanFollowUpSubmission({ draftText: "", planMarkdown: plan.planMarkdown })
-                    .text,
+                  `${PLAN_IMPLEMENTATION_PROMPT_PREFIX}${plan.markdown.trim()}`,
                   "Option 1",
                   "sent",
                   { planId: plan.id },

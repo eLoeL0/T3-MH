@@ -24,10 +24,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { vcsEnvironment } from "../../state/vcs";
 import { DEFAULT_INTERACTION_MODE, type Project } from "../../types";
-import {
-  resolveComposerInteractionMode,
-  resolveComposerProviderSelection,
-} from "../ChatView.logic";
+import { resolveComposerProviderSelection } from "../ChatView.logic";
 import { getComposerProviderState } from "../chat/composerProviderState";
 import { resolveCompatibleRuntimeMode } from "../chat/runtimeModeConfig";
 import { useEnvironmentLookups, useSortedProjectGroups } from "../CommandPaletteLookups";
@@ -86,7 +83,6 @@ function resolveNewThreadDefaults(
     model: modelState.selectedModel,
     models: entry.models,
     modelOptions: modelState.modelOptions?.[instanceId],
-    planModeEnabled: settings.planModeEnabled,
   });
   return {
     modelSelection: createModelSelection(
@@ -98,11 +94,7 @@ function resolveNewThreadDefaults(
       projectSettings.defaultRuntimeMode,
       entry.snapshot.supportedRuntimeModes,
     ).mode,
-    interactionMode: resolveComposerInteractionMode({
-      planModeEnabled: settings.planModeEnabled,
-      provider: entry.snapshot,
-      interactionMode: DEFAULT_INTERACTION_MODE,
-    }).interactionMode,
+    interactionMode: DEFAULT_INTERACTION_MODE,
   };
 }
 
