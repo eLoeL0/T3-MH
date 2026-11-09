@@ -9,6 +9,12 @@ import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
 import { clearChunkReloadGuard, reloadOnceForChunkLoadError } from "./lib/chunkReloadGuard";
+import { isMacPlatform } from "./lib/utils";
+
+// The macOS desktop window is transparent over native vibrancy; index.css paints the glass shell.
+if (isElectron && isMacPlatform(navigator.platform)) {
+  document.documentElement.dataset.glassShell = "";
+}
 
 const router = startAppServices();
 

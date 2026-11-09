@@ -145,7 +145,9 @@ export function ThreadRouteView({
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
-  if (routeKey !== null && isGridActive({ open: gridOpen, shownKeys: shownGridKeys, routeKey })) {
+  const gridActive =
+    routeKey !== null && isGridActive({ open: gridOpen, shownKeys: shownGridKeys, routeKey });
+  if (gridActive) {
     view = <SessionGridView focusedKey={routeKey} background={background} />;
   } else if (target.kind === "draft") {
     if (
@@ -219,6 +221,7 @@ export function ThreadRouteView({
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
+      data-glass-split={view !== null && !gridActive ? "" : undefined}
     >
       <BackgroundThreadContext value={background}>{view}</BackgroundThreadContext>
       {background ? null : redirect}
