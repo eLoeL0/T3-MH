@@ -37,6 +37,22 @@ export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
   | { readonly state: "up" };
 
+export interface DesktopScreenRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Bounds are in screen DIP. A null wallpaper means the native vibrancy should show instead. */
+export type DesktopGlassWallpaperEvent =
+  | { readonly type: "wallpaper"; readonly dataUrl: string | null }
+  | {
+      readonly type: "geometry";
+      readonly display: DesktopScreenRect;
+      readonly window: DesktopScreenRect;
+    };
+
 export interface ContextMenuItemSchemaType {
   readonly id: string;
   readonly label: string;
@@ -1134,6 +1150,8 @@ export interface DesktopBridge {
   getWindowFullscreenState: () => boolean;
   onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;
   getWindowZoomFactor: () => number;
+  /** macOS: streams the desktop wallpaper and window placement for the glass shell. */
+  watchGlassWallpaper: (listener: (event: DesktopGlassWallpaperEvent) => void) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (
