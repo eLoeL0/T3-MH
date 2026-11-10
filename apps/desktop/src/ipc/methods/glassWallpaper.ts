@@ -1,5 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Asks System Events for the desktop picture with a short-lived osascript.
+// @effect-diagnostics nodeBuiltinImport:off -- Asks System Events for the desktop picture and decodes it with short-lived osascripts.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import type { DesktopGlassWallpaperEvent } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -17,7 +20,35 @@ const STILL_IMAGE_EXTENSIONS = new Set(["heic", "heif", "jpg", "jpeg", "png", "t
 const LOOKUP_SCRIPT = 'tell application "System Events" to get picture of current desktop';
 const LOOKUP_TIMEOUT_MS = 5_000;
 const MAX_WALLPAPER_SIDE = 3_200;
-const WALLPAPER_JPEG_QUALITY = 85;
+// A macOS light/dark wallpaper is one HEIC whose apple_desktop:apr plist maps l and d to image
+// indexes. QuickLook only decodes the primary (light) image, so ImageIO picks the one the desktop
+// shows. The JPEG keeps the Display P3 profile that the menu bar's wallpaper is drawn in.
+const DECODE_SCRIPT = `
+ObjC.import("ImageIO");
+function run([path, out, maxSide]) {
+  const source = $.CGImageSourceCreateWithURL($.NSURL.fileURLWithPath(path), null);
+  if (!source) throw new Error("unreadable image");
+  let index = $.CGImageSourceGetPrimaryImageIndex(source);
+  const metadata = $.CGImageSourceCopyMetadataAtIndex(source, 0, null);
+  const aprRef = metadata && $.CGImageMetadataCopyStringValueWithPath(metadata, null, $("apple_desktop:apr"));
+  if (aprRef) {
+    const data = $.NSData.alloc.initWithBase64EncodedStringOptions(ObjC.castRefToObject(aprRef), 0);
+    const plist = $.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, null);
+    const dark = ObjC.unwrap($.NSUserDefaults.standardUserDefaults.stringForKey("AppleInterfaceStyle")) === "Dark";
+    const variant = plist.isNil() ? null : plist.objectForKey(dark ? "d" : "l");
+    if (variant && !variant.isNil()) index = variant.intValue;
+  }
+  const options = $.NSDictionary.dictionaryWithObjectsForKeys(
+    $([true, Number(maxSide), true]),
+    $(["kCGImageSourceCreateThumbnailFromImageAlways", "kCGImageSourceThumbnailMaxPixelSize", "kCGImageSourceCreateThumbnailWithTransform"]),
+  );
+  const image = $.CGImageSourceCreateThumbnailAtIndex(source, index, options);
+  const destination = $.CGImageDestinationCreateWithURL($.NSURL.fileURLWithPath(out), $("public.jpeg"), 1, null);
+  if (!image || !destination) throw new Error("image decode failed");
+  $.CGImageDestinationAddImage(destination, image, null);
+  if (!$.CGImageDestinationFinalize(destination)) throw new Error("jpeg write failed");
+}`;
+const DECODE_TIMEOUT_MS = 15_000;
 
 const { logWarning } = makeComponentLogger("glass-wallpaper");
 
@@ -66,22 +97,49 @@ export const readWallpaperPath = Effect.fn("desktop.glassWallpaper.readPath")(fu
   return path;
 });
 
+function runWallpaperDecode(path: string, out: string, maxSide: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    NodeChildProcess.execFile(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", DECODE_SCRIPT, path, out, String(maxSide)],
+      { timeout: DECODE_TIMEOUT_MS, maxBuffer: 64 * 1024 },
+      (error) => {
+        if (error) reject(error);
+        else resolve();
+      },
+    );
+  });
+}
+
 const encodeWallpaper = Effect.fn("desktop.glassWallpaper.encode")(function* (
+  fs: FileSystem.FileSystem,
   path: string,
   display: Electron.Display,
 ) {
-  // QuickLook decodes HEIC, which createFromPath cannot, and renders at the screen scale factor.
-  const side = Math.ceil(
-    Math.min(MAX_WALLPAPER_SIDE, Math.max(display.size.width, display.size.height)) / 2,
+  // The unblurred top edge meets the menu bar, so it decodes at the display's pixel size.
+  const maxSide = Math.ceil(
+    Math.min(
+      MAX_WALLPAPER_SIDE,
+      Math.max(display.size.width, display.size.height) * display.scaleFactor,
+    ),
   );
-  const image = yield* Effect.tryPromise({
-    try: () => Electron.nativeImage.createThumbnailFromPath(path, { width: side, height: side }),
+  const out = NodePath.join(NodeOS.tmpdir(), `t3-glass-wallpaper-${NodeCrypto.randomUUID()}.jpg`);
+  const decode = Effect.tryPromise({
+    try: () => runWallpaperDecode(path, out, maxSide),
     catch: (cause) => new GlassWallpaperError({ reason: "wallpaper decode failed", cause }),
   });
-  if (image.isEmpty()) {
-    return yield* new GlassWallpaperError({ reason: "wallpaper decoded empty" });
-  }
-  return `data:image/jpeg;base64,${image.toJPEG(WALLPAPER_JPEG_QUALITY).toString("base64")}`;
+  const read = fs
+    .readFile(out)
+    .pipe(
+      Effect.mapError(
+        (cause) => new GlassWallpaperError({ reason: "decoded wallpaper unreadable", cause }),
+      ),
+    );
+  const bytes = yield* decode.pipe(
+    Effect.andThen(read),
+    Effect.ensuring(fs.remove(out, { force: true }).pipe(Effect.ignore)),
+  );
+  return `data:image/jpeg;base64,${Buffer.from(bytes).toString("base64")}`;
 });
 
 export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpaper")(function* () {
@@ -136,7 +194,7 @@ export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpape
         onSome: (date) => date.getTime(),
       });
       if (window.isDestroyed() || (shown?.path === path && shown.mtimeMs === mtimeMs)) return;
-      const dataUrl = yield* encodeWallpaper(path, currentDisplay());
+      const dataUrl = yield* encodeWallpaper(fs, path, currentDisplay());
       shown = { path, mtimeMs };
       lastFailure = null;
       send({ type: "wallpaper", dataUrl });
@@ -169,8 +227,18 @@ export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpape
       queueRefresh();
     };
 
+    // The desktop swaps a light/dark wallpaper's image on an appearance change; the file stays.
+    const appearanceSubscription = Electron.systemPreferences.subscribeNotification(
+      "AppleInterfaceThemeChangedNotification",
+      () => {
+        shown = null;
+        queueRefresh();
+      },
+    );
+
     const detach = () => {
       detachByContentsId.delete(contents.id);
+      Electron.systemPreferences.unsubscribeNotification(appearanceSubscription);
       window.removeListener("move", queueGeometry);
       window.removeListener("resize", queueGeometry);
       window.removeListener("focus", queueRefresh);
