@@ -221,7 +221,7 @@ export function ThreadRouteView({
     <SidebarInset
       className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
       inert={background}
-      data-glass-split={view !== null && !gridActive ? "" : undefined}
+      data-glass-split={view !== null ? "" : undefined}
     >
       <BackgroundThreadContext value={background}>{view}</BackgroundThreadContext>
       {background ? null : redirect}

@@ -113,7 +113,7 @@ export function SessionGridView({
   const stableKeys = shown.toSorted();
 
   return (
-    <div className="flex size-full min-h-0 min-w-0 flex-col bg-background">
+    <div className="flex size-full min-h-0 min-w-0 flex-col bg-background" data-session-grid>
       <div
         className={cn(
           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2",
@@ -141,6 +141,7 @@ export function SessionGridView({
       >
         <div
           className="grid min-h-0 flex-1 gap-2 overflow-auto p-2"
+          data-session-grid-panes
           style={{
             gridTemplateColumns: `repeat(${layout.tracks}, minmax(${Math.ceil((MIN_PANE_WIDTH_PX - (narrowestSpan - 1) * PANE_GAP_PX) / narrowestSpan)}px, 1fr))`,
             gridTemplateRows: `repeat(${layout.rows}, minmax(${MIN_PANE_HEIGHT_PX}px, 1fr))`,
