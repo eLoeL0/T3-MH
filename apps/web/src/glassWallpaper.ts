@@ -93,7 +93,11 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
   layer.dataset.glassWallpaperLayer = "";
   layer.setAttribute("aria-hidden", "true");
   const picture = makeLayerPart("image");
-  layer.append(picture, makeLayerPart("tint"), makeLayerPart("grain"), makeLayerPart("rim"));
+  // The unblurred wallpaper under a top fade, so the window top meets the menu bar seamlessly.
+  const sharp = makeLayerPart("sharp");
+  const sharpPicture = document.createElement("div");
+  sharp.append(sharpPicture);
+  layer.append(picture, sharp, makeLayerPart("tint"), makeLayerPart("grain"), makeLayerPart("rim"));
   document.body.prepend(layer);
 
   let geometry: GlassGeometry | null = null;
@@ -115,6 +119,9 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
     picture.style.width = `${placement.width}px`;
     picture.style.height = `${placement.height}px`;
     picture.style.transform = `translate3d(${placement.x}px, ${placement.y}px, 0)`;
+    sharpPicture.style.width = picture.style.width;
+    sharpPicture.style.height = picture.style.height;
+    sharpPicture.style.transform = picture.style.transform;
   };
   const schedulePlace = () => {
     if (placeFrame === 0) placeFrame = requestAnimationFrame(place);
@@ -125,18 +132,20 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
     renderedKey = null;
     delete root.dataset.glassWallpaper;
     picture.style.backgroundImage = "";
+    sharpPicture.style.backgroundImage = "";
     if (blobUrl !== null) URL.revokeObjectURL(blobUrl);
     blobUrl = null;
   };
 
   const render = async () => {
-    if (source === null || geometry === null) return;
+    const image = source;
+    if (image === null || geometry === null) return;
     const { width, height } = geometry.display;
     const key = `${sourceVersion}:${width}x${height}`;
     if (key === renderedKey) return;
     renderedKey = key;
     const token = ++renderToken;
-    const url = await renderBlurredWallpaper(source, width, height);
+    const url = await renderBlurredWallpaper(image, width, height);
     // Decode before swapping so the layer never shows an empty frame.
     await loadImage(url);
     if (token !== renderToken) {
@@ -144,6 +153,7 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
       return;
     }
     picture.style.backgroundImage = `url("${url}")`;
+    sharpPicture.style.backgroundImage = `url("${image.src}")`;
     if (blobUrl !== null) URL.revokeObjectURL(blobUrl);
     blobUrl = url;
     root.dataset.glassWallpaper = "ready";
