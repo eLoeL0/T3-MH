@@ -167,12 +167,12 @@ export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpape
       const display = currentDisplay();
       const bounds = window.getContentBounds();
       // A window under the menu bar drops its frame shadow and rim, so the top fade meets it.
-      const shadow = bounds.y > display.workArea.y;
-      if (shadow !== hasShadow) {
-        hasShadow = shadow;
-        window.setHasShadow(shadow);
+      const underMenuBar = bounds.y <= display.workArea.y;
+      if (underMenuBar === hasShadow) {
+        hasShadow = !underMenuBar;
+        window.setHasShadow(hasShadow);
       }
-      send({ type: "geometry", display: display.bounds, window: bounds });
+      send({ type: "geometry", display: display.bounds, window: bounds, underMenuBar });
     };
     const queueGeometry = () => {
       if (geometryQueued) return;

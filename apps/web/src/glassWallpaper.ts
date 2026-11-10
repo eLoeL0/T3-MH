@@ -97,7 +97,14 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
   const sharp = makeLayerPart("sharp");
   const sharpPicture = document.createElement("div");
   sharp.append(sharpPicture);
-  layer.append(picture, sharp, makeLayerPart("tint"), makeLayerPart("grain"), makeLayerPart("rim"));
+  layer.append(
+    picture,
+    sharp,
+    makeLayerPart("tint"),
+    makeLayerPart("grain"),
+    makeLayerPart("rim"),
+    makeLayerPart("menu-bar-shade"),
+  );
   document.body.prepend(layer);
 
   let geometry: GlassGeometry | null = null;
@@ -122,6 +129,8 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
     sharpPicture.style.width = picture.style.width;
     sharpPicture.style.height = picture.style.height;
     sharpPicture.style.transform = picture.style.transform;
+    if (geometry.underMenuBar) layer.dataset.underMenuBar = "";
+    else delete layer.dataset.underMenuBar;
   };
   const schedulePlace = () => {
     if (placeFrame === 0) placeFrame = requestAnimationFrame(place);

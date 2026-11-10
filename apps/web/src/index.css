@@ -3050,6 +3050,29 @@ code {
     mix-blend-mode: overlay;
   }
 
+  /* Mirrors the shade macOS draws along the menu bar's bottom edge (measured 9.5% to 16% darker
+     at its last row), so the wallpaper keeps about one brightness across the seam. */
+  & > [data-glass-wallpaper-part="menu-bar-shade"] {
+    display: none;
+    bottom: auto;
+    height: 8px;
+    background: linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 0.12) 0,
+      rgb(0 0 0 / 0.09) 0.5px,
+      rgb(0 0 0 / 0.08) 1px,
+      rgb(0 0 0 / 0.063) 2px,
+      rgb(0 0 0 / 0.045) 3px,
+      rgb(0 0 0 / 0.034) 4px,
+      rgb(0 0 0 / 0.022) 5px,
+      transparent 8px
+    );
+  }
+
+  &[data-under-menu-bar] > [data-glass-wallpaper-part="menu-bar-shade"] {
+    display: block;
+  }
+
   & > [data-glass-wallpaper-part="rim"] {
     padding: 1px;
     border-radius: var(--glass-shell-radius);
