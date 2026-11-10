@@ -3126,6 +3126,41 @@ html.dark[data-glass-shell] {
     padding-left: var(--glass-shell-gap);
   }
 
+  /* Grid panes float as their own cards on the glass, like the terminal drawer. */
+  & [data-glass-split] [data-session-grid] {
+    background: transparent;
+  }
+
+  & [data-glass-split] [data-session-grid-panes] {
+    gap: var(--glass-shell-gap);
+    padding: 0 var(--glass-shell-gap) var(--glass-shell-gap) 0;
+  }
+
+  & [data-slot="sidebar"][data-state="collapsed"] ~ [data-glass-split] [data-session-grid-panes] {
+    padding-left: var(--glass-shell-gap);
+  }
+
+  /* !important beats the pane's inline focus glow, which this rule keeps. */
+  & [data-session-grid-panes] > [data-session-grid-pane] {
+    border-radius: var(--glass-shell-radius);
+    box-shadow: var(--glass-shell-card-shadow) !important;
+
+    &[data-focused] {
+      box-shadow:
+        var(--glass-shell-card-shadow),
+        0 0 12px color-mix(in oklab, var(--session-color, var(--ring)) 40%, transparent) !important;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: var(--glass-shell-card-edge);
+      pointer-events: none;
+    }
+  }
+
   /* The cards clip their own content, so the column lets their shadows reach the gaps. */
   & [data-chat-workspace] > [data-chat-column-maximized-away="false"] {
     overflow: visible;
@@ -3232,7 +3267,8 @@ html.dark[data-glass-shell] {
   }
 
   & [data-panel-animations="true"] [data-slot="sidebar"] ~ [data-slot="sidebar-inset"],
-  & [data-panel-animations="true"] [data-glass-split] [data-chat-workspace] {
+  & [data-panel-animations="true"] [data-glass-split] [data-chat-workspace],
+  & [data-panel-animations="true"] [data-glass-split] [data-session-grid-panes] {
     transition-property: margin-left, padding-left;
     transition-duration: var(--panel-animation-duration);
     transition-timing-function: var(--ease-drawer);
