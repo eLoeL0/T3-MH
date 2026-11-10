@@ -118,7 +118,10 @@ import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { createPortal } from "react-dom";
-import { assistantCitationFromLocation } from "../lib/assistantCitationNavigation";
+import {
+  assistantCitationFromLocation,
+  useSideChatCitationReveal,
+} from "../lib/assistantCitationNavigation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
@@ -587,12 +590,18 @@ export default function ChatView(props: ChatViewProps) {
         ? null
         : (location.state.assistantCitationActivation ?? location.state.__TSR_key),
   });
-  const citationRequest = (() => {
-    const citation = citationHref === null ? null : assistantCitationFromLocation(citationHref);
-    return citation && citation.environmentId === environmentId && citation.threadId === threadId
-      ? { citation, key: citationKey ?? citationHref }
-      : null;
-  })() as AssistantCitationRequest | null;
+  const citationLocation = { href: citationHref, key: citationKey };
+  const locationCitation =
+    citationLocation.href === null ? null : assistantCitationFromLocation(citationLocation.href);
+  const citationActivation = citationLocation.key ?? citationLocation.href ?? "";
+  const citationRequest = (
+    locationCitation &&
+    locationCitation.environmentId === environmentId &&
+    locationCitation.threadId === threadId
+      ? { citation: locationCitation, key: citationActivation }
+      : null
+  ) as AssistantCitationRequest | null;
+  useSideChatCitationReveal(embedded ? null : routeThreadRef, locationCitation, citationActivation);
   const citationHistory = useCitedHistory(citationRequest);
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
