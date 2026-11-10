@@ -51,8 +51,6 @@ export type DesktopGlassWallpaperEvent =
       readonly type: "geometry";
       readonly display: DesktopScreenRect;
       readonly window: DesktopScreenRect;
-      /** The window top touches the menu bar, which then draws over its upper edge. */
-      readonly underMenuBar: boolean;
     };
 
 export interface ContextMenuItemSchemaType {
