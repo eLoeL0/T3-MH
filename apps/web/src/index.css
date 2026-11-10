@@ -3009,7 +3009,14 @@ code {
   }
 
   & > [data-glass-wallpaper-part="sharp"] {
-    mask-image: linear-gradient(to bottom, #000 0, transparent var(--glass-shell-top-fade));
+    mask-image: linear-gradient(
+      to bottom,
+      #000 0,
+      rgb(0 0 0 / 0.5) calc(var(--glass-shell-top-fade) * 0.22),
+      rgb(0 0 0 / 0.2) calc(var(--glass-shell-top-fade) * 0.45),
+      rgb(0 0 0 / 0.06) calc(var(--glass-shell-top-fade) * 0.7),
+      transparent var(--glass-shell-top-fade)
+    );
 
     & > div {
       position: absolute;
@@ -3022,7 +3029,14 @@ code {
 
   & > [data-glass-wallpaper-part="tint"],
   & > [data-glass-wallpaper-part="grain"] {
-    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--glass-shell-top-fade));
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0,
+      rgb(0 0 0 / 0.5) calc(var(--glass-shell-top-fade) * 0.22),
+      rgb(0 0 0 / 0.8) calc(var(--glass-shell-top-fade) * 0.45),
+      rgb(0 0 0 / 0.94) calc(var(--glass-shell-top-fade) * 0.7),
+      #000 var(--glass-shell-top-fade)
+    );
   }
 
   & > [data-glass-wallpaper-part="tint"] {
@@ -3061,8 +3075,9 @@ code {
 html.dark[data-glass-shell] {
   --glass-shell-gap: 7px;
   --glass-shell-radius: 15px;
-  /* The glass fades out above the sidebar tabs into the plain wallpaper under the menu bar. */
-  --glass-shell-top-fade: 60px;
+  /* The glass eases out above the sidebar tabs into the plain wallpaper under the menu bar,
+     half faded at the traffic lights. */
+  --glass-shell-top-fade: 84px;
   --glass-shell-tint: rgb(16 16 20 / 0.8);
   --glass-shell-smoke: rgb(14 14 17 / 0.9);
   --glass-shell-card: #0e0e11;
@@ -3102,6 +3117,11 @@ html.dark[data-glass-shell] {
 
   & [data-app-sidebar] [data-slot="sidebar-inner"] {
     background-image: none;
+  }
+
+  /* Stage art would cover the glass fade into the menu bar. */
+  & .sidebar-stage-backdrop {
+    display: none;
   }
 
   /* Header controls center on the traffic lights (y = 26px) inside a card that starts 7px down. */
