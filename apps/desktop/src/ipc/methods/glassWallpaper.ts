@@ -22,7 +22,7 @@ const LOOKUP_TIMEOUT_MS = 5_000;
 const MAX_WALLPAPER_SIDE = 3_200;
 // A macOS light/dark wallpaper is one HEIC whose apple_desktop:apr plist maps l and d to image
 // indexes. QuickLook only decodes the primary (light) image, so ImageIO picks the one the desktop
-// shows. The JPEG keeps the Display P3 profile that the menu bar's wallpaper is drawn in.
+// shows. The JPEG keeps the Display P3 profile.
 const DECODE_SCRIPT = `
 ObjC.import("ImageIO");
 function run([path, out, maxSide]) {
@@ -116,7 +116,7 @@ const encodeWallpaper = Effect.fn("desktop.glassWallpaper.encode")(function* (
   path: string,
   display: Electron.Display,
 ) {
-  // The unblurred top edge meets the menu bar, so it decodes at the display's pixel size.
+  // Decodes at the display's pixel size; the renderer blurs it down from there.
   const maxSide = Math.ceil(
     Math.min(
       MAX_WALLPAPER_SIDE,
@@ -160,19 +160,14 @@ export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpape
       if (!contents.isDestroyed()) contents.send(GLASS_WALLPAPER_EVENT_CHANNEL, event);
     };
     const currentDisplay = () => Electron.screen.getDisplayMatching(window.getBounds());
-    let hasShadow = window.hasShadow();
     const sendGeometry = () => {
       geometryQueued = false;
       if (window.isDestroyed()) return;
-      const display = currentDisplay();
-      const bounds = window.getContentBounds();
-      // A window under the menu bar drops its frame shadow and rim, so the top fade meets it.
-      const underMenuBar = bounds.y <= display.workArea.y;
-      if (underMenuBar === hasShadow) {
-        hasShadow = !underMenuBar;
-        window.setHasShadow(hasShadow);
-      }
-      send({ type: "geometry", display: display.bounds, window: bounds, underMenuBar });
+      send({
+        type: "geometry",
+        display: currentDisplay().bounds,
+        window: window.getContentBounds(),
+      });
     };
     const queueGeometry = () => {
       if (geometryQueued) return;
