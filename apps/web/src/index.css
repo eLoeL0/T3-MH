@@ -3008,6 +3008,23 @@ code {
     will-change: transform;
   }
 
+  & > [data-glass-wallpaper-part="sharp"] {
+    mask-image: linear-gradient(to bottom, #000 0, transparent var(--glass-shell-top-fade));
+
+    & > div {
+      position: absolute;
+      inset: 0 auto auto 0;
+      background-position: center;
+      background-size: cover;
+      will-change: transform;
+    }
+  }
+
+  & > [data-glass-wallpaper-part="tint"],
+  & > [data-glass-wallpaper-part="grain"] {
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--glass-shell-top-fade));
+  }
+
   & > [data-glass-wallpaper-part="tint"] {
     background-color: var(--glass-shell-tint);
   }
@@ -3023,8 +3040,9 @@ code {
     padding: 1px;
     border-radius: var(--glass-shell-radius);
     background: linear-gradient(
-      160deg,
-      rgb(255 255 255 / 0.2) 0%,
+      to bottom,
+      transparent 0,
+      transparent var(--glass-shell-top-fade),
       rgb(255 255 255 / 0.05) 35%,
       rgb(255 255 255 / 0.024) 65%,
       rgb(255 255 255 / 0.09) 100%
@@ -3043,6 +3061,8 @@ code {
 html.dark[data-glass-shell] {
   --glass-shell-gap: 7px;
   --glass-shell-radius: 15px;
+  /* The glass fades out above the sidebar tabs into the plain wallpaper under the menu bar. */
+  --glass-shell-top-fade: 60px;
   --glass-shell-tint: rgb(16 16 20 / 0.8);
   --glass-shell-smoke: rgb(14 14 17 / 0.9);
   --glass-shell-card: #0e0e11;

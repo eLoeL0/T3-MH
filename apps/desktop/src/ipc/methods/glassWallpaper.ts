@@ -102,14 +102,19 @@ export const installGlassWallpaper = Effect.fn("desktop.ipc.installGlassWallpape
       if (!contents.isDestroyed()) contents.send(GLASS_WALLPAPER_EVENT_CHANNEL, event);
     };
     const currentDisplay = () => Electron.screen.getDisplayMatching(window.getBounds());
+    let hasShadow = window.hasShadow();
     const sendGeometry = () => {
       geometryQueued = false;
       if (window.isDestroyed()) return;
-      send({
-        type: "geometry",
-        display: currentDisplay().bounds,
-        window: window.getContentBounds(),
-      });
+      const display = currentDisplay();
+      const bounds = window.getContentBounds();
+      // A window under the menu bar drops its frame shadow and rim, so the top fade meets it.
+      const shadow = bounds.y > display.workArea.y;
+      if (shadow !== hasShadow) {
+        hasShadow = shadow;
+        window.setHasShadow(shadow);
+      }
+      send({ type: "geometry", display: display.bounds, window: bounds });
     };
     const queueGeometry = () => {
       if (geometryQueued) return;
