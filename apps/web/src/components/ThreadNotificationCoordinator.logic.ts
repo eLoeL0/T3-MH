@@ -110,3 +110,12 @@ export function createThreadNotificationGate<Key>(
     },
   };
 }
+
+/** An armed thread rings its alarm for every alert, whatever the notification mode. */
+export function resolveThreadAlertSound(
+  armed: boolean,
+  modeHasSound: boolean,
+): "alarm" | "ding" | null {
+  if (armed) return "alarm";
+  return modeHasSound ? "ding" : null;
+}

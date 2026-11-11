@@ -47,6 +47,7 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  BellRingIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -83,6 +84,8 @@ import { useUiStateStore } from "../../uiStateStore";
 import { useRouter } from "@tanstack/react-router";
 import { removeGridSession } from "../../sessionGridActions";
 import { useSessionGridStore } from "../../sessionGridStore";
+import { useSessionAlarmStore } from "../../sessionAlarmStore";
+import { unlockNotificationAudio } from "../../threadNotifications";
 import { useThreadColorStore } from "../../threadColorStore";
 import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
@@ -308,6 +311,55 @@ function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
   );
 }
 
+function SessionAlarmButton({ threadKey }: { threadKey: string }) {
+  const isArmed = useSessionAlarmStore((store) => store.armed.includes(threadKey));
+  return (
+    <div className="border-t border-border/60 pt-2">
+      <button
+        type="button"
+        aria-pressed={isArmed}
+        onPointerDown={stopRowPropagation}
+        onKeyDown={stopRowPropagation}
+        onClick={(event) => {
+          event.stopPropagation();
+          // A gesture, so the alarm can play later while the user is away.
+          unlockNotificationAudio();
+          useSessionAlarmStore.getState().toggleArmed(threadKey);
+        }}
+        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-sm text-foreground/85 outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
+      >
+        <BellRingIcon aria-hidden className="size-5 shrink-0" />
+        {isArmed ? "Alarm on" : "Wake me with an alarm"}
+      </button>
+    </div>
+  );
+}
+
+function SessionAlarmMarker({ threadKey }: { threadKey: string }) {
+  const isArmed = useSessionAlarmStore((store) => store.armed.includes(threadKey));
+  const isRinging = useSessionAlarmStore((store) => threadKey in store.ringing);
+  if (isRinging) {
+    return (
+      <button
+        type="button"
+        aria-label="Stop alarm"
+        onPointerDown={stopRowPropagation}
+        onKeyDown={stopRowPropagation}
+        onClick={(event) => {
+          event.stopPropagation();
+          useSessionAlarmStore.getState().stopAll();
+        }}
+        className="inline-flex cursor-pointer items-center rounded-sm text-destructive outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <BellRingIcon aria-hidden className="size-4 shrink-0" />
+      </button>
+    );
+  }
+  return isArmed ? (
+    <BellRingIcon aria-label="Alarm on" role="img" className="size-4 shrink-0 text-foreground/90" />
+  ) : null;
+}
+
 function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
   const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
   return isMember ? (
@@ -376,6 +428,9 @@ function SidebarThreadTooltip({
               </div>
             ) : null}
             <SessionGridMemberButton
+              threadKey={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
+            />
+            <SessionAlarmButton
               threadKey={scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}
             />
             <ThreadColorSwatches
@@ -1423,6 +1478,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {multiline ? titleLineIcons : null}
               {pinIndicator}
               <SessionGridMemberMarker threadKey={threadKey} />
+              <SessionAlarmMarker threadKey={threadKey} />
               {multiline ? null : terminalStatusIcon}
               {isRegeneratingTitle ? (
                 <span role="status" className="sr-only">
@@ -1618,6 +1674,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                 label for the wider row controls. */}
               {pinIndicator}
               <SessionGridMemberMarker threadKey={threadKey} />
+              <SessionAlarmMarker threadKey={threadKey} />
               {props.projectDisplayName ? (
                 <span
                   className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}

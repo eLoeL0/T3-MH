@@ -133,3 +133,39 @@ export async function playNotificationSound(
     // A failed load is retried on the next alert.
   }
 }
+
+const ALARM_FREQUENCY_HZ = 960;
+const ALARM_AMPLITUDE = 0.6;
+const ALARM_BEEPS = 3;
+const ALARM_BEEP_SECONDS = 0.12;
+const ALARM_BEEP_PERIOD_SECONDS = 0.2;
+const ALARM_CYCLE_SECONDS = 1.1;
+
+/** Loops a beep-beep-beep-pause square wave until the returned stop runs. */
+export function startAlarmSound(): () => void {
+  audioContext ??= new AudioContext();
+  const context = audioContext;
+  void context.resume().catch(() => undefined);
+  const rate = context.sampleRate;
+  // One rendered cycle on a looping source: no timers, so background throttling cannot gap it.
+  const cycle = context.createBuffer(1, Math.round(rate * ALARM_CYCLE_SECONDS), rate);
+  const samples = cycle.getChannelData(0);
+  for (let index = 0; index < samples.length; index += 1) {
+    const time = index / rate;
+    const beeping =
+      Math.floor(time / ALARM_BEEP_PERIOD_SECONDS) < ALARM_BEEPS &&
+      time % ALARM_BEEP_PERIOD_SECONDS < ALARM_BEEP_SECONDS;
+    if (!beeping) continue;
+    samples[index] =
+      Math.floor(time * ALARM_FREQUENCY_HZ * 2) % 2 === 0 ? ALARM_AMPLITUDE : -ALARM_AMPLITUDE;
+  }
+  const source = context.createBufferSource();
+  source.buffer = cycle;
+  source.loop = true;
+  source.connect(context.destination);
+  source.start();
+  return () => {
+    source.stop();
+    source.disconnect();
+  };
+}
