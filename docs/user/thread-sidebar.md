@@ -286,6 +286,11 @@ the snooze. Enable **Snooze until limits reset** in thread behavior settings to
 snooze limit stops by default. Providers without a reset time offer manual
 retry and the normal snooze choices.
 
+When a turn fails because the internet connection dropped, the environment
+continues it once the connection is back. It does this at most five times in a
+row for one thread, and only within a day of the failure. Disable **Resume after
+connection loss** in **Settings → Threads** to stop it.
+
 On web and desktop, use **Agents** to follow work delegated to subagents.
 On mobile, open a subagent from its conversation card or **Agents**. On iOS
 layouts with an inspector, its thread opens beside the parent. Maximize it to

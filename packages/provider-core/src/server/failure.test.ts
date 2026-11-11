@@ -15,6 +15,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import {
+  isNetworkProviderFailure,
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
@@ -296,4 +297,63 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);
   }).pipe(Effect.provide(IdAllocator.layer)),
+);
+
+it.each([
+  ["Claude connection error", "provider_error", "api_error", "API Error: Connection error.", true],
+  [
+    "Claude request timeout",
+    "provider_error",
+    "api_error_408",
+    "API Error: Request timed out.",
+    true,
+  ],
+  [
+    "Codex dropped stream",
+    "provider_error",
+    "responseStreamDisconnected",
+    "Reconnecting... 5/5",
+    true,
+  ],
+  [
+    "Codex send failure",
+    "transport_error",
+    null,
+    "stream disconnected before completion: error sending request",
+    true,
+  ],
+  ["DNS failure", "unknown", "ENOTFOUND", "getaddrinfo ENOTFOUND api.anthropic.com", true],
+  ["socket reset", "transport_error", null, "fetch failed: socket hang up", true],
+  [
+    "provider process exit",
+    "transport_error",
+    null,
+    "The provider event stream closed unexpectedly.",
+    false,
+  ],
+  [
+    "answer delivery",
+    "transport_error",
+    null,
+    "T3 Code could not confirm that your answer reached the agent.",
+    false,
+  ],
+  [
+    "server error",
+    "provider_error",
+    "api_error_500",
+    "API Error: 500 Internal server error",
+    false,
+  ],
+  ["usage limit", "usage_limit", "ECONNRESET", "Connection error while checking limits", false],
+  ["permission", "permission_error", null, "Network error: permission denied", false],
+  ["validation", "validation_error", "ETIMEDOUT", "Request timed out", false],
+] as const)(
+  "tells whether a %s is a network failure",
+  (_name, failureClass, code, message, expected) => {
+    assert.equal(
+      isNetworkProviderFailure({ class: failureClass, code, message, retryable: null }),
+      expected,
+    );
+  },
 );

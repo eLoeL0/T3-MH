@@ -462,6 +462,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["usage quota rate limit reset recover continue"],
   },
   {
+    id: "auto-resume-after-network-loss",
+    title: "Resume after connection loss",
+    to: "/settings/threads",
+    searchTerms: ["internet network offline wifi connection dropped reconnect recover continue"],
+  },
+  {
     id: "working-shelf",
     title: "Working section",
     to: "/settings/general",
