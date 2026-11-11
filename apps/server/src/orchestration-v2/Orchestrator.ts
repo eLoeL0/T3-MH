@@ -173,7 +173,10 @@ import {
 } from "./ProjectionStore.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import {
+  isNetworkProviderFailure,
+  makeProviderFailure,
+} from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
@@ -716,6 +719,24 @@ function delegatedTasksStopEffect(command: {
 }
 
 const WORKSPACE_PREPARATION_INPUT = "Preparing workspace";
+
+/** Automatic resumes in a row after connection losses; a run that ends any other way resets it. */
+const MAX_NETWORK_RESUMES = 5;
+
+function networkResumeDepth(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  run: OrchestrationV2Run,
+): number {
+  let depth = 0;
+  let current: OrchestrationV2Run | undefined = run;
+  while (current?.networkContinuationOfRunId !== undefined && depth < MAX_NETWORK_RESUMES) {
+    depth++;
+    const sourceId: RunId = current.networkContinuationOfRunId;
+    current = runs.find((candidate) => candidate.id === sourceId);
+  }
+  return depth;
+}
+
 const RUNTIME_REQUEST_DELIVERY_FAILED_MESSAGE =
   "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 
@@ -751,7 +772,8 @@ function mayStartSubagentFollowup(
   return (
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||
-    command.usageLimitContinuationOfRunId !== undefined
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.networkContinuationOfRunId !== undefined
   );
 }
 
@@ -6191,6 +6213,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
 
+    if (command.networkContinuationOfRunId !== undefined) {
+      const source = latestExecutedRun(projection.runs);
+      const failure = latestRootProviderFailure(source, projection.turnItems);
+      if (
+        command.dispatchMode.type !== "start_immediately" ||
+        source?.id !== command.networkContinuationOfRunId ||
+        failure === null ||
+        !isNetworkProviderFailure(failure) ||
+        networkResumeDepth(projection.runs, source) >= MAX_NETWORK_RESUMES ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null ||
+        projection.thread.settledOverride === "settled" ||
+        projection.thread.providerInstanceId !== source.providerInstanceId ||
+        projection.runtimeRequests.some((request) => request.status === "pending")
+      ) {
+        // Accept the stale automatic resume unchanged so the worker does not retry it.
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          occurredAt: yield* DateTime.now,
+          payload: projection.thread,
+        });
+        return;
+      }
+    }
+
     if (command.restartContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
       if (
@@ -6889,6 +6940,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.networkContinuationOfRunId === undefined
+          ? {}
+          : { networkContinuationOfRunId: command.networkContinuationOfRunId }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
       };
@@ -7275,6 +7329,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.networkContinuationOfRunId === undefined
+          ? {}
+          : { networkContinuationOfRunId: command.networkContinuationOfRunId }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? { workspacePreparation: dispatchMode.workspaceStrategy }
           : {}),
@@ -8064,6 +8121,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+      ...(command.networkContinuationOfRunId === undefined
+        ? {}
+        : { networkContinuationOfRunId: command.networkContinuationOfRunId }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
     };
@@ -8839,6 +8899,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.notification === undefined &&
         command.createdBy !== "user" &&
         command.usageLimitContinuationOfRunId === undefined &&
+        command.networkContinuationOfRunId === undefined &&
         command.senderThreadId !== undefined &&
         command.senderThreadId !== parentThreadId)
     )

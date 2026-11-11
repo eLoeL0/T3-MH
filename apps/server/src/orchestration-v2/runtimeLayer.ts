@@ -1,6 +1,8 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import * as NetworkRecoveryWorker from "./NetworkRecoveryWorker.ts";
+import * as ConnectivityProbe from "./ConnectivityProbe.ts";
 import * as ClaudeAccountWatcher from "./ClaudeAccountWatcher.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as Layer from "effect/Layer";
@@ -391,6 +393,16 @@ export const layerProduction = Layer.mergeAll(
         ProjectionStore.layer,
         layerThreadManagementProvided,
         layerOrchestratorProvided,
+      ),
+    ),
+  ),
+  NetworkRecoveryWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+        ConnectivityProbe.layer,
       ),
     ),
   ),

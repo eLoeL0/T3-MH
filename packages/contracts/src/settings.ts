@@ -1436,6 +1436,7 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  autoResumeAfterNetworkLoss: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** How many tasks filed through the Inbox run at once; the rest wait in priority order. */
   inboxMaxConcurrent: InboxMaxConcurrent.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INBOX_MAX_CONCURRENT)),
@@ -1877,6 +1878,7 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  autoResumeAfterNetworkLoss: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   inboxMaxConcurrent: Schema.optionalKey(InboxMaxConcurrent),
   inboxProjectOrder: Schema.optionalKey(Schema.Array(ProjectId)),

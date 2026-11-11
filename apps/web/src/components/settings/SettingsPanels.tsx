@@ -584,6 +584,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? ["Resume after usage limits"]
       : []),
+    ...(settings.autoResumeAfterNetworkLoss !== DEFAULT_UNIFIED_SETTINGS.autoResumeAfterNetworkLoss
+      ? ["Resume after connection loss"]
+      : []),
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? ["Snooze until limits reset"]
       : []),
@@ -749,6 +752,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
+      autoResumeAfterNetworkLoss: DEFAULT_UNIFIED_SETTINGS.autoResumeAfterNetworkLoss,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
@@ -1808,6 +1812,22 @@ export function ThreadsSettingsPanel() {
                 updateSettings({ autoResumeLimitedThreads: Boolean(checked) })
               }
               aria-label="Resume after usage limits"
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
+          {...searchableSetting("auto-resume-after-network-loss")}
+          description="Automatically resume threads that stopped because the internet connection dropped, once it is back."
+          settingKeys={["autoResumeAfterNetworkLoss"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["autoResumeAfterNetworkLoss"]}
+              checked={settings.autoResumeAfterNetworkLoss}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoResumeAfterNetworkLoss: Boolean(checked) })
+              }
+              aria-label="Resume after connection loss"
             />
           }
         />

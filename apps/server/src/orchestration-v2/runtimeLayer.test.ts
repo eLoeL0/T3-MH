@@ -1,6 +1,7 @@
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { SourceControlProviderKind } from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { networkRecoveryCommand } from "./NetworkRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -20,6 +21,7 @@ import {
   RuntimeRequestId,
   TurnItemId,
   type ModelSelection,
+  type OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
@@ -9935,6 +9937,162 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         assert.equal(resumed.runs[2]?.status, "starting");
         assert.isFalse(resumed.runs[2]?.queueHeld);
       }
+    }),
+  );
+});
+
+it.layer(layerTest)("network-loss recovery", (it) => {
+  const startFailedThread = (name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`network-resume:${name}`);
+      const projectId = ProjectId.make(`network-resume:project:${name}`);
+      yield* seedProject({
+        projectId,
+        title: "Network project",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: modelSelection,
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`network-resume:create:${name}`),
+        threadId,
+        projectId,
+        title: "Offline thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`network-resume:start:${name}`),
+        threadId,
+        messageId: MessageId.make(`network-resume:start:${name}`),
+        text: "Start work.",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      return threadId;
+    });
+
+  const failRun = (
+    run: OrchestrationV2Run,
+    attempt: number,
+    failure: OrchestrationV2ProviderFailure,
+  ) =>
+    Effect.gen(function* () {
+      const events = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* events.write({
+        events: [
+          {
+            id: EventId.make(`network-resume:fail:${run.id}`),
+            type: "run.updated",
+            threadId: run.threadId,
+            occurredAt: now,
+            payload: { ...run, status: "failed", completedAt: now },
+          },
+          {
+            id: EventId.make(`network-resume:error:${run.id}`),
+            type: "turn-item.updated",
+            threadId: run.threadId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make(`network-resume:error:${run.id}`),
+              type: "error",
+              threadId: run.threadId,
+              runId: run.id,
+              nodeId: run.rootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1_000 + attempt,
+              status: "failed",
+              title: "Provider error",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              failure,
+            },
+          },
+        ],
+      });
+    });
+
+  const latestCandidate = (threadId: ThreadId) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const since = DateTime.subtract(yield* DateTime.now, { hours: 24 });
+      return (yield* projections.getNetworkRecoveryCandidates(since)).find(
+        (candidate) => candidate.threadId === threadId,
+      );
+    });
+
+  it.effect("resumes a run that lost the connection five times in a row, then stops", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* startFailedThread("capped");
+      const offline = {
+        class: "provider_error",
+        message: "API Error: Connection error.",
+        code: "api_error",
+        retryable: null,
+      } as const;
+      let source = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        yield* failRun(source, attempt, offline);
+        const candidate = yield* latestCandidate(threadId);
+        assert.equal(candidate?.runId, source.id);
+        yield* orchestrator.dispatch(networkRecoveryCommand(candidate!)!);
+        const runs = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert.lengthOf(runs, attempt + 2);
+        const resumed = runs.find((run) => run.networkContinuationOfRunId === source.id);
+        assert.equal(resumed?.status, "starting");
+        source = resumed!;
+      }
+      yield* failRun(source, 5, offline);
+      const capped = yield* latestCandidate(threadId);
+      assert.equal(capped?.runId, source.id);
+      yield* orchestrator.dispatch(networkRecoveryCommand(capped!)!);
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 6);
+    }),
+  );
+
+  it.effect("does not resume a run that failed for another reason", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* startFailedThread("process-exit");
+      const source = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      yield* failRun(source, 0, {
+        class: "transport_error",
+        message: "The provider event stream closed unexpectedly.",
+        code: null,
+        retryable: null,
+      });
+      const candidate = yield* latestCandidate(threadId);
+      assert.equal(candidate?.runId, source.id);
+      assert.isNull(networkRecoveryCommand(candidate!));
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("network-resume:forced"),
+        threadId,
+        messageId: MessageId.make("network-resume:forced"),
+        networkContinuationOfRunId: source.id,
+        text: "Continue where you left off.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "agent",
+        creationSource: "server",
+      });
+      assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
     }),
   );
 });

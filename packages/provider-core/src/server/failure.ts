@@ -283,6 +283,48 @@ export function makeProviderFailure(input: {
   };
 }
 
+const NETWORK_FAILURE_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ECONNABORTED",
+  "ENOTFOUND",
+  "ETIMEDOUT",
+  "ENETUNREACH",
+  "ENETDOWN",
+  "EHOSTUNREACH",
+  "EHOSTDOWN",
+  "EAI_AGAIN",
+  "EPIPE",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  // Codex: the request or its response stream never reached the API.
+  "httpConnectionFailed",
+  "responseStreamConnectionFailed",
+  "responseStreamDisconnected",
+  // Claude: a terminal API error with no HTTP status, so no response arrived.
+  "api_error",
+]);
+
+const NETWORK_FAILURE_MESSAGE =
+  /\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EAI_AGAIN)\b|getaddrinfo|socket hang up|fetch failed|connection error|network (?:error|is unreachable)|internet connection|stream disconnected|error sending request|request timed out|connection (?:reset|refused|closed|lost|timed out)/iu;
+
+/**
+ * Whether a failure shows the machine lost its connection to the provider API.
+ * A process exit or a closed stream alone is not evidence; the code or message must say so.
+ */
+export function isNetworkProviderFailure(failure: OrchestrationV2ProviderFailure): boolean {
+  if (
+    failure.class !== "transport_error" &&
+    failure.class !== "provider_error" &&
+    failure.class !== "unknown"
+  )
+    return false;
+  return (
+    (failure.code !== null && NETWORK_FAILURE_CODES.has(failure.code)) ||
+    NETWORK_FAILURE_MESSAGE.test(failure.message)
+  );
+}
+
 export function makeProviderFailureTurnItem(input: {
   readonly driver: ProviderDriverKind;
   readonly threadId: ThreadId;
