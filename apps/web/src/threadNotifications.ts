@@ -134,38 +134,78 @@ export async function playNotificationSound(
   }
 }
 
-const ALARM_FREQUENCY_HZ = 960;
-const ALARM_AMPLITUDE = 0.6;
-const ALARM_BEEPS = 3;
-const ALARM_BEEP_SECONDS = 0.12;
-const ALARM_BEEP_PERIOD_SECONDS = 0.2;
-const ALARM_CYCLE_SECONDS = 1.1;
+const ALARM_SAMPLE_RATE = 44_100;
+// Semitones from A4 for the harp arpeggio, C3 up to C5.
+const ALARM_NOTES = [-21, -14, -9, -5, -2, 3];
+const ALARM_NOTE_SPACING_SECONDS = 0.12;
+const ALARM_NOTE_SECONDS = 1.6;
+const ALARM_CYCLE_SECONDS = 3.2;
 
-/** Loops a beep-beep-beep-pause square wave until the returned stop runs. */
+const noteFrequency = (semitones: number) => 440 * 2 ** (semitones / 12);
+
+function pluck(
+  context: BaseAudioContext,
+  start: number,
+  frequency: number,
+  duration: number,
+  peak: number,
+) {
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+  oscillator.frequency.value = frequency;
+  envelope.gain.setValueAtTime(0, start);
+  envelope.gain.linearRampToValueAtTime(peak, start + 0.008);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(envelope).connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.05);
+}
+
+let alarmCycle: Promise<AudioBuffer> | undefined;
+
+/** Renders one arpeggio plus its pause, so the alarm loops without timers. */
+function renderAlarmCycle(): Promise<AudioBuffer> {
+  alarmCycle ??= (() => {
+    const offline = new OfflineAudioContext(
+      1,
+      Math.ceil(ALARM_CYCLE_SECONDS * ALARM_SAMPLE_RATE),
+      ALARM_SAMPLE_RATE,
+    );
+    ALARM_NOTES.forEach((semitones, index) => {
+      const start = 0.01 + index * ALARM_NOTE_SPACING_SECONDS;
+      const frequency = noteFrequency(semitones);
+      pluck(offline, start, frequency, ALARM_NOTE_SECONDS, 0.3);
+      pluck(offline, start, frequency * 2, 0.6, 0.06);
+    });
+    return offline.startRendering();
+  })();
+  return alarmCycle;
+}
+
+/** Loops a gentle harp arpeggio with a short pause until the returned stop runs. */
 export function startAlarmSound(): () => void {
   audioContext ??= new AudioContext();
   const context = audioContext;
   void context.resume().catch(() => undefined);
-  const rate = context.sampleRate;
-  // One rendered cycle on a looping source: no timers, so background throttling cannot gap it.
-  const cycle = context.createBuffer(1, Math.round(rate * ALARM_CYCLE_SECONDS), rate);
-  const samples = cycle.getChannelData(0);
-  for (let index = 0; index < samples.length; index += 1) {
-    const time = index / rate;
-    const beeping =
-      Math.floor(time / ALARM_BEEP_PERIOD_SECONDS) < ALARM_BEEPS &&
-      time % ALARM_BEEP_PERIOD_SECONDS < ALARM_BEEP_SECONDS;
-    if (!beeping) continue;
-    samples[index] =
-      Math.floor(time * ALARM_FREQUENCY_HZ * 2) % 2 === 0 ? ALARM_AMPLITUDE : -ALARM_AMPLITUDE;
-  }
-  const source = context.createBufferSource();
-  source.buffer = cycle;
-  source.loop = true;
-  source.connect(context.destination);
-  source.start();
+  let source: AudioBufferSourceNode | null = null;
+  let stopped = false;
+  void renderAlarmCycle().then(
+    (cycle) => {
+      if (stopped) return;
+      source = context.createBufferSource();
+      source.buffer = cycle;
+      source.loop = true;
+      source.connect(context.destination);
+      source.start();
+    },
+    () => {
+      // Rendering failed: drop the cache so the next alarm retries; banner and marker still show.
+      alarmCycle = undefined;
+    },
+  );
   return () => {
-    source.stop();
-    source.disconnect();
+    stopped = true;
+    source?.stop();
+    source?.disconnect();
   };
 }
