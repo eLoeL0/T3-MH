@@ -138,7 +138,7 @@ const layerElectron = Layer.mergeAll(
   ElectronShell.layer,
   ElectronTheme.layer,
   ElectronWindow.layer,
-  DesktopIpc.layer(Electron.ipcMain),
+  DesktopIpc.layer(Electron.ipcMain).pipe(Layer.provide(ElectronWindow.layer)),
 );
 
 const layerDesktopFoundation = Layer.mergeAll(
