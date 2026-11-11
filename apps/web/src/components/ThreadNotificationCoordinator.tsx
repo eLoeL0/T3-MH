@@ -6,6 +6,7 @@ import {
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
@@ -20,6 +21,7 @@ import {
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
+import { useSessionAlarmStore } from "../sessionAlarmStore";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
@@ -28,6 +30,7 @@ import {
   hasNotificationSound,
   playNotificationSound,
   setNotificationBadge,
+  startAlarmSound,
   threadNotificationTag,
   unlockNotificationAudio,
 } from "../threadNotifications";
@@ -35,6 +38,7 @@ import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "./Sidebar.logic";
 import {
   createThreadNotificationGate,
+  resolveThreadAlertSound,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
@@ -119,6 +123,10 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
+    const alarmKey = scopedThreadKey(scopeThreadRef(environmentId, thread.id));
+    const armed = useSessionAlarmStore.getState().armed.includes(alarmKey);
+    // An armed thread wakes the user even while hidden by a filter or on screen.
+    if (armed) useSessionAlarmStore.getState().startRinging(alarmKey, thread.title);
     if (
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -142,7 +150,7 @@ export function startThreadNotifications(
               : status === "request"
                 ? "Guest request"
                 : "Input needed";
-    if (hasNotificationSound(mode)) {
+    if (resolveThreadAlertSound(armed, hasNotificationSound(mode)) === "ding") {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
@@ -342,7 +350,10 @@ export function startThreadNotifications(
 
   const syncEnvironments = () => {
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
+    const enabled =
+      notificationMode !== "off" ||
+      inAppNotificationsEnabled ||
+      useSessionAlarmStore.getState().armed.length > 0;
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);
     for (const [environmentId, entry] of watched) {
@@ -366,7 +377,7 @@ export function startThreadNotifications(
     if (count !== pending.size) setNotificationBadge(pending.size);
   };
 
-  // Listeners that only exist for some notification modes, rebuilt when the mode changes.
+  // Listeners that only exist for desktop notification modes, rebuilt when the mode changes.
   let appliedMode: ClientSettings["notificationMode"] | null = null;
   let stopModeListeners = () => {};
   const applyMode = () => {
@@ -385,24 +396,63 @@ export function startThreadNotifications(
         clearPending();
       });
     }
-    if (hasNotificationSound(nextMode)) {
-      document.addEventListener("pointerdown", unlockNotificationAudio);
-      document.addEventListener("keydown", unlockNotificationAudio);
-      stops.push(() => {
-        document.removeEventListener("pointerdown", unlockNotificationAudio);
-        document.removeEventListener("keydown", unlockNotificationAudio);
-      });
-    }
     stopModeListeners = () => {
       for (const stop of stops) stop();
     };
   };
 
+  // Armed threads need audio unlocked too, whatever the notification mode.
+  let unlockListening = false;
+  const syncUnlockListeners = () => {
+    const wanted =
+      hasNotificationSound(getClientSettings().notificationMode) ||
+      useSessionAlarmStore.getState().armed.length > 0;
+    if (wanted === unlockListening) return;
+    unlockListening = wanted;
+    if (wanted) {
+      document.addEventListener("pointerdown", unlockNotificationAudio);
+      document.addEventListener("keydown", unlockNotificationAudio);
+    } else {
+      document.removeEventListener("pointerdown", unlockNotificationAudio);
+      document.removeEventListener("keydown", unlockNotificationAudio);
+    }
+  };
+
+  let stopAlarm: (() => void) | null = null;
+  const stopAlarmOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") useSessionAlarmStore.getState().stopAll();
+  };
+  const syncAlarm = () => {
+    const ringing = Object.keys(useSessionAlarmStore.getState().ringing).length > 0;
+    if (ringing && stopAlarm === null) {
+      try {
+        stopAlarm = startAlarmSound();
+      } catch {
+        // Without Web Audio the banner and marker still show the alarm.
+        stopAlarm = () => {};
+      }
+      document.addEventListener("keydown", stopAlarmOnEscape);
+      window.focus();
+      void window.desktopBridge?.revealWindow().catch(() => undefined);
+    } else if (!ringing && stopAlarm !== null) {
+      stopAlarm();
+      stopAlarm = null;
+      document.removeEventListener("keydown", stopAlarmOnEscape);
+    }
+  };
+
   const onSettings = () => {
     applyMode();
+    syncUnlockListeners();
     syncEnvironments();
   };
   const unsubscribeSettings = subscribeClientSettings(onSettings);
+  const unsubscribeAlarm = useSessionAlarmStore.subscribe((next, prior) => {
+    syncAlarm();
+    if (next.armed === prior.armed) return;
+    syncUnlockListeners();
+    syncEnvironments();
+  });
   const unsubscribeEnvironmentIds = registry.subscribe(
     environmentSummaries.environmentIdsAtom,
     () => {
@@ -419,6 +469,13 @@ export function startThreadNotifications(
 
   return () => {
     unsubscribeSettings();
+    unsubscribeAlarm();
+    useSessionAlarmStore.getState().stopAll();
+    syncAlarm();
+    if (unlockListening) {
+      document.removeEventListener("pointerdown", unlockNotificationAudio);
+      document.removeEventListener("keydown", unlockNotificationAudio);
+    }
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     for (const entry of watched.values()) entry.unsubscribe();

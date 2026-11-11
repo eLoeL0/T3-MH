@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   createThreadNotificationGate,
   RELEASED_COMPLETION_GRACE_MS,
+  resolveThreadAlertSound,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
 
@@ -194,4 +195,18 @@ describe("createThreadNotificationGate", () => {
       expect(notify).not.toHaveBeenCalled();
     }
   });
+});
+
+describe("resolveThreadAlertSound", () => {
+  it.each([
+    { armed: true, modeHasSound: true, sound: "alarm" },
+    { armed: true, modeHasSound: false, sound: "alarm" },
+    { armed: false, modeHasSound: true, sound: "ding" },
+    { armed: false, modeHasSound: false, sound: null },
+  ] as const)(
+    "armed $armed, mode sound $modeHasSound -> $sound",
+    ({ armed, modeHasSound, sound }) => {
+      expect(resolveThreadAlertSound(armed, modeHasSound)).toBe(sound);
+    },
+  );
 });
