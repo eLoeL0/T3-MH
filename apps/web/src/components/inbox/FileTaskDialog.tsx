@@ -71,6 +71,7 @@ function resolveNewThreadDefaults(
   const instanceId = entry.instanceId;
   const modelState = deriveEffectiveComposerModelState({
     draft: null,
+    threadStarted: false,
     providers,
     selectedProvider: entry.driverKind,
     selectedInstanceId: instanceId,

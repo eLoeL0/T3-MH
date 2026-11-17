@@ -1,13 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { buildInboxView, type InboxView } from "@t3tools/client-runtime/state/inbox";
+import { isListedThreadLineage } from "@t3tools/contracts";
 
 import { useQuietThreadShells, useServerConfigs } from "../../state/entities";
 import { useUiStateStore } from "../../uiStateStore";
-import {
-  isSidebarHiddenThread,
-  resolveThreadLastVisitedAt,
-  useSnoozeWakeClock,
-} from "../Sidebar.logic";
+import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
 import { useHeldInboxKeys } from "./inboxSendHold";
 import { inboxThreadStatus } from "./inboxStatus";
 
@@ -21,7 +18,7 @@ export function useInboxView(): InboxView {
   const serverConfigs = useServerConfigs();
   const now = useSnoozeWakeClock(shells);
   const hiddenKeys = useHeldInboxKeys();
-  const threads = shells.filter((thread) => !isSidebarHiddenThread(thread));
+  const threads = shells.filter((thread) => isListedThreadLineage(thread.lineage));
   const projectOrderByEnvironment = new Map<string, ReadonlyArray<string>>();
   for (const [environmentId, config] of serverConfigs) {
     projectOrderByEnvironment.set(environmentId, config.settings.inboxProjectOrder);
