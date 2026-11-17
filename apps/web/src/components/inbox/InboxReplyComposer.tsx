@@ -421,6 +421,7 @@ export function InboxReplyComposer(props: {
         environmentId,
         attachments: sentImages,
         usesAttachmentUploads: supportsAttachmentUploads,
+        draftTarget: scopeThreadRef(environmentId, thread.id),
       });
     } catch (error) {
       setIsSending(false);
@@ -564,6 +565,7 @@ export function InboxReplyComposer(props: {
                     onFileOpen={() => {}}
                     onRemoveImage={removeComposerImage}
                     onRemoveFile={() => {}}
+                    onCopySnapshot={() => Promise.resolve()}
                   />
                 ) : null}
                 <ComposerContextActionsContext value={contextActions}>
