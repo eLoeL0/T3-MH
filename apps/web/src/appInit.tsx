@@ -99,6 +99,9 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
+    if (previous?.windowOpacity !== settings.windowOpacity) {
+      root.style.setProperty("--window-opacity", `${settings.windowOpacity}%`);
+    }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||

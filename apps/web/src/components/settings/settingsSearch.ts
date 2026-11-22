@@ -336,6 +336,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["transparent transparency solid menus dialogs composer"],
   },
   {
+    // Prefixed because the slider control already owns the `window-opacity` id.
+    id: "setting-window-opacity",
+    title: "Window opacity",
+    to: "/settings/appearance",
+    searchTerms: ["transparent transparency glass wallpaper vibrancy sidebar background"],
+  },
+  {
     id: "diff-color-scheme",
     title: "Diff colors",
     to: "/settings/diffs",

@@ -9,9 +9,11 @@ import {
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
+  MAX_WINDOW_OPACITY,
   MIN_APPEARANCE_CONTRAST,
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
+  MIN_WINDOW_OPACITY,
 } from "@t3tools/contracts/settings";
 import {
   resolveSidebarStageBackdropVariant,
@@ -33,9 +35,14 @@ import {
 } from "./settingsLayout";
 import { searchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
+import { isElectron } from "../../env";
+import { isMacPlatform } from "../../lib/utils";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
+
+// Only the macOS desktop window is see-through (main.tsx sets up its glass shell).
+const HAS_GLASS_WINDOW = isElectron && isMacPlatform(navigator.platform);
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: "Artwork",
@@ -126,6 +133,12 @@ export function AppearanceSettingsPanel() {
   const glassOpacitySliderStyle = {
     "--settings-slider-progress": `${glassOpacityRatio * 100}%`,
     "--settings-slider-fill-offset": `${0.5 - glassOpacityRatio}rem`,
+  } as CSSProperties;
+  const windowOpacityRatio =
+    (settings.windowOpacity - MIN_WINDOW_OPACITY) / (MAX_WINDOW_OPACITY - MIN_WINDOW_OPACITY);
+  const windowOpacitySliderStyle = {
+    "--settings-slider-progress": `${windowOpacityRatio * 100}%`,
+    "--settings-slider-fill-offset": `${0.5 - windowOpacityRatio}rem`,
   } as CSSProperties;
   const appearanceContrastRatio =
     (settings.appearanceContrast - MIN_APPEARANCE_CONTRAST) /
@@ -256,6 +269,54 @@ export function AppearanceSettingsPanel() {
             </div>
           }
         />
+
+        {HAS_GLASS_WINDOW ? (
+          <SettingsRow
+            {...searchableSetting("setting-window-opacity")}
+            description="Lower values let more of the wallpaper show through the window in dark mode."
+            resetAction={
+              settings.windowOpacity !== DEFAULT_UNIFIED_SETTINGS.windowOpacity ? (
+                <SettingResetButton
+                  label="window opacity"
+                  onClick={() =>
+                    updateSettings({ windowOpacity: DEFAULT_UNIFIED_SETTINGS.windowOpacity })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <div className="flex w-full items-center gap-3 sm:w-52">
+                <output
+                  className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                  htmlFor="window-opacity"
+                >
+                  {settings.windowOpacity}%
+                </output>
+                <input
+                  aria-label="Window opacity"
+                  className="settings-slider min-w-0 flex-1"
+                  id="window-opacity"
+                  max={MAX_WINDOW_OPACITY}
+                  min={MIN_WINDOW_OPACITY}
+                  onChange={(event) => {
+                    const windowOpacity = Number(event.currentTarget.value);
+                    if (
+                      Number.isInteger(windowOpacity) &&
+                      windowOpacity >= MIN_WINDOW_OPACITY &&
+                      windowOpacity <= MAX_WINDOW_OPACITY
+                    ) {
+                      updateSettings({ windowOpacity });
+                    }
+                  }}
+                  step={5}
+                  style={windowOpacitySliderStyle}
+                  type="range"
+                  value={settings.windowOpacity}
+                />
+              </div>
+            }
+          />
+        ) : null}
 
         <SettingsRow
           {...searchableSetting("chat-width")}
