@@ -31,8 +31,10 @@ function run([path, out, maxSide]) {
   let index = $.CGImageSourceGetPrimaryImageIndex(source);
   const metadata = $.CGImageSourceCopyMetadataAtIndex(source, 0, null);
   const aprRef = metadata && $.CGImageMetadataCopyStringValueWithPath(metadata, null, $("apple_desktop:apr"));
-  if (aprRef) {
-    const data = $.NSData.alloc.initWithBase64EncodedStringOptions(ObjC.castRefToObject(aprRef), 0);
+  // A missing CF result is still a truthy JXA ref; only the cast object knows it is nil.
+  const apr = aprRef ? ObjC.castRefToObject(aprRef) : null;
+  if (apr && !apr.isNil()) {
+    const data = $.NSData.alloc.initWithBase64EncodedStringOptions(apr, 0);
     const plist = $.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(data, 0, null, null);
     const dark = ObjC.unwrap($.NSUserDefaults.standardUserDefaults.stringForKey("AppleInterfaceStyle")) === "Dark";
     const variant = plist.isNil() ? null : plist.objectForKey(dark ? "d" : "l");
@@ -97,7 +99,7 @@ export const readWallpaperPath = Effect.fn("desktop.glassWallpaper.readPath")(fu
   return path;
 });
 
-function runWallpaperDecode(path: string, out: string, maxSide: number): Promise<void> {
+export function runWallpaperDecode(path: string, out: string, maxSide: number): Promise<void> {
   return new Promise((resolve, reject) => {
     NodeChildProcess.execFile(
       "/usr/bin/osascript",
