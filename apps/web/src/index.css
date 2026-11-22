@@ -3100,8 +3100,10 @@ code {
 html.dark[data-glass-shell] {
   --glass-shell-gap: 7px;
   --glass-shell-radius: 15px;
-  --glass-shell-tint: rgb(16 16 20 / 0.8);
-  --glass-shell-smoke: rgb(14 14 17 / 0.9);
+  /* Settings -> Appearance -> Window opacity sets --window-opacity; the chat card stays a step
+     more solid than the sidebar glass. */
+  --glass-shell-tint: rgb(16 16 20 / var(--window-opacity, 80%));
+  --glass-shell-smoke: rgb(14 14 17 / min(100%, calc(var(--window-opacity, 80%) + 10%)));
   --glass-shell-card: #0e0e11;
   --glass-shell-card-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.25);
   --glass-shell-card-edge:
