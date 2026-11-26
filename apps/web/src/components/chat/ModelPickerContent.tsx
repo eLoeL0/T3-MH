@@ -173,6 +173,7 @@ const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
 // Search bar, grid header, field padding and the effort labels around the grid rows.
+const GRID_ROW_UNITS = 7;
 const GRID_CHROME_UNITS = 33.5;
 
 function ModelListSeparator() {
@@ -867,8 +868,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ref={pickerContentRef}
         className={cn(
           "relative flex w-screen flex-row overflow-hidden",
-          // The grid takes the effort column's width too, so switching views keeps the popup's size.
-          showGrid ? "max-w-138" : "max-w-90",
+          // The grid takes most of the effort column's width too; its fixed cells keep the dots close.
+          showGrid ? "max-w-118" : "max-w-90",
           props.docked
             ? cn("max-sm:w-full max-sm:max-w-none", showGrid ? "max-sm:h-120" : "max-sm:h-56")
             : "max-h-86.5",
@@ -878,7 +879,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           props.docked
             ? showGrid
               ? {
-                  minHeight: `min(calc(var(--spacing) * ${tallestTabRows * ROW_UNITS + GRID_CHROME_UNITS}), calc(var(--spacing) * 90))`,
+                  minHeight: `min(calc(var(--spacing) * ${tallestTabRows * GRID_ROW_UNITS + GRID_CHROME_UNITS}), calc(var(--spacing) * 90))`,
                 }
               : undefined
             : isSearching
