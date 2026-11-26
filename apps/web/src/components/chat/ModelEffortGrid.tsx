@@ -90,17 +90,17 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   xhigh: "XHigh",
 };
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 32;
 // Matches the field's p-1.5, so cell centres follow from its width alone.
 const FIELD_PADDING = 6;
-const LEAD_RADIUS = 11;
-const LEAD_RADIUS_PRESSED = 12;
+const LEAD_RADIUS = 12;
+const LEAD_RADIUS_PRESSED = 13;
 // A press follows the pointer only after it moves this far, so a click glides straight to its cell.
 const DRAG_THRESHOLD = 5;
 const FRAME_MS = 1000 / 60;
-const TAIL_RADIUS = 9.5;
+const TAIL_RADIUS = 10;
 // Dots this close to the drop swell and melt into it.
-const REACH = 46;
+const REACH = 56;
 const GLOW_SIZE = 220;
 
 type Point = { x: number; y: number };
@@ -491,7 +491,7 @@ export function ModelEffortGrid(
   const resetAvailable =
     ring !== null && (committed?.row !== ring.row || committed.col !== ring.col);
   const gridTemplate = {
-    gridTemplateColumns: `repeat(${grid.columns.length}, calc(var(--spacing) * 12))`,
+    gridTemplateColumns: `repeat(${grid.columns.length}, minmax(0, 1fr))`,
   };
 
   return (
@@ -499,7 +499,7 @@ export function ModelEffortGrid(
       className="flex min-h-0 flex-1 flex-col"
       style={{ "--sel": effortColor(cursorColumn?.id ?? null) } as CSSProperties}
     >
-      <div className="flex shrink-0 items-end justify-between gap-4 px-3 pt-2.5 pb-1">
+      <div className="flex shrink-0 items-end justify-between gap-4 px-4 pt-3 pb-2">
         <div className="min-w-0">
           <div className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
             Model
@@ -529,14 +529,14 @@ export function ModelEffortGrid(
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="grid grid-cols-[minmax(0,auto)_auto] justify-center gap-x-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4">
           <div className="py-1.5">
             {rows.map(({ model }, rowIndex) => (
               <div
                 key={model.key}
                 className={cn(
-                  "group flex h-7 max-w-34 min-w-0 items-center justify-end gap-1.5",
+                  "group flex h-8 max-w-36 min-w-0 items-center justify-end gap-1.5",
                   model.disabledReason && "opacity-64",
                 )}
               >
@@ -599,7 +599,7 @@ export function ModelEffortGrid(
             aria-activedescendant={cursor ? cellId(cursor) : undefined}
             data-model-picker-grid
             className={cn(
-              "relative isolate grid touch-none auto-rows-[--spacing(7)] overflow-hidden rounded-lg bg-foreground/[0.035] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "relative isolate grid touch-none auto-rows-[--spacing(8)] overflow-hidden rounded-lg bg-foreground/[0.035] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               dragging ? "cursor-grabbing" : "cursor-grab",
             )}
             style={gridTemplate}
@@ -680,8 +680,8 @@ export function ModelEffortGrid(
                           cell === null
                             ? "h-px w-0.75 bg-muted-foreground/15"
                             : lit
-                              ? "size-1.5"
-                              : "size-1 bg-muted-foreground/35",
+                              ? "size-2"
+                              : "size-1.5 bg-muted-foreground/30",
                         )}
                         style={lit ? { backgroundColor: colors[colIndex] } : undefined}
                       />
@@ -740,7 +740,7 @@ export function ModelEffortGrid(
               </Button>
             ) : null}
           </div>
-          <div className="grid px-1.5 pt-1 pb-1.5" style={gridTemplate}>
+          <div className="grid px-1.5 pt-1.5 pb-3" style={gridTemplate}>
             {grid.columns.map((column, colIndex) => {
               const active = cursor?.col === colIndex;
               const offered = !cursor || grid.cells[cursor.row]?.[colIndex] != null;
@@ -748,7 +748,7 @@ export function ModelEffortGrid(
                 <div
                   key={column.id}
                   className={cn(
-                    "overflow-hidden text-center text-2xs whitespace-nowrap",
+                    "overflow-hidden text-center text-xs whitespace-nowrap",
                     COLOR_TRANSITION,
                     active
                       ? "font-medium text-(--sel)"

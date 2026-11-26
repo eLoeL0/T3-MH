@@ -172,9 +172,6 @@ const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
-// Search bar, grid header, field padding and the effort labels around the grid rows.
-const GRID_ROW_UNITS = 7;
-const GRID_CHROME_UNITS = 33.5;
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
@@ -614,10 +611,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // Typing switches to the list, so search results never show as a grid.
   const showGrid = props.effortGrid?.view === "grid";
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
-  const tallestTabRows = (() => {
-    const rowsByTab = new Map<ProviderInstanceId | "favorites", number>();
+  const tallestTabUnits = (() => {
+    const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
     const addRow = (tab: ProviderInstanceId | "favorites") => {
-      rowsByTab.set(tab, (rowsByTab.get(tab) ?? 0) + 1);
+      const previous = unitsByTab.get(tab);
+      unitsByTab.set(
+        tab,
+        previous === undefined ? ROW_UNITS : previous + ROW_SEPARATOR_UNITS + ROW_UNITS,
+      );
     };
     const tabsWithLegacyRow = new Set<ProviderInstanceId>();
     for (const model of flatModels) {
@@ -631,12 +632,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
-    return Math.max(0, ...rowsByTab.values());
+    return Math.max(0, ...unitsByTab.values());
   })();
-  const tallestTabUnits =
-    tallestTabRows === 0
-      ? 0
-      : tallestTabRows * (ROW_UNITS + ROW_SEPARATOR_UNITS) - ROW_SEPARATOR_UNITS;
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
       return undefined;
@@ -868,8 +865,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ref={pickerContentRef}
         className={cn(
           "relative flex w-screen flex-row overflow-hidden",
-          // The grid takes most of the effort column's width too; its fixed cells keep the dots close.
-          showGrid ? "max-w-118" : "max-w-90",
+          // The grid takes the effort column's width too, so switching views keeps the popup's size.
+          showGrid ? "max-w-138" : "max-w-90",
           props.docked
             ? cn("max-sm:w-full max-sm:max-w-none", showGrid ? "max-sm:h-120" : "max-sm:h-56")
             : "max-h-86.5",
@@ -877,11 +874,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         // Docked, the popup sets the height; a minimum here would overflow short windows.
         style={
           props.docked
-            ? showGrid
-              ? {
-                  minHeight: `min(calc(var(--spacing) * ${tallestTabRows * GRID_ROW_UNITS + GRID_CHROME_UNITS}), calc(var(--spacing) * 90))`,
-                }
-              : undefined
+            ? undefined
             : isSearching
               ? { height: searchHeight }
               : {
