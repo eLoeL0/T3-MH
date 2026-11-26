@@ -78,6 +78,7 @@ function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
+  effort?: { descriptorId: string; value: string };
 }) {
   const { onProviderModelSelectStable } = useComposerSelection({
     environmentId,
@@ -101,7 +102,13 @@ function Picker(props: {
   return (
     <button
       type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
+      onClick={() =>
+        onProviderModelSelectStable(
+          cursor,
+          props.model ?? stored.model,
+          props.effort ? { effort: props.effort } : undefined,
+        )
+      }
     >
       Pick the model
     </button>
@@ -205,4 +212,27 @@ it("saves a pick of a seeded model the started thread does not show", async () =
       }),
     ),
   );
+});
+
+it("sets a grid pick's effort in the same selection as its model", async () => {
+  setup();
+  const thread = cursorThread("thread-cursor-grid");
+  await using _screen = await render(
+    <Picker
+      thread={thread}
+      runtime={null}
+      model="auto-smart"
+      effort={{ descriptorId: "effort", value: "high" }}
+    />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+
+  await vi.waitFor(() => {
+    const draft = useComposerDraftStore
+      .getState()
+      .getComposerDraft(scopeThreadRef(environmentId, thread.id));
+    expect(draft?.modelSelectionByProvider[cursor]).toEqual(
+      createModelSelection(cursor, "auto-smart", [{ id: "effort", value: "high" }]),
+    );
+  });
 });

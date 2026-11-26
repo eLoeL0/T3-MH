@@ -129,7 +129,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: {
+      focusComposer?: boolean;
+      /** Sets the new model's effort in the same pick, so the model switch cannot drop it. */
+      effort?: { descriptorId: string; value: string };
+    },
   ) => {
     if (!activeThread) return;
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
@@ -206,9 +210,16 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
+    const effort = options?.effort;
+    const nextOptions = effort
+      ? [
+          ...(pickOptions ?? []).filter((option) => option.id !== effort.descriptorId),
+          { id: effort.descriptorId, value: effort.value },
+        ]
+      : pickOptions;
     const nextModelSelection: ModelSelection =
-      pickOptions !== undefined && pickOptions.length > 0
-        ? { instanceId, model: resolvedModel, options: [...pickOptions] }
+      nextOptions !== undefined && nextOptions.length > 0
+        ? { instanceId, model: resolvedModel, options: [...nextOptions] }
         : { instanceId, model: resolvedModel };
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
       hasStartedSession: activeRuntime !== null,

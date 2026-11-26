@@ -6,6 +6,7 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
+import * as Schema from "effect/Schema";
 import {
   createContext,
   memo,
@@ -21,6 +22,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
@@ -84,6 +86,9 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
+const MODEL_PICKER_VIEW_KEY = "t3code:model-picker-view";
+const ModelPickerView = Schema.Literals(["grid", "list"]);
+
 /** What a docked effort column needs from its picker: the model it serves. */
 export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
 
@@ -127,6 +132,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  /**
+   * With a docked effort column, offers a grid that picks model and effort together. It replaces
+   * the list and the column; single-model pickers only.
+   */
+  effortGrid?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -154,6 +164,23 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const [storedView, setStoredView] = useLocalStorage(
+    MODEL_PICKER_VIEW_KEY,
+    "grid",
+    ModelPickerView,
+  );
+  // Typing a search shows the list until the picker closes, without changing the remembered view.
+  const [searchedIntoList, setSearchedIntoList] = useState(false);
+  const effortGrid =
+    docked && props.selectedModels === undefined && props.onToggleModel === undefined
+      ? props.effortGrid
+      : undefined;
+  const gridShown = effortGrid !== undefined && storedView === "grid" && !searchedIntoList;
+  const focusGrid = () => {
+    popupRef.current
+      ?.querySelector<HTMLElement>("[data-model-picker-grid]")
+      ?.focus({ preventScroll: true });
+  };
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -210,7 +237,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   };
   const openTarget = (target: "effort" | "permissions") => {
     if (target === "effort") {
-      focusEffort("any");
+      if (gridShown) focusGrid();
+      else focusEffort("any");
       return;
     }
     popupRef.current
@@ -313,6 +341,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ? {
             docked,
             onFocusEffort: () => void focusEffort("any"),
+            ...(effortGrid
+              ? {
+                  effortGrid: {
+                    view: gridShown ? ("grid" as const) : ("list" as const),
+                    onViewChange: (view: "grid" | "list", reason: "toggle" | "search") => {
+                      if (reason === "search") {
+                        setSearchedIntoList(true);
+                        return;
+                      }
+                      setSearchedIntoList(false);
+                      setStoredView(view);
+                    },
+                    content: effortGrid,
+                  },
+                }
+              : {}),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -333,6 +377,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         setIsMenuOpen(open);
       }}
       onOpenChangeComplete={(open) => {
+        if (!open) setSearchedIntoList(false);
         const target = takeOpenTarget(triggerRef.current);
         if (open && docked && target) openTarget(target);
       }}
@@ -448,7 +493,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={
+          isCoarsePointer
+            ? popupRef
+            : () =>
+                popupRef.current?.querySelector<HTMLElement>("[data-model-picker-grid]") ??
+                searchInputRef.current
+        }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -466,19 +517,26 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   windows shrink it and keep the footer. */}
               <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
                 {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
+                {gridShown ? null : (
+                  <div
+                    data-model-picker-effort
+                    className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "ArrowLeft" ||
+                        event.altKey ||
+                        event.ctrlKey ||
+                        event.metaKey
+                      )
+                        return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    {props.effortColumn}
+                  </div>
+                )}
               </div>
               {props.footer}
             </div>

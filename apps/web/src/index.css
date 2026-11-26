@@ -169,6 +169,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
+  /* The model picker's grid swaps its readout text with a short rise. */
+  --animate-effort-text-in: effort-text-in 180ms ease-out both;
+  --animate-effort-text-out: effort-text-out 180ms ease-out both;
+  @keyframes effort-text-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+  @keyframes effort-text-out {
+    to {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
@@ -1275,6 +1290,27 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-stage-fade: var(--card);
     /* Row metadata sits a step below read titles (75% white). */
     --secondary-label: #8f8f8f;
+  }
+}
+
+/* Reasoning effort levels, cool to hot, for the model picker's grid and the composer trigger. */
+:root {
+  --effort-default: #4a5262;
+  --effort-minimal: #7a8597;
+  --effort-low: #3a78ee;
+  --effort-medium: #0f9f7e;
+  --effort-high: #c48510;
+  --effort-xhigh: #e0622a;
+  --effort-max: #d8352d;
+
+  @variant dark {
+    --effort-default: #dfe3ec;
+    --effort-minimal: #a0a9ba;
+    --effort-low: #6f9dff;
+    --effort-medium: #3fd0a6;
+    --effort-high: #efbb50;
+    --effort-xhigh: #ff8748;
+    --effort-max: #ff5c50;
   }
 }
 

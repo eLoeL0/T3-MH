@@ -49,6 +49,12 @@ model search. Right at the end of the search moves to the highlighted model's ef
 levels, and Left comes back. Choosing a model keeps the picker open on its effort. `mod+shift+up` and `mod+shift+down` switch providers directly and clear the
 search. These provider shortcuts can also be changed in Settings.
 
+The composer's model picker opens as a grid of the tab's models by their effort levels, so
+one pick sets both. Drag the drop to any cell, or use the arrow keys and press Enter to choose
+and close. Typing switches to the list for search results. The button beside the search field
+switches between grid and list, and the picker remembers your choice. When the project has a
+default model for new threads, a ring marks it and **Reset** returns to it.
+
 These shortcuts run inside the focused web or desktop client. `mod` uses Command
 on macOS and Ctrl on Windows and Linux, including GNOME, KDE Plasma, Niri, and
 Hyprland. If a custom desktop shortcut takes the same keys, choose another binding
