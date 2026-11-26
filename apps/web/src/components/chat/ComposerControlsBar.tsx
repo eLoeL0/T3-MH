@@ -25,6 +25,7 @@ import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   ComposerEffortColumn,
+  ComposerEffortGrid,
   ComposerPickerFooter,
   describeComposerEffort,
 } from "./ComposerModelEffort";
@@ -75,6 +76,8 @@ export function ComposerControlsBar(props: {
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
+  /** The default for new threads, which the picker's grid marks and restores. */
+  defaultModelSelection: ModelSelection | null;
   onProviderModelSelect: ChatComposerProps["onProviderModelSelect"];
   activeThreadModelSelection: ChatComposerProps["activeThreadModelSelection"];
   selectedModelForPickerWithCustomFallback: string;
@@ -229,6 +232,20 @@ export function ComposerControlsBar(props: {
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      {...(traitsInput
+        ? {
+            effortGrid: (
+              <ComposerEffortGrid
+                traits={traitsInput}
+                defaultModelSelection={props.defaultModelSelection}
+                onModelSelect={(instanceId, model, options) => {
+                  onMultipleModelSelectionsChange(null);
+                  onProviderModelSelect(instanceId, model, options);
+                }}
+              />
+            ),
+          }
+        : {})}
       footer={
         <ComposerPickerFooter
           traits={traitsInput}

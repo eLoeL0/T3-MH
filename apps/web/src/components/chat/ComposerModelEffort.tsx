@@ -4,7 +4,12 @@ import {
   isReasoningControl,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  ProviderOptionDescriptor,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
@@ -25,6 +30,7 @@ import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { ModelEffortGrid, ModelEffortGridSlotContext, effortColor } from "./ModelEffortGrid";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -76,6 +82,16 @@ function columnControls(
   return { effort, others: controls.filter((control) => control !== effort) };
 }
 
+// Default, off and named workflow levels keep the trigger's own colour.
+const COLORED_EFFORT_LEVELS: ReadonlySet<string> = new Set([
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
 /**
  * What the model trigger shows after the model name: the effort word (or bars, per the
  * Appearance setting), a bolt for Fast, a workflow icon for Ultracode, and other traits such as a
@@ -106,15 +122,15 @@ export function describeComposerEffort(
     columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
       ?.descriptor ?? null;
   const ultrathink = visibility.ultrathinkPromptControlled && reasoning === primary;
-  const glyph =
-    reasoning?.type === "select"
-      ? resolveEffortGlyph(
-          reasoning,
-          ultrathink
-            ? "ultrathink"
-            : getDescriptorStringValue(reasoning, modelSelection, traits.reportedModelSelection),
-        )
-      : null;
+  const level =
+    reasoning?.type !== "select"
+      ? null
+      : ultrathink
+        ? "ultrathink"
+        : getDescriptorStringValue(reasoning, modelSelection, traits.reportedModelSelection);
+  const glyph = reasoning?.type === "select" ? resolveEffortGlyph(reasoning, level) : null;
+  // The grid's level colours, so the trigger reads like the cell the user picked.
+  const levelColor = level && COLORED_EFFORT_LEVELS.has(level) ? effortColor(level) : undefined;
   // Workflow levels such as Ultracode always show their name; the setting names every level.
   const word = glyph
     ? (glyph.special ?? (effortDisplay === "label" ? glyph.label : null))
@@ -150,12 +166,19 @@ export function describeComposerEffort(
           size === "sm" && "-ms-0.5",
         )}
       >
-        {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
-            {word}
+        {word || glyph ? (
+          <span
+            className="contents transition-colors duration-200 ease-out motion-reduce:transition-none"
+            style={levelColor ? { color: levelColor } : undefined}
+          >
+            {word ? (
+              <span data-composer-control-label className="max-w-24 truncate">
+                {word}
+              </span>
+            ) : glyph ? (
+              <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
+            ) : null}
           </span>
-        ) : glyph ? (
-          <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
         {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
         {display.ultracode ? (
@@ -519,6 +542,46 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
         {props.traits ? <EffortLevels traits={props.traits} /> : <NoEffortRow />}
       </div>
     </>
+  );
+}
+
+/**
+ * The picker's grid for the composer. A pick of another model sets its effort in the same
+ * selection; a pick on the shown model changes only its effort, through the traits.
+ */
+export function ComposerEffortGrid(props: {
+  traits: TraitsSelectionInput;
+  defaultModelSelection: ModelSelection | null;
+  onModelSelect: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options: { focusComposer: boolean; effort?: { descriptorId: string; value: string } },
+  ) => void;
+}) {
+  const slot = use(ModelEffortGridSlotContext);
+  const traits = useTraitsSelection(props.traits);
+  const { effort } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const reasoning = effort?.kind === "select" ? effort.descriptor : null;
+  const currentEffort = reasoning ? traits.selectValue(reasoning) || null : null;
+  if (!slot) return null;
+  return (
+    <ModelEffortGrid
+      {...slot}
+      currentEffort={currentEffort}
+      defaultSelection={props.defaultModelSelection}
+      onPick={(pick, { close }) => {
+        if (pick.active) {
+          if (reasoning && pick.effort?.descriptorId === reasoning.id) {
+            traits.changeSelect(reasoning, pick.effort.value);
+          }
+          return;
+        }
+        props.onModelSelect(pick.instanceId, pick.model, {
+          focusComposer: close,
+          ...(pick.effort ? { effort: pick.effort } : {}),
+        });
+      }}
+    />
   );
 }
 
