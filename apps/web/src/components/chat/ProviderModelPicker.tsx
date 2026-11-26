@@ -514,12 +514,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. The grid
-                  fits its tallest tab instead. Short windows shrink it and keep the footer. */}
+                  fits its rows instead. Short windows shrink it and keep the footer. */}
               <div
-                className={cn(
-                  "flex min-h-0 max-sm:h-auto max-sm:flex-col",
-                  gridShown ? "max-h-90" : "h-86.5",
-                )}
+                className={cn("flex min-h-0 max-sm:h-auto max-sm:flex-col", !gridShown && "h-86.5")}
               >
                 {picker}
                 {gridShown ? null : (
