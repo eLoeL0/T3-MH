@@ -90,7 +90,7 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   xhigh: "XHigh",
 };
 
-const ROW_HEIGHT = 32;
+const ROW_HEIGHT = 28;
 // Matches the field's p-1.5, so cell centres follow from its width alone.
 const FIELD_PADDING = 6;
 const LEAD_RADIUS = 11;
@@ -100,7 +100,7 @@ const DRAG_THRESHOLD = 5;
 const FRAME_MS = 1000 / 60;
 const TAIL_RADIUS = 9.5;
 // Dots this close to the drop swell and melt into it.
-const REACH = 54;
+const REACH = 46;
 const GLOW_SIZE = 220;
 
 type Point = { x: number; y: number };
@@ -490,7 +490,9 @@ export function ModelEffortGrid(
 
   const resetAvailable =
     ring !== null && (committed?.row !== ring.row || committed.col !== ring.col);
-  const gridTemplate = { gridTemplateColumns: `repeat(${grid.columns.length}, minmax(0, 1fr))` };
+  const gridTemplate = {
+    gridTemplateColumns: `repeat(${grid.columns.length}, calc(var(--spacing) * 12))`,
+  };
 
   return (
     <div
@@ -528,13 +530,13 @@ export function ModelEffortGrid(
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3">
+        <div className="grid grid-cols-[minmax(0,auto)_auto] justify-center gap-x-3">
           <div className="py-1.5">
             {rows.map(({ model }, rowIndex) => (
               <div
                 key={model.key}
                 className={cn(
-                  "group flex h-8 max-w-34 min-w-0 items-center justify-end gap-1.5",
+                  "group flex h-7 max-w-34 min-w-0 items-center justify-end gap-1.5",
                   model.disabledReason && "opacity-64",
                 )}
               >
@@ -597,7 +599,7 @@ export function ModelEffortGrid(
             aria-activedescendant={cursor ? cellId(cursor) : undefined}
             data-model-picker-grid
             className={cn(
-              "relative isolate grid touch-none auto-rows-[--spacing(8)] overflow-hidden rounded-lg bg-foreground/[0.035] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              "relative isolate grid touch-none auto-rows-[--spacing(7)] overflow-hidden rounded-lg bg-foreground/[0.035] p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
               dragging ? "cursor-grabbing" : "cursor-grab",
             )}
             style={gridTemplate}
