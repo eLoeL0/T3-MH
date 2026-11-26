@@ -94,7 +94,10 @@ const ROW_HEIGHT = 32;
 // Matches the field's p-1.5, so cell centres follow from its width alone.
 const FIELD_PADDING = 6;
 const LEAD_RADIUS = 11;
-const LEAD_RADIUS_PRESSED = 12.5;
+const LEAD_RADIUS_PRESSED = 12;
+// A press follows the pointer only after it moves this far, so a click glides straight to its cell.
+const DRAG_THRESHOLD = 5;
+const FRAME_MS = 1000 / 60;
 const TAIL_RADIUS = 9.5;
 // Dots this close to the drop swell and melt into it.
 const REACH = 54;
@@ -123,6 +126,10 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
   let cellWidth = 0;
   let target: GridPosition | null = null;
   let pointer: Point | null = null;
+  let pressOrigin: Point | null = null;
+  let following = false;
+  let leadRadius = LEAD_RADIUS;
+  let lastTime = 0;
   let frame = 0;
   let dots: Array<{ element: SVGCircleElement; cell: GridPosition; radius: number }> = [];
   const lead: Body = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -151,7 +158,7 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
     glow.style.opacity = visible ? "1" : "0";
     leadCircle.setAttribute("cx", String(lead.x));
     leadCircle.setAttribute("cy", String(lead.y));
-    leadCircle.setAttribute("r", String(pressed ? LEAD_RADIUS_PRESSED : LEAD_RADIUS));
+    leadCircle.setAttribute("r", String(leadRadius));
     const stretch = Math.min(Math.hypot(lead.x - tail.x, lead.y - tail.y), 40);
     tailCircle.setAttribute("cx", String(tail.x));
     tailCircle.setAttribute("cy", String(tail.y));
@@ -180,25 +187,38 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
     body.y += body.vy;
   };
 
-  const goal = () => pointer ?? (target ? center(target) : null);
+  const goal = () => (following ? pointer : null) ?? (target ? center(target) : null);
 
-  const tick = () => {
+  const tick = (time: number) => {
     frame = 0;
     const to = goal();
     if (!to) return draw();
+    const radiusGoal = pointer ? LEAD_RADIUS_PRESSED : LEAD_RADIUS;
     if (reducedMotion()) {
       Object.assign(lead, { ...to, vx: 0, vy: 0 });
       Object.assign(tail, lead);
+      leadRadius = radiusGoal;
     } else {
-      spring(lead, to, 0.24, 0.66);
-      spring(tail, lead, 0.13, 0.7);
+      // Fixed 60 Hz steps keep the feel the same on 120 Hz displays.
+      const steps = lastTime
+        ? Math.min(Math.max(Math.round((time - lastTime) / FRAME_MS), 1), 4)
+        : 1;
+      for (let step = 0; step < steps; step++) {
+        // Near critical damping: the drop glides in without bouncing past the cell.
+        spring(lead, to, 0.14, 0.62);
+        spring(tail, lead, 0.2, 0.58);
+        leadRadius += (radiusGoal - leadRadius) * 0.25;
+      }
     }
+    lastTime = time;
     draw();
     const moving =
       Math.hypot(lead.vx, lead.vy) + Math.hypot(tail.vx, tail.vy) > 0.03 ||
       Math.hypot(to.x - lead.x, to.y - lead.y) > 0.1 ||
-      Math.hypot(lead.x - tail.x, lead.y - tail.y) > 0.1;
-    if (pointer || moving) frame = window.requestAnimationFrame(tick);
+      Math.hypot(lead.x - tail.x, lead.y - tail.y) > 0.1 ||
+      Math.abs(radiusGoal - leadRadius) > 0.02;
+    if (moving) frame = window.requestAnimationFrame(tick);
+    else lastTime = 0;
   };
 
   const kick = () => {
@@ -263,6 +283,14 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
       );
     },
     setPointer(next: Point | null) {
+      if (!next) {
+        pressOrigin = null;
+        following = false;
+      } else if (!pressOrigin) {
+        pressOrigin = next;
+      } else if (Math.hypot(next.x - pressOrigin.x, next.y - pressOrigin.y) > DRAG_THRESHOLD) {
+        following = true;
+      }
       pointer = next;
       kick();
     },
@@ -469,7 +497,7 @@ export function ModelEffortGrid(
       className="flex min-h-0 flex-1 flex-col"
       style={{ "--sel": effortColor(cursorColumn?.id ?? null) } as CSSProperties}
     >
-      <div className="flex shrink-0 items-end justify-between gap-4 px-3 pt-2.5 pb-2">
+      <div className="flex shrink-0 items-end justify-between gap-4 px-3 pt-2.5 pb-1">
         <div className="min-w-0">
           <div className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
             Model
@@ -500,13 +528,13 @@ export function ModelEffortGrid(
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="grid grid-cols-[--spacing(34)_minmax(0,1fr)] gap-x-2">
+        <div className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3">
           <div className="py-1.5">
             {rows.map(({ model }, rowIndex) => (
               <div
                 key={model.key}
                 className={cn(
-                  "group flex h-8 min-w-0 items-center justify-end gap-1.5",
+                  "group flex h-8 max-w-34 min-w-0 items-center justify-end gap-1.5",
                   model.disabledReason && "opacity-64",
                 )}
               >
@@ -695,7 +723,7 @@ export function ModelEffortGrid(
             </svg>
           </div>
 
-          <div className="flex items-center justify-end pt-1.5 pb-2">
+          <div className="flex items-center justify-end pt-1 pb-1.5">
             {resetAvailable ? (
               <Button
                 size="xs"
@@ -710,7 +738,7 @@ export function ModelEffortGrid(
               </Button>
             ) : null}
           </div>
-          <div className="grid px-1.5 pt-1.5 pb-2" style={gridTemplate}>
+          <div className="grid px-1.5 pt-1 pb-1.5" style={gridTemplate}>
             {grid.columns.map((column, colIndex) => {
               const active = cursor?.col === colIndex;
               const offered = !cursor || grid.cells[cursor.row]?.[colIndex] != null;
