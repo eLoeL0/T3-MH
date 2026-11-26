@@ -4,7 +4,6 @@ import { RotateCcwIcon, StarIcon } from "lucide-react";
 import {
   createContext,
   type CSSProperties,
-  use,
   useId,
   useLayoutEffect,
   useRef,
@@ -29,7 +28,6 @@ import {
   type GridCursor,
   type GridPosition,
 } from "./modelEffortGrid.logic";
-import { DockedPickerContext } from "./ProviderModelPicker";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
 export interface ModelEffortGridModel {
@@ -303,41 +301,6 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
 
 type DropMotion = ReturnType<typeof createDropMotion>;
 
-/** Crossfades a readout value: the old text rises out while the new one rises in. */
-function SwapText(props: { text: string }) {
-  const [shown, setShown] = useState({
-    text: props.text,
-    previous: null as string | null,
-    swaps: 0,
-  });
-  if (shown.text !== props.text) {
-    setShown({ text: props.text, previous: shown.text, swaps: shown.swaps + 1 });
-  }
-  return (
-    <span className="relative grid min-w-0">
-      {shown.previous !== null ? (
-        <span
-          key={`out-${shown.swaps}`}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 truncate animate-effort-text-out motion-reduce:hidden"
-          onAnimationEnd={() => setShown((current) => ({ ...current, previous: null }))}
-        >
-          {shown.previous}
-        </span>
-      ) : null}
-      <span
-        key={`in-${shown.swaps}`}
-        className={cn(
-          "truncate",
-          shown.swaps > 0 && "animate-effort-text-in motion-reduce:animate-none",
-        )}
-      >
-        {props.text}
-      </span>
-    </span>
-  );
-}
-
 const COLOR_TRANSITION =
   "transition-[color,background-color] duration-200 ease-out motion-reduce:transition-none";
 
@@ -354,7 +317,6 @@ export function ModelEffortGrid(
     readonly onPick: (pick: ModelEffortPick, options: { close: boolean }) => void;
   },
 ) {
-  const picker = use(DockedPickerContext);
   // Feeds `url(#…)` and element ids, which take no punctuation.
   const baseId = `grid${useId().replace(/[^\w-]/g, "")}`;
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -414,8 +376,6 @@ export function ModelEffortGrid(
   const setCursor = (next: GridCursor | null) => setCursorState({ basis, cursor: next });
 
   const cursorColumn = cursor ? (grid.columns[cursor.col] ?? null) : null;
-  const cursorModel = cursor ? (props.models[cursor.row] ?? null) : null;
-  const cursorCell = cursor ? (grid.cells[cursor.row]?.[cursor.col] ?? null) : null;
   const colors = grid.columns.map((column) => effortColor(column.id));
   const supported = grid.cells.flatMap((cells, row) =>
     cells.flatMap((cell, col) => (cell ? [{ row, col }] : [])),
@@ -499,37 +459,7 @@ export function ModelEffortGrid(
       className="flex min-h-0 flex-1 flex-col"
       style={{ "--sel": effortColor(cursorColumn?.id ?? null) } as CSSProperties}
     >
-      <div className="flex shrink-0 items-end justify-between gap-4 px-4 pt-3 pb-2">
-        <div className="min-w-0">
-          <div className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
-            Model
-          </div>
-          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm font-medium">
-            {cursorModel ? (
-              <ProviderInstanceIcon
-                driverKind={cursorModel.entry.driverKind}
-                displayName={cursorModel.entry.displayName}
-                accentColor={cursorModel.entry.accentColor}
-                acpRegistryAgentId={cursorModel.entry.acpRegistryAgentId}
-                acpRegistryIconUrl={cursorModel.entry.acpRegistryIconUrl}
-                className="size-4"
-                iconClassName="size-4"
-              />
-            ) : null}
-            <SwapText text={cursorModel?.name ?? picker.modelLabel} />
-          </div>
-        </div>
-        <div className="flex min-w-0 shrink-0 flex-col items-end">
-          <div className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
-            Effort
-          </div>
-          <div className={cn("mt-0.5 text-sm font-medium text-(--sel)", COLOR_TRANSITION)}>
-            <SwapText text={cursorCell?.label ?? ""} />
-          </div>
-        </div>
-      </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4">
           <div className="py-1.5">
             {rows.map(({ model }, rowIndex) => (
