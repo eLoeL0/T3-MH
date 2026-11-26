@@ -169,21 +169,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
-  /* The model picker's grid swaps its readout text with a short rise. */
-  --animate-effort-text-in: effort-text-in 180ms ease-out both;
-  --animate-effort-text-out: effort-text-out 180ms ease-out both;
-  @keyframes effort-text-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
-  }
-  @keyframes effort-text-out {
-    to {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-  }
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
