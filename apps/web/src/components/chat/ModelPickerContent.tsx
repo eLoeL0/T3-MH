@@ -172,6 +172,8 @@ const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
+// Search bar, grid header, field padding and the effort labels around the grid rows.
+const GRID_CHROME_UNITS = 33.5;
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
@@ -611,14 +613,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // Typing switches to the list, so search results never show as a grid.
   const showGrid = props.effortGrid?.view === "grid";
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
-  const tallestTabUnits = (() => {
-    const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
+  const tallestTabRows = (() => {
+    const rowsByTab = new Map<ProviderInstanceId | "favorites", number>();
     const addRow = (tab: ProviderInstanceId | "favorites") => {
-      const previous = unitsByTab.get(tab);
-      unitsByTab.set(
-        tab,
-        previous === undefined ? ROW_UNITS : previous + ROW_SEPARATOR_UNITS + ROW_UNITS,
-      );
+      rowsByTab.set(tab, (rowsByTab.get(tab) ?? 0) + 1);
     };
     const tabsWithLegacyRow = new Set<ProviderInstanceId>();
     for (const model of flatModels) {
@@ -632,8 +630,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
-    return Math.max(0, ...unitsByTab.values());
+    return Math.max(0, ...rowsByTab.values());
   })();
+  const tallestTabUnits =
+    tallestTabRows === 0
+      ? 0
+      : tallestTabRows * (ROW_UNITS + ROW_SEPARATOR_UNITS) - ROW_SEPARATOR_UNITS;
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
       return undefined;
@@ -874,7 +876,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         // Docked, the popup sets the height; a minimum here would overflow short windows.
         style={
           props.docked
-            ? undefined
+            ? showGrid
+              ? {
+                  minHeight: `min(calc(var(--spacing) * ${tallestTabRows * ROW_UNITS + GRID_CHROME_UNITS}), calc(var(--spacing) * 90))`,
+                }
+              : undefined
             : isSearching
               ? { height: searchHeight }
               : {
