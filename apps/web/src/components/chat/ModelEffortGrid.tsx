@@ -96,6 +96,8 @@ const LEAD_RADIUS_PRESSED = 13;
 // A press follows the pointer only after it moves this far, so a click glides straight to its cell.
 const DRAG_THRESHOLD = 5;
 const FRAME_MS = 1000 / 60;
+// A pick commits once the drop is this close to its cell.
+const ARRIVAL_DISTANCE = 3;
 const TAIL_RADIUS = 10;
 // Dots this close to the drop swell and melt into it.
 const REACH = 56;
@@ -129,6 +131,7 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
   let leadRadius = LEAD_RADIUS;
   let lastTime = 0;
   let frame = 0;
+  let arrived: (() => void) | null = null;
   let dots: Array<{ element: SVGCircleElement; cell: GridPosition; radius: number }> = [];
   const lead: Body = { x: 0, y: 0, vx: 0, vy: 0 };
   const tail: Body = { x: 0, y: 0, vx: 0, vy: 0 };
@@ -210,13 +213,24 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
     }
     lastTime = time;
     draw();
+    if (Math.hypot(to.x - lead.x, to.y - lead.y) < ARRIVAL_DISTANCE) flushArrived();
     const moving =
       Math.hypot(lead.vx, lead.vy) + Math.hypot(tail.vx, tail.vy) > 0.03 ||
       Math.hypot(to.x - lead.x, to.y - lead.y) > 0.1 ||
       Math.hypot(lead.x - tail.x, lead.y - tail.y) > 0.1 ||
       Math.abs(radiusGoal - leadRadius) > 0.02;
-    if (moving) frame = window.requestAnimationFrame(tick);
-    else lastTime = 0;
+    if (moving) {
+      frame = window.requestAnimationFrame(tick);
+      return;
+    }
+    lastTime = 0;
+    flushArrived();
+  };
+
+  const flushArrived = () => {
+    const callback = arrived;
+    arrived = null;
+    callback?.();
   };
 
   const kick = () => {
@@ -292,7 +306,14 @@ function createDropMotion(field: HTMLElement, group: SVGGElement, glow: HTMLElem
       pointer = next;
       kick();
     },
+    /** Runs once the drop reaches its cell, or at once when it already rests. */
+    afterArrive(callback: () => void) {
+      flushArrived();
+      arrived = callback;
+      if (frame === 0) flushArrived();
+    },
     dispose() {
+      flushArrived();
       window.cancelAnimationFrame(frame);
       stopObserving();
     },
@@ -444,8 +465,10 @@ export function ModelEffortGrid(
       pick && motion ? motion.cellAt(grid, motion.toLocal(event.clientX, event.clientY)) : null;
     motion?.setPointer(null);
     setDragging(false);
-    if (cell) commit(cell, false);
-    else setCursor(committed);
+    if (!cell) return setCursor(committed);
+    // Picking re-renders the composer; waiting for the drop to land keeps that work off its glide.
+    if (motion) motion.afterArrive(() => commit(cell, false));
+    else commit(cell, false);
   };
 
   const resetAvailable =
@@ -509,9 +532,8 @@ export function ModelEffortGrid(
                   <span
                     className={cn(
                       "min-w-0 truncate text-sm",
-                      cursor?.row === rowIndex
-                        ? "font-medium text-foreground"
-                        : "text-muted-foreground",
+                      COLOR_TRANSITION,
+                      cursor?.row === rowIndex ? "text-foreground" : "text-muted-foreground",
                     )}
                   >
                     {model.shortName}
