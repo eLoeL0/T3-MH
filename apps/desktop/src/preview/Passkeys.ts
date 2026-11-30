@@ -1,6 +1,12 @@
 // @effect-diagnostics globalTimers:off - Ceremonies settle inside IPC handlers, outside an Effect runtime.
 import type { IpcMainInvokeEvent, Session, WebContents, WebFrameMain } from "electron";
-import { app, BrowserWindow, dialog, webContents as electronWebContents } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  systemPreferences,
+  webContents as electronWebContents,
+} from "electron";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -8,10 +14,13 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { ElectronSafeStorage } from "../electron/ElectronSafeStorage.ts";
 import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import type { PasskeyBackend, PasskeyCeremonyContext } from "./PasskeyBackend.ts";
+import { makeLocalPasskeyBackend } from "./PasskeyBackendLocal.ts";
 import { macPasskeyBackend } from "./PasskeyBackendMac.ts";
 import type { PasskeyCeremonyResult } from "./PasskeyBridge.ts";
+import { makePasskeyStore } from "./PasskeyStore.ts";
 
 const PasskeyPackageMetadata = Schema.Struct({
   t3codeWebAuthn: Schema.optional(
@@ -61,24 +70,36 @@ const ownerWindow = (frame: WebFrameMain | null) => {
   return owner ? BrowserWindow.fromWebContents(owner) : null;
 };
 
+const choosePasskey = async (
+  parent: BrowserWindow | null,
+  rpId: string,
+  labels: ReadonlyArray<string>,
+) => {
+  const options: Electron.MessageBoxOptions = {
+    type: "none",
+    message: "Choose a passkey",
+    detail: rpId,
+    buttons: [...labels, "Cancel"],
+    cancelId: labels.length,
+    defaultId: 0,
+    noLink: true,
+  };
+  const { response } = parent
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options);
+  return response < labels.length ? response : undefined;
+};
+
 const chooseAccount = async (details: Electron.SelectWebauthnAccountDetails) => {
   const [onlyAccount] = details.accounts;
   // The Touch ID prompt that follows already asks the user to confirm.
   if (details.accounts.length === 1) return onlyAccount?.credentialId;
-  const options: Electron.MessageBoxOptions = {
-    type: "none",
-    message: "Choose a passkey",
-    detail: details.relyingPartyId,
-    buttons: [...details.accounts.map(accountLabel), "Cancel"],
-    cancelId: details.accounts.length,
-    defaultId: 0,
-    noLink: true,
-  };
-  const parent = ownerWindow(details.frame);
-  const { response } = parent
-    ? await dialog.showMessageBox(parent, options)
-    : await dialog.showMessageBox(options);
-  return details.accounts[response]?.credentialId;
+  const index = await choosePasskey(
+    ownerWindow(details.frame),
+    details.relyingPartyId,
+    details.accounts.map(accountLabel),
+  );
+  return index === undefined ? undefined : details.accounts[index]?.credentialId;
 };
 
 const NATIVE_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -109,13 +130,10 @@ const isTrustworthyOrigin = (origin: string) => {
   );
 };
 
-// Chromium already delegates to Windows Hello.
-const backendFor = (platform: NodeJS.Platform): PasskeyBackend | undefined =>
-  platform === "darwin" ? macPasskeyBackend : undefined;
-
 const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
+  const safeStorage = yield* ElectronSafeStorage;
 
   const metadata =
     environment.platform === "darwin" && environment.isPackaged
@@ -128,7 +146,23 @@ const make = Effect.gen(function* () {
           )
       : undefined;
   const keychainAccessGroup = metadata?.touchIdKeychainAccessGroup;
-  const backend = metadata?.browserPasskeys === true ? backendFor(environment.platform) : undefined;
+  // Chromium already delegates to Windows Hello.
+  const backend: PasskeyBackend | undefined =
+    environment.platform !== "darwin"
+      ? undefined
+      : metadata?.browserPasskeys === true
+        ? macPasskeyBackend
+        : systemPreferences.canPromptTouchID()
+          ? makeLocalPasskeyBackend({
+              store: makePasskeyStore({
+                fileSystem,
+                safeStorage,
+                filePath: environment.path.join(environment.stateDir, "browser-passkeys.bin"),
+              }),
+              promptTouchID: (reason) => systemPreferences.promptTouchID(reason),
+              choose: choosePasskey,
+            })
+          : undefined;
   const bridgeEnabled = backend !== undefined;
   const sessionsWithHandlers = new WeakSet<Session>();
 

@@ -3,12 +3,15 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
 const electron = vi.hoisted(() => ({
   configureWebAuthn: vi.fn(),
   showMessageBox: vi.fn(),
   fromWebContents: vi.fn(),
+  canPromptTouchID: vi.fn(),
+  promptTouchID: vi.fn(),
 }));
 const webauthn = vi.hoisted(() => ({ createCredential: vi.fn(), getCredential: vi.fn() }));
 
@@ -17,10 +20,15 @@ vi.mock("electron", () => ({
   dialog: { showMessageBox: electron.showMessageBox },
   BrowserWindow: { fromWebContents: electron.fromWebContents },
   webContents: { fromFrame: () => undefined },
+  systemPreferences: {
+    canPromptTouchID: electron.canPromptTouchID,
+    promptTouchID: electron.promptTouchID,
+  },
 }));
 vi.mock("electron-webauthn", () => webauthn);
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 
@@ -33,6 +41,7 @@ const layerFor = (packageJson: object, isPackaged = true) =>
           platform: "darwin",
           isPackaged,
           appRoot: "/app",
+          stateDir: "/state",
           path: { join: (...parts: ReadonlyArray<string>) => parts.join("/") },
         } as DesktopEnvironment.DesktopEnvironment["Service"]),
       ),
@@ -40,7 +49,27 @@ const layerFor = (packageJson: object, isPackaged = true) =>
     Layer.provide(
       FileSystem.layerNoop({
         readFileString: () => Effect.succeed(JSON.stringify(packageJson)),
+        readFile: (path) =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "NotFound",
+              module: "FileSystem",
+              method: "readFile",
+              pathOrDescriptor: path,
+            }),
+          ),
       }),
+    ),
+    Layer.provide(
+      Layer.succeed(
+        ElectronSafeStorage.ElectronSafeStorage,
+        ElectronSafeStorage.ElectronSafeStorage.of({
+          isEncryptionAvailable: Effect.succeed(true),
+          encryptString: (value) => Effect.succeed(new TextEncoder().encode(value)),
+          decryptString: (value) => Effect.succeed(new TextDecoder().decode(value)),
+          selectedStorageBackend: Effect.succeedNone,
+        }),
+      ),
     ),
   );
 
@@ -87,6 +116,7 @@ const attestationObject = (authData: ReadonlyArray<number>) => {
 describe("PreviewPasskeys", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    electron.canPromptTouchID.mockReturnValue(true);
     electron.fromWebContents.mockReturnValue({
       isDestroyed: () => false,
       getNativeWindowHandle: () => Buffer.from([1]),
@@ -131,6 +161,7 @@ describe("PreviewPasskeys", () => {
 
       detach();
       assert.strictEqual(handlers.size, 0);
+      assert.strictEqual(electron.promptTouchID.mock.calls.length, 0);
     }).pipe(Effect.provide(bridgeLayer)),
   );
 
@@ -269,8 +300,33 @@ describe("PreviewPasskeys", () => {
     }).pipe(Effect.provide(bridgeLayer)),
   );
 
+  it.effect("unentitled mac build with Touch ID enables the bridge", () =>
+    Effect.gen(function* () {
+      const passkeys = yield* PreviewPasskeys.PreviewPasskeys;
+      assert.isTrue(passkeys.bridgeEnabled);
+      const { guest, handlers, call } = makeGuest();
+      passkeys.attachGuest(guest);
+      assert.deepStrictEqual([...handlers.keys()], [PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL]);
+
+      electron.promptTouchID.mockRejectedValueOnce(new Error("cancelled"));
+      const result = yield* call(PASSKEY_CREATE_CHANNEL, {
+        challenge: new Uint8Array([1]),
+        rp: { id: "example.com", name: "Example" },
+        user: { id: new Uint8Array([2]), name: "ada@example.com", displayName: "Ada" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      });
+
+      assert.deepStrictEqual(result, { success: false, error: "NotAllowedError" });
+      assert.deepStrictEqual(electron.promptTouchID.mock.calls, [
+        ["create a passkey for example.com"],
+      ]);
+      assert.strictEqual(webauthn.createCredential.mock.calls.length, 0);
+    }).pipe(Effect.provide(layerFor({ t3codeWebAuthn: { browserPasskeys: false } }))),
+  );
+
   it.effect("turns each path on only for builds signed for it", () =>
     Effect.gen(function* () {
+      electron.canPromptTouchID.mockReturnValue(false);
       const entitled = yield* PreviewPasskeys.PreviewPasskeys.pipe(
         Effect.provide(
           layerFor({
@@ -301,6 +357,11 @@ describe("PreviewPasskeys", () => {
       yield* unpackaged.configure;
       assert.strictEqual(electron.configureWebAuthn.mock.calls.length, 1);
       assert.isFalse(unpackaged.bridgeEnabled);
+
+      const withoutTouchID = yield* PreviewPasskeys.PreviewPasskeys.pipe(
+        Effect.provide(layerFor({})),
+      );
+      assert.isFalse(withoutTouchID.bridgeEnabled);
     }),
   );
 
