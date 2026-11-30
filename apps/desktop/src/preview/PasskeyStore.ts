@@ -59,15 +59,18 @@ export const makePasskeyStore = (input: {
     },
   ).pipe(Effect.mapError(toStoreError), Effect.withSpan("PasskeyStore.list"));
 
-  const add = Effect.fn("PasskeyStore.add")(function* (passkey: StoredPasskey) {
-    const passkeys = yield* list;
+  /** Replaces the passkey for the same account, as a CTAP2 authenticator does. */
+  const put = Effect.fn("PasskeyStore.put")(function* (passkey: StoredPasskey) {
+    const others = (yield* list).filter(
+      (stored) => stored.rpId !== passkey.rpId || stored.userHandle !== passkey.userHandle,
+    );
     yield* Effect.gen(function* () {
-      const json = yield* encodeDocument({ version: 1, passkeys: [...passkeys, passkey] });
+      const json = yield* encodeDocument({ version: 1, passkeys: [...others, passkey] });
       const encrypted = yield* safeStorage.encryptString(json);
       yield* fileSystem.writeFile(tempPath, encrypted);
       yield* fileSystem.rename(tempPath, filePath);
     }).pipe(Effect.mapError(toStoreError));
   });
 
-  return { list, add };
+  return { list, put };
 };

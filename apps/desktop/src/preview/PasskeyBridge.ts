@@ -230,6 +230,14 @@ export function installPasskeyBridge(invoke: InvokePasskeyCeremony) {
     });
   };
 
+  // The page shares this JS world, so bind the native getter before it can be replaced.
+  const hasBeenActive =
+    typeof UserActivation === "undefined"
+      ? undefined
+      : Object.getOwnPropertyDescriptor(UserActivation.prototype, "hasBeenActive")?.get?.bind(
+          navigator.userActivation,
+        );
+
   const container = CredentialsContainer.prototype;
   const nativeCreate = container.create;
   const nativeGet = container.get;
@@ -240,9 +248,12 @@ export function installPasskeyBridge(invoke: InvokePasskeyCeremony) {
     container,
     "create",
     function create(this: CredentialsContainer, options?: CreationOptions) {
-      return options?.publicKey && options.mediation !== "conditional"
+      if (!options?.publicKey || options.mediation === "conditional") {
+        return Reflect.apply(nativeCreate, this, [options]);
+      }
+      return hasBeenActive?.() === true
         ? run(PASSKEY_CREATE_CHANNEL, options.publicKey, options.signal)
-        : Reflect.apply(nativeCreate, this, [options]);
+        : Promise.reject(ceremonyError("NotAllowedError"));
     },
   );
   define(

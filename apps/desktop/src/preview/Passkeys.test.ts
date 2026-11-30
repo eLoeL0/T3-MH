@@ -326,7 +326,6 @@ describe("PreviewPasskeys", () => {
 
   it.effect("turns each path on only for builds signed for it", () =>
     Effect.gen(function* () {
-      electron.canPromptTouchID.mockReturnValue(false);
       const entitled = yield* PreviewPasskeys.PreviewPasskeys.pipe(
         Effect.provide(
           layerFor({
@@ -356,12 +355,21 @@ describe("PreviewPasskeys", () => {
       );
       yield* unpackaged.configure;
       assert.strictEqual(electron.configureWebAuthn.mock.calls.length, 1);
-      assert.isFalse(unpackaged.bridgeEnabled);
+      assert.isTrue(unpackaged.bridgeEnabled);
 
-      const withoutTouchID = yield* PreviewPasskeys.PreviewPasskeys.pipe(
-        Effect.provide(layerFor({})),
-      );
-      assert.isFalse(withoutTouchID.bridgeEnabled);
+      const unentitled = yield* PreviewPasskeys.PreviewPasskeys.pipe(Effect.provide(layerFor({})));
+      assert.isTrue(unentitled.bridgeEnabled);
+      assert.strictEqual(electron.canPromptTouchID.mock.calls.length, 0);
+      electron.canPromptTouchID.mockReturnValue(false);
+      const page = makeGuest();
+      unentitled.attachGuest(page.guest);
+      const result = yield* page.call(PASSKEY_GET_CHANNEL, {
+        challenge: new Uint8Array([1]),
+        rpId: "example.com",
+      });
+      assert.deepStrictEqual(result, { success: false, error: "NotAllowedError" });
+      assert.strictEqual(electron.canPromptTouchID.mock.calls.length, 1);
+      assert.strictEqual(electron.promptTouchID.mock.calls.length, 0);
     }),
   );
 
