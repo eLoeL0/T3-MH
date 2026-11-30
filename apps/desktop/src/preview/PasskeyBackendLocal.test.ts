@@ -42,12 +42,15 @@ const makeHarness = (options: { readonly failStore?: boolean } = {}) => {
   let passkeys: ReadonlyArray<StoredPasskey> = [];
   const prompts: Array<string> = [];
   const chooserCalls: Array<ReadonlyArray<string>> = [];
+  const warnings: Array<readonly [string, unknown]> = [];
   const state: {
+    canPromptTouchID: boolean;
     touchId: "allow" | "cancel";
     touchIdGate: Promise<void>;
     onPrompt: () => void;
     choice: number | undefined;
   } = {
+    canPromptTouchID: true,
     touchId: "allow",
     touchIdGate: Promise.resolve(),
     onPrompt: () => {},
@@ -56,17 +59,24 @@ const makeHarness = (options: { readonly failStore?: boolean } = {}) => {
   const failure = Effect.fail(new PasskeyStoreError({ cause: "disk" }));
   const store = {
     list: options.failStore ? failure : Effect.sync(() => passkeys),
-    add: (passkey: StoredPasskey) =>
+    put: (passkey: StoredPasskey) =>
       options.failStore
         ? failure
         : Effect.gen(function* () {
             const current = passkeys;
             yield* Effect.promise(() => Promise.resolve());
-            passkeys = [...current, passkey];
+            passkeys = [
+              ...current.filter(
+                (stored) =>
+                  stored.rpId !== passkey.rpId || stored.userHandle !== passkey.userHandle,
+              ),
+              passkey,
+            ];
           }),
   };
   const backend = makeLocalPasskeyBackend({
     store,
+    canPromptTouchID: () => state.canPromptTouchID,
     promptTouchID: async (reason) => {
       prompts.push(reason);
       state.onPrompt();
@@ -78,8 +88,9 @@ const makeHarness = (options: { readonly failStore?: boolean } = {}) => {
       chooserCalls.push(labels);
       return state.choice;
     },
+    warn: (message, details) => warnings.push([message, details]),
   });
-  return { backend, prompts, chooserCalls, state, stored: () => passkeys };
+  return { backend, prompts, chooserCalls, warnings, state, stored: () => passkeys };
 };
 
 const errorOf = (result: PasskeyCeremonyResult) => (result.success ? "success" : result.error);
@@ -94,6 +105,11 @@ const createData = async (
   }
   return result.data;
 };
+
+const graceOptions = () =>
+  creationOptions({
+    user: { id: offsetView([7]), name: "grace@example.com", displayName: "grace@example.com" },
+  });
 
 const credentialIdBytes = (credentialId: string) =>
   new Uint8Array(Buffer.from(credentialId, "base64url"));
@@ -160,12 +176,20 @@ describe("makeLocalPasskeyBackend", () => {
     assert.strictEqual(harness.prompts.length, 1);
   });
 
-  it("create cancelled at Touch ID", async () => {
+  it("create and get cancelled at Touch ID", async () => {
     const harness = makeHarness();
     harness.state.touchId = "cancel";
     const result = await harness.backend.create(creationOptions(), context);
     assert.strictEqual(errorOf(result), "NotAllowedError");
     assert.deepStrictEqual(harness.stored(), []);
+
+    harness.state.touchId = "allow";
+    await createData(harness);
+    harness.state.touchId = "cancel";
+    const got = await harness.backend.get(requestOptions(), context);
+    assert.strictEqual(errorOf(got), "NotAllowedError");
+    assert.deepStrictEqual(harness.prompts.at(-1), "sign in to example.com");
+    assert.deepStrictEqual(harness.warnings, []);
   });
 
   it("create rejects malformed options", async () => {
@@ -199,7 +223,7 @@ describe("makeLocalPasskeyBackend", () => {
     };
     const pending = Promise.all([
       harness.backend.create(creationOptions(), context),
-      harness.backend.create(creationOptions(), context),
+      harness.backend.create(graceOptions(), context),
     ]);
     await bothPrompted.promise;
     release.resolve();
@@ -225,7 +249,7 @@ describe("makeLocalPasskeyBackend", () => {
   it("get honours allowCredentials", async () => {
     const harness = makeHarness();
     await createData(harness);
-    const second = await createData(harness);
+    const second = await createData(harness, graceOptions());
     const result = await harness.backend.get(
       requestOptions({
         allowCredentials: [{ type: "public-key", id: credentialIdBytes(second.credentialId) }],
@@ -245,12 +269,7 @@ describe("makeLocalPasskeyBackend", () => {
   it("get with two passkeys asks the chooser", async () => {
     const harness = makeHarness();
     await createData(harness);
-    const second = await createData(
-      harness,
-      creationOptions({
-        user: { id: offsetView([7]), name: "grace@example.com", displayName: "grace@example.com" },
-      }),
-    );
+    const second = await createData(harness, graceOptions());
     harness.state.choice = 1;
     const result = await harness.backend.get(requestOptions(), context);
     assert.isTrue(result.success && result.data.credentialId === second.credentialId);
@@ -261,17 +280,23 @@ describe("makeLocalPasskeyBackend", () => {
     const dismissed = await harness.backend.get(requestOptions(), context);
     assert.strictEqual(errorOf(dismissed), "NotAllowedError");
     assert.strictEqual(harness.prompts.length, promptsBefore);
+    assert.deepStrictEqual(harness.warnings, []);
   });
 
-  it("get with one passkey skips the chooser", async () => {
+  it("registering the same account again leaves one passkey, so get skips the chooser", async () => {
     const harness = makeHarness();
     await createData(harness);
+    const latest = await createData(harness);
+    assert.deepStrictEqual(
+      harness.stored().map((passkey) => passkey.credentialId),
+      [latest.credentialId],
+    );
     const result = await harness.backend.get(requestOptions(), context);
-    assert.isTrue(result.success);
+    assert.isTrue(result.success && result.data.credentialId === latest.credentialId);
     assert.deepStrictEqual(harness.chooserCalls, []);
   });
 
-  it("store failure", async () => {
+  it("store failure, and no Touch ID", async () => {
     const harness = makeHarness({ failStore: true });
     assert.strictEqual(
       errorOf(await harness.backend.create(creationOptions(), context)),
@@ -281,6 +306,24 @@ describe("makeLocalPasskeyBackend", () => {
       errorOf(await harness.backend.get(requestOptions(), context)),
       "NotAllowedError",
     );
+    assert.deepStrictEqual(harness.prompts, []);
+    const storeFailure = {
+      error: "PasskeyStoreError",
+      message: "The in-app browser passkey store could not be read or written.",
+    };
+    assert.deepStrictEqual(harness.warnings, [
+      ["In-app browser passkey registration failed.", storeFailure],
+      ["In-app browser passkey sign-in failed.", storeFailure],
+    ]);
+
+    harness.state.canPromptTouchID = false;
+    const withoutTouchID = await Promise.all([
+      harness.backend.create(creationOptions(), context),
+      harness.backend.get(requestOptions(), context),
+    ]);
+    assert.deepStrictEqual(withoutTouchID.map(errorOf), ["NotAllowedError", "NotAllowedError"]);
+    assert.strictEqual(harness.warnings.length, 2, "the store is never read without Touch ID");
+    assert.deepStrictEqual(harness.prompts, []);
   });
 
   it("bad rpId", async () => {

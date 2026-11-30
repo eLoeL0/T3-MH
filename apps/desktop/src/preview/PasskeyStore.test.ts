@@ -74,20 +74,26 @@ describe("PasskeyStore", () => {
     }),
   );
 
-  it.effect("add then list returns the passkey", () =>
+  it.effect("put then list returns the passkey, one per account", () =>
     Effect.gen(function* () {
       const { fileSystem } = makeMemoryFileSystem();
       const store = makePasskeyStore({ fileSystem, safeStorage, filePath: FILE_PATH });
-      yield* store.add(passkey);
+      yield* store.put(passkey);
       assert.deepStrictEqual(yield* store.list, [passkey]);
+
+      const otherAccount = { ...passkey, credentialId: "b3RoZXI", userHandle: "b3RoZXI" };
+      const replacement = { ...passkey, credentialId: "bmV3" };
+      yield* store.put(otherAccount);
+      yield* store.put(replacement);
+      assert.deepStrictEqual(yield* store.list, [otherAccount, replacement]);
     }),
   );
 
-  it.effect("add writes through a temp file and rename", () =>
+  it.effect("put writes through a temp file and rename", () =>
     Effect.gen(function* () {
       const { fileSystem, files, calls } = makeMemoryFileSystem();
       const store = makePasskeyStore({ fileSystem, safeStorage, filePath: FILE_PATH });
-      yield* store.add(passkey);
+      yield* store.put(passkey);
       assert.deepStrictEqual(calls, [
         `write ${FILE_PATH}.tmp`,
         `rename ${FILE_PATH}.tmp ${FILE_PATH}`,
@@ -107,12 +113,12 @@ describe("PasskeyStore", () => {
     }),
   );
 
-  it.effect("add refuses to overwrite an unreadable store", () =>
+  it.effect("put refuses to overwrite an unreadable store", () =>
     Effect.gen(function* () {
       const original = Uint8Array.of(1, 2, 3);
       const { fileSystem, files, calls } = makeMemoryFileSystem([[FILE_PATH, original]]);
       const store = makePasskeyStore({ fileSystem, safeStorage, filePath: FILE_PATH });
-      const error = yield* Effect.flip(store.add(passkey));
+      const error = yield* Effect.flip(store.put(passkey));
       assert.instanceOf(error, PasskeyStoreError);
       assert.deepStrictEqual(calls, []);
       assert.deepStrictEqual(files.get(FILE_PATH), Uint8Array.of(1, 2, 3));

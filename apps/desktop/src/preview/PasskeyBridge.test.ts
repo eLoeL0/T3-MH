@@ -27,7 +27,7 @@ const illegalInvocation = (): never => {
   throw new TypeError("Illegal invocation");
 };
 
-const install = (respond: (channel: string) => unknown) => {
+const install = (respond: (channel: string) => unknown, activation = { active: true }) => {
   const nativeCreate = vi.fn(async () => "native-create");
   const nativeGet = vi.fn(async () => "native-get");
   class FakeCredentialsContainer {
@@ -60,6 +60,13 @@ const install = (respond: (channel: string) => unknown) => {
   vi.stubGlobal("PublicKeyCredential", FakePublicKeyCredential);
   vi.stubGlobal("AuthenticatorAttestationResponse", FakeAttestationResponse);
   vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertionResponse);
+  class FakeUserActivation {
+    get hasBeenActive() {
+      return activation.active;
+    }
+  }
+  vi.stubGlobal("UserActivation", FakeUserActivation);
+  vi.stubGlobal("navigator", { userActivation: new FakeUserActivation() });
 
   const invoke = vi.fn(async (channel: string, _publicKey: unknown) => respond(channel));
   installPasskeyBridge(invoke);
@@ -71,6 +78,7 @@ const install = (respond: (channel: string) => unknown) => {
     FakePublicKeyCredential,
     FakeAttestationResponse,
     FakeAssertionResponse,
+    FakeUserActivation,
   };
 };
 
@@ -130,19 +138,33 @@ describe("installPasskeyBridge", () => {
   });
 
   it("rejects with the WebAuthn error the ceremony ended with", async () => {
-    const { credentials } = install((channel) => ({
-      success: false,
-      error: channel === PASSKEY_CREATE_CHANNEL ? "InvalidStateError" : "TypeError",
-    }));
+    const activation = { active: false };
+    const { credentials, invoke, FakeUserActivation } = install(
+      (channel) => ({
+        success: false,
+        error: channel === PASSKEY_CREATE_CHANNEL ? "InvalidStateError" : "TypeError",
+      }),
+      activation,
+    );
+    Object.defineProperty(FakeUserActivation.prototype, "hasBeenActive", { get: () => true });
+    Object.defineProperty(navigator, "userActivation", { value: { hasBeenActive: true } });
+    const ungestured = await credentials
+      .create({ publicKey: creationOptions })
+      .catch((error: unknown) => error);
+    assert.instanceOf(ungestured, DOMException);
+    assert.strictEqual((ungestured as DOMException).name, "NotAllowedError");
+    assert.strictEqual(invoke.mock.calls.length, 0);
+    const fetched = await credentials
+      .get({ publicKey: { challenge: new Uint8Array([1]) } })
+      .catch((error: unknown) => error);
+    assert.instanceOf(fetched, TypeError);
+
+    activation.active = true;
     const created = await credentials
       .create({ publicKey: creationOptions })
       .catch((error: unknown) => error);
     assert.instanceOf(created, DOMException);
     assert.strictEqual((created as DOMException).name, "InvalidStateError");
-    const fetched = await credentials
-      .get({ publicKey: { challenge: new Uint8Array([1]) } })
-      .catch((error: unknown) => error);
-    assert.instanceOf(fetched, TypeError);
   });
 
   it("rejects as soon as the page aborts, without waiting on the system sheet", async () => {

@@ -134,6 +134,7 @@ const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const safeStorage = yield* ElectronSafeStorage;
+  const runFork = Effect.runForkWith(yield* Effect.context());
 
   const metadata =
     environment.platform === "darwin" && environment.isPackaged
@@ -146,21 +147,23 @@ const make = Effect.gen(function* () {
           )
       : undefined;
   const keychainAccessGroup = metadata?.touchIdKeychainAccessGroup;
-  // Chromium already delegates to Windows Hello.
+  // Chromium already delegates to Windows Hello, and to Touch ID once configureWebAuthn has a keychain group.
   const backend: PasskeyBackend | undefined =
     environment.platform !== "darwin"
       ? undefined
       : metadata?.browserPasskeys === true
         ? macPasskeyBackend
-        : systemPreferences.canPromptTouchID()
+        : keychainAccessGroup === undefined
           ? makeLocalPasskeyBackend({
               store: makePasskeyStore({
                 fileSystem,
                 safeStorage,
                 filePath: environment.path.join(environment.stateDir, "browser-passkeys.bin"),
               }),
+              canPromptTouchID: () => systemPreferences.canPromptTouchID(),
               promptTouchID: (reason) => systemPreferences.promptTouchID(reason),
               choose: choosePasskey,
+              warn: (message, details) => runFork(Effect.logWarning(message, details)),
             })
           : undefined;
   const bridgeEnabled = backend !== undefined;
