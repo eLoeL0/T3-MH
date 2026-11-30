@@ -179,7 +179,7 @@ const make = Effect.gen(function* () {
         ceremonyPending = true;
         try {
           const result = await withDeadline(
-            ceremony({ origin, nativeWindowHandle: host.getNativeWindowHandle() }),
+            ceremony({ origin, nativeWindowHandle: host.getNativeWindowHandle(), window: host }),
             ceremonyDeadline(publicKey.timeout),
           );
           // A credential minted for a document that navigated away belongs to nobody.
