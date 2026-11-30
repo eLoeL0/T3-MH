@@ -47,8 +47,9 @@ export const makePasskeyStore = (input: {
     function* () {
       const bytes = yield* fileSystem.readFile(filePath).pipe(
         Effect.map((value): Uint8Array | null => value),
-        Effect.catch((error) =>
-          error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(error),
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(null),
         ),
       );
       if (bytes === null) return [];

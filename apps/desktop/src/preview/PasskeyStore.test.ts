@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
@@ -30,7 +29,7 @@ const safeStorage: ElectronSafeStorage.ElectronSafeStorage["Service"] = {
       ? Effect.succeed(text)
       : Effect.fail(new ElectronSafeStorage.ElectronSafeStorageDecryptError({ cause: text }));
   },
-  selectedStorageBackend: Effect.succeed(Option.none()),
+  selectedStorageBackend: Effect.succeedNone,
 };
 
 const makeMemoryFileSystem = (initial: ReadonlyArray<readonly [string, Uint8Array]> = []) => {
