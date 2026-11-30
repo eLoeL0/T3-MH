@@ -48,8 +48,13 @@ export const makeLocalPasskeyBackend = (input: {
   ) => Promise<number | undefined>;
 }): PasskeyBackend => {
   const { store, promptTouchID, choose } = input;
-  // PasskeyStore.add is an unlocked read-modify-write, so registrations from any tab run one at a time.
-  let lastCreate: Promise<unknown> = Promise.resolve();
+  // PasskeyStore.add is an unlocked read-modify-write, so store steps from any tab run one at a time.
+  let storeQueue: Promise<unknown> = Promise.resolve();
+  const withStoreLock = <A>(task: () => Promise<A>) => {
+    const result = storeQueue.then(task);
+    storeQueue = result.catch(() => undefined);
+    return result;
+  };
 
   const create = async (
     publicKey: PublicKeyCredentialCreationOptions,
@@ -77,27 +82,28 @@ export const makeLocalPasskeyBackend = (input: {
     if (rpId === undefined) return failure("SecurityError");
 
     const excluded = credentialIds(publicKey.excludeCredentials);
-    const passkeys = await Effect.runPromise(store.list);
-    if (
-      passkeys.some((passkey) => passkey.rpId === rpId && excluded.includes(passkey.credentialId))
-    ) {
-      return failure("InvalidStateError");
-    }
+    const isExcluded = (passkeys: ReadonlyArray<StoredPasskey>) =>
+      passkeys.some((passkey) => passkey.rpId === rpId && excluded.includes(passkey.credentialId));
+    if (isExcluded(await Effect.runPromise(store.list))) return failure("InvalidStateError");
 
     await promptTouchID(`create a passkey for ${rpId}`);
     const registration = makeRegistration({ origin: context.origin, rpId, challenge });
     const credentialId = base64Url(registration.credentialId);
-    await Effect.runPromise(
-      store.add({
-        credentialId,
-        rpId,
-        userHandle: base64Url(toBytes(user.id)),
-        userName: user.name,
-        displayName: typeof user.displayName === "string" ? user.displayName : "",
-        privateKeyPkcs8: base64Url(registration.privateKeyPkcs8),
-        createdAt: new Date().toISOString(),
-      }),
-    );
+    const passkey: StoredPasskey = {
+      credentialId,
+      rpId,
+      userHandle: base64Url(toBytes(user.id)),
+      userName: user.name,
+      displayName: typeof user.displayName === "string" ? user.displayName : "",
+      privateKeyPkcs8: base64Url(registration.privateKeyPkcs8),
+      createdAt: new Date().toISOString(),
+    };
+    const stored = await withStoreLock(async () => {
+      if (isExcluded(await Effect.runPromise(store.list))) return false;
+      await Effect.runPromise(store.add(passkey));
+      return true;
+    });
+    if (!stored) return failure("InvalidStateError");
     return {
       success: true,
       data: {
@@ -154,11 +160,7 @@ export const makeLocalPasskeyBackend = (input: {
   };
 
   return {
-    create: (publicKey, context) => {
-      const result = lastCreate.then(() => create(publicKey, context)).catch(() => notAllowed);
-      lastCreate = result;
-      return result;
-    },
+    create: (publicKey, context) => create(publicKey, context).catch(() => notAllowed),
     get: (publicKey, context) => get(publicKey, context).catch(() => notAllowed),
   };
 };
