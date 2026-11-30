@@ -41,8 +41,15 @@ const makeHarness = (options: { readonly failStore?: boolean } = {}) => {
   let passkeys: ReadonlyArray<StoredPasskey> = [];
   const prompts: Array<string> = [];
   const chooserCalls: Array<ReadonlyArray<string>> = [];
-  const state: { touchId: "allow" | "cancel"; choice: number | undefined } = {
+  const state: {
+    touchId: "allow" | "cancel";
+    touchIdGate: Promise<void>;
+    onPrompt: () => void;
+    choice: number | undefined;
+  } = {
     touchId: "allow",
+    touchIdGate: Promise.resolve(),
+    onPrompt: () => {},
     choice: 0,
   };
   const failure = Effect.fail(new PasskeyStoreError({ cause: "disk" }));
@@ -61,6 +68,8 @@ const makeHarness = (options: { readonly failStore?: boolean } = {}) => {
     store,
     promptTouchID: async (reason) => {
       prompts.push(reason);
+      state.onPrompt();
+      await state.touchIdGate;
       if (state.touchId === "cancel") throw new Error("cancelled");
     },
     choose: async (window, _rpId, labels) => {
@@ -181,10 +190,19 @@ describe("makeLocalPasskeyBackend", () => {
 
   it("overlapping creates both end up in the store", async () => {
     const harness = makeHarness();
-    const results = await Promise.all([
+    const release = Promise.withResolvers<void>();
+    const bothPrompted = Promise.withResolvers<void>();
+    harness.state.touchIdGate = release.promise;
+    harness.state.onPrompt = () => {
+      if (harness.prompts.length === 2) bothPrompted.resolve();
+    };
+    const pending = Promise.all([
       harness.backend.create(creationOptions(), context),
       harness.backend.create(creationOptions(), context),
     ]);
+    await bothPrompted.promise;
+    release.resolve();
+    const results = await pending;
     assert.deepStrictEqual(results.map(errorOf), ["success", "success"]);
     assert.strictEqual(harness.stored().length, 2);
   });
