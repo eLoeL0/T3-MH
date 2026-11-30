@@ -1,4 +1,5 @@
 import type { BrowserWindow } from "electron";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import type { PasskeyBackend, PasskeyCeremonyContext } from "./PasskeyBackend.ts";
@@ -96,7 +97,7 @@ export const makeLocalPasskeyBackend = (input: {
       userName: user.name,
       displayName: typeof user.displayName === "string" ? user.displayName : "",
       privateKeyPkcs8: base64Url(registration.privateKeyPkcs8),
-      createdAt: new Date().toISOString(),
+      createdAt: DateTime.formatIso(await Effect.runPromise(DateTime.now)),
     };
     const stored = await withStoreLock(async () => {
       if (isExcluded(await Effect.runPromise(store.list))) return false;

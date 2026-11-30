@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Effect crypto has no P-256 key generation or ECDSA DER signing.
 import * as NodeCrypto from "node:crypto";
 
 import { getPublicSuffix } from "tldts";

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Verifies P-256 ECDSA signatures, which Effect crypto does not cover.
 import * as NodeCrypto from "node:crypto";
 
 import { assert, describe, it } from "@effect/vitest";
