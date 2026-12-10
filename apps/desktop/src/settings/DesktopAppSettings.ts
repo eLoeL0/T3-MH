@@ -27,9 +27,16 @@ import {
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { isValidDistroName } from "../wsl/wslPathParsing.ts";
 
+const CustomFrontend = Schema.Union([
+  Schema.Struct({ directory: Schema.NonEmptyString }),
+  Schema.Struct({ server: Schema.NonEmptyString, publicKey: Schema.NonEmptyString }),
+]);
+export type CustomFrontend = typeof CustomFrontend.Type;
+
 export interface DesktopSettings {
   readonly automaticUpdateChecksEnabled: boolean;
   readonly upstreamReleaseNoticeEnabled: boolean;
+  readonly customFrontend: CustomFrontend | null;
   readonly localEnvironmentEnabled: boolean;
   readonly linuxPasswordStore: LinuxPasswordStorePreference;
   readonly mainWindowBounds: DesktopWindowBounds | null;
@@ -73,6 +80,7 @@ export const DEFAULT_MAIN_WINDOW_SIZE = {
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   automaticUpdateChecksEnabled: true,
   upstreamReleaseNoticeEnabled: false,
+  customFrontend: null,
   localEnvironmentEnabled: true,
   linuxPasswordStore: DEFAULT_LINUX_PASSWORD_STORE,
   mainWindowBounds: null,
@@ -102,6 +110,7 @@ const optionalReadableKey = <S extends Schema.Top>(schema: S) =>
 const DesktopSettingsDocument = Schema.Struct({
   automaticUpdateChecksEnabled: optionalReadableKey(Schema.Boolean),
   upstreamReleaseNoticeEnabled: optionalReadableKey(Schema.Boolean),
+  customFrontend: optionalReadableKey(CustomFrontend),
   localEnvironmentEnabled: optionalReadableKey(Schema.Boolean),
   linuxPasswordStore: optionalReadableKey(Schema.Unknown),
   mainWindowBounds: optionalReadableKey(Schema.NullOr(DesktopWindowBoundsDocument)),
@@ -159,6 +168,9 @@ export class DesktopAppSettings extends Context.Service<
   {
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
+    readonly setCustomFrontend: (
+      frontend: CustomFrontend | null,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setLocalEnvironmentEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
@@ -239,6 +251,7 @@ function normalizeDesktopSettingsDocument(
   return {
     automaticUpdateChecksEnabled: parsed.automaticUpdateChecksEnabled !== false,
     upstreamReleaseNoticeEnabled: parsed.upstreamReleaseNoticeEnabled === true,
+    customFrontend: parsed.customFrontend ?? null,
     localEnvironmentEnabled: parsed.localEnvironmentEnabled !== false,
     linuxPasswordStore: normalizeLinuxPasswordStorePreference(parsed.linuxPasswordStore),
     mainWindowBounds,
@@ -269,6 +282,7 @@ function toDesktopSettingsDocument(
   if (settings.upstreamReleaseNoticeEnabled !== defaults.upstreamReleaseNoticeEnabled) {
     document.upstreamReleaseNoticeEnabled = settings.upstreamReleaseNoticeEnabled;
   }
+  if (settings.customFrontend) document.customFrontend = settings.customFrontend;
   if (settings.localEnvironmentEnabled !== defaults.localEnvironmentEnabled) {
     document.localEnvironmentEnabled = settings.localEnvironmentEnabled;
   }
@@ -638,6 +652,9 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslOnly(settings, enabled));
     }),
+    setCustomFrontend: Effect.fn("desktop.settings.setCustomFrontend")((customFrontend) =>
+      persist((settings) => ({ ...settings, customFrontend })),
+    ),
     setLocalEnvironmentEnabled: Effect.fn("desktop.settings.setLocalEnvironmentEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
@@ -713,6 +730,9 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
         setWslOnly: Effect.fn("DesktopAppSettings.setWslOnly")(function (enabled) {
           return update((settings) => setWslOnly(settings, enabled));
         }),
+        setCustomFrontend: Effect.fn("DesktopAppSettings.setCustomFrontend")((customFrontend) =>
+          update((settings) => ({ ...settings, customFrontend })),
+        ),
         setLocalEnvironmentEnabled: Effect.fn("DesktopAppSettings.setLocalEnvironmentEnabled")(
           function (enabled) {
             return update((settings) => setLocalEnvironmentEnabled(settings, enabled));

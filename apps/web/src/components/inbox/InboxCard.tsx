@@ -11,6 +11,7 @@ import { formatModelSlugName } from "@t3tools/shared/model";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } from "lucide-react";
+import { msg, part, plural, T, useGT, useMessages, Var, type M } from "gt-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -20,7 +21,7 @@ import { cn } from "../../lib/utils";
 import type { InboxPageCommand } from "../../shortcuts/inboxCommands";
 import ChatMarkdown from "../ChatMarkdown";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { requestCustomSnooze } from "../CustomSnoozeDialog";
+import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { RelativeTime } from "../RelativeTime";
 import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Badge } from "../ui/badge";
@@ -114,10 +115,10 @@ const PRIORITY_BADGE_VARIANT = {
 } as const satisfies Record<OrchestrationV2InboxPriority, string>;
 
 const REPORT_STATUS_BADGE = {
-  decide: { label: "Decide", variant: "default" },
-  blocked: { label: "Blocked", variant: "error" },
-  done: { label: "Done", variant: "success" },
-  fyi: { label: "FYI", variant: "secondary" },
+  decide: { label: msg("Decide"), variant: "default" },
+  blocked: { label: msg("Blocked"), variant: "error" },
+  done: { label: msg("Done"), variant: "success" },
+  fyi: { label: msg("FYI"), variant: "secondary" },
 } as const satisfies Record<
   AgentReportStatus,
   { readonly label: string; readonly variant: string }
@@ -129,17 +130,20 @@ export function inboxRowFailed(row: InboxRow): boolean {
 }
 
 export function ReportStatusBadge(props: { readonly status: AgentReportStatus }) {
+  const m = useMessages();
   const { label, variant } = REPORT_STATUS_BADGE[props.status];
   return (
     <Badge size="sm" variant={variant}>
-      {label}
+      {m(label)}
     </Badge>
   );
 }
 
-function filesChangedLabel(count: number): string {
-  if (count === 0) return "No files changed";
-  return count === 1 ? "1 file changed" : `${count} files changed`;
+function filesChangedLabel(count: number, resolve: M): string {
+  if (count === 0) return resolve(msg("No files changed"));
+  return resolve(
+    msg`${plural({ count }, { "=1": "1 file changed", other: part`${{ count }} files changed` })}`,
+  );
 }
 
 function keyLabel(keybindings: ResolvedKeybindingsConfig, command: InboxPageCommand) {
@@ -168,10 +172,12 @@ export function InboxCard(props: {
   readonly onOpenThread: () => void;
 }) {
   const { model, keybindings } = props;
+  const gt = useGT();
+  const m = useMessages();
   const thread = model.row.thread;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const facts = [
-    model.facts.filesChanged === null ? null : filesChangedLabel(model.facts.filesChanged),
+    model.facts.filesChanged === null ? null : filesChangedLabel(model.facts.filesChanged, m),
     model.facts.runMs === null ? null : formatDuration(model.facts.runMs),
   ].filter((fact) => fact !== null);
   const priority = thread.inbox?.priority ?? null;
@@ -184,28 +190,34 @@ export function InboxCard(props: {
   const nextKeys = [keyLabel(keybindings, "inbox.next"), keyLabel(keybindings, "inbox.previous")]
     .filter((label) => label !== null)
     .join("/");
+  const optionRange = model.options.length === 1 ? "1" : `1–${model.options.length}`;
+  const decidedCount = model.decided.length;
   const hints = [
     model.options.length > 0
-      ? `${model.options.length === 1 ? "1" : `1–${model.options.length}`} ${model.kind === "input" ? "answer" : "pick"}`
+      ? model.kind === "input"
+        ? gt`${{ optionRange }} answer`
+        : gt`${{ optionRange }} pick`
       : null,
-    model.submit ? "↵ submit" : null,
-    hint("inbox.reply", "reply", model.reply.disabledReason === null),
+    model.submit ? gt`↵ submit` : null,
+    hint("inbox.reply", gt`reply`, model.reply.disabledReason === null),
     hint("inbox.done", model.done.label.toLowerCase(), model.done.disabledReason === null),
-    hint("inbox.later", "later", model.later.disabledReason === null),
-    hint("inbox.ignore", "ignore", model.ignore?.disabledReason === null),
-    hint("inbox.undo", "undo"),
-    nextKeys ? `${nextKeys} next` : null,
+    hint("inbox.later", gt`later`, model.later.disabledReason === null),
+    hint("inbox.ignore", gt`ignore`, model.ignore?.disabledReason === null),
+    hint("inbox.undo", gt`undo`),
+    nextKeys ? gt`${{ nextKeys }} next` : null,
   ].filter((entry) => entry !== null);
   const offReasons = [
-    model.done.disabledReason ? `${model.done.label}: ${model.done.disabledReason}` : null,
-    model.later.disabledReason ? `Later: ${model.later.disabledReason}` : null,
-    model.ignore?.disabledReason ? `Ignore: ${model.ignore.disabledReason}` : null,
-    model.reply.disabledReason ? `Reply: ${model.reply.disabledReason}` : null,
+    model.done.disabledReason
+      ? gt`${{ label: model.done.label }}: ${{ reason: model.done.disabledReason }}`
+      : null,
+    model.later.disabledReason ? gt`Later: ${{ reason: model.later.disabledReason }}` : null,
+    model.ignore?.disabledReason ? gt`Ignore: ${{ reason: model.ignore.disabledReason }}` : null,
+    model.reply.disabledReason ? gt`Reply: ${{ reason: model.reply.disabledReason }}` : null,
   ].filter((reason) => reason !== null);
 
   return (
     <article
-      aria-label={`Card: ${thread.title}`}
+      aria-label={gt`Card: ${{ title: thread.title }}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @4xl:flex-row"
     >
       <section
@@ -248,19 +260,23 @@ export function InboxCard(props: {
                 </span>
               ))}
             <span className="tabular-nums">
-              {model.row.tab === "needs-you" ? "came back " : null}
+              {model.row.tab === "needs-you" ? (
+                <>
+                  <T>came back</T>{" "}
+                </>
+              ) : null}
               <RelativeTime timestamp={cardTimestamp(model.row)} />
             </span>
             <Menu open={props.priorityMenuOpen} onOpenChange={props.onPriorityMenuOpenChange}>
               <MenuTrigger
-                render={<Button size="xs" variant="ghost-muted" aria-label="Set priority" />}
+                render={<Button size="xs" variant="ghost-muted" aria-label={gt`Set priority`} />}
               >
                 {priority ? (
                   <Badge size="sm" variant={PRIORITY_BADGE_VARIANT[priority]}>
                     {INBOX_PRIORITY_LABELS[priority]}
                   </Badge>
                 ) : (
-                  "No priority"
+                  gt`No priority`
                 )}
               </MenuTrigger>
               <MenuPopup align="start">
@@ -270,7 +286,9 @@ export function InboxCard(props: {
                   </MenuItem>
                 ))}
                 <MenuSeparator />
-                <MenuItem onClick={() => model.setPriority(null)}>No priority</MenuItem>
+                <MenuItem onClick={() => model.setPriority(null)}>
+                  <T>No priority</T>
+                </MenuItem>
               </MenuPopup>
             </Menu>
           </div>
@@ -283,7 +301,7 @@ export function InboxCard(props: {
         {model.note || facts.length > 0 ? (
           <div className="flex min-w-0 shrink-0 flex-col gap-1.5">
             {facts.length > 0 ? (
-              <ul aria-label="Run facts" className="flex flex-wrap gap-1.5">
+              <ul aria-label={gt`Run facts`} className="flex flex-wrap gap-1.5">
                 {facts.map((fact) => (
                   <li
                     key={fact}
@@ -345,9 +363,15 @@ export function InboxCard(props: {
               <div className="flex min-w-0 flex-wrap items-center gap-1 text-xs text-muted-foreground">
                 <CollapsibleTrigger className="flex items-center gap-1 font-semibold hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>svg]:rotate-90">
                   <ChevronRightIcon aria-hidden className="size-3.5" />
-                  {`I decided ${model.decided.length} ${model.decided.length === 1 ? "thing" : "things"} myself`}
+                  {gt`${plural(
+                    { count: decidedCount },
+                    {
+                      "=1": "I decided 1 thing myself",
+                      other: part`I decided ${{ count: decidedCount }} things myself`,
+                    },
+                  )}`}
                 </CollapsibleTrigger>
-                <span>{'· reply "undo …" to reverse'}</span>
+                <span>{gt`· reply "undo …" to reverse`}</span>
               </div>
               <CollapsiblePanel>
                 <div className="min-w-0 pt-2 text-sm leading-relaxed">
@@ -367,7 +391,7 @@ export function InboxCard(props: {
               <Collapsible>
                 <CollapsibleTrigger className="flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&[data-panel-open]>svg]:rotate-90">
                   <ChevronRightIcon aria-hidden className="size-3.5" />
-                  Details
+                  <T>Details</T>
                 </CollapsibleTrigger>
                 <CollapsiblePanel>
                   <div className="min-w-0 pt-2 text-sm leading-relaxed">
@@ -387,19 +411,22 @@ export function InboxCard(props: {
 
         <div className="shrink-0">
           <Button size="xs" variant="link" onClick={props.onOpenThread}>
-            Show what the agent did
+            <T>Show what the agent did</T>
             <Kbd>{keyLabel(keybindings, "inbox.openThread")}</Kbd>
           </Button>
         </div>
       </section>
 
       <aside
-        aria-label="Decision"
+        aria-label={gt`Decision`}
         data-inbox-aside
         className="relative z-20 flex max-h-[45%] min-h-0 shrink-0 flex-col gap-3 rounded-2xl border bg-background p-3 shadow-sm @4xl:max-h-none @4xl:w-(--inbox-aside)"
       >
         {model.options.length > 0 ? (
-          <ol aria-label="Options" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          <ol
+            aria-label={gt`Options`}
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+          >
             {model.options.map((option) => {
               const highlighted = props.highlighted === option.number;
               return (
@@ -425,10 +452,12 @@ export function InboxCard(props: {
                       ) : null}
                     </span>
                     {highlighted ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">↵ send</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        <T>↵ send</T>
+                      </span>
                     ) : option.recommended ? (
                       <Badge size="sm" variant="success">
-                        Recommended
+                        <T>Recommended</T>
                       </Badge>
                     ) : null}
                   </button>
@@ -456,7 +485,9 @@ export function InboxCard(props: {
             onClick={() => props.onReplyOpenChange(true)}
             className="flex h-9 w-full min-w-0 shrink-0 items-center gap-2 rounded-lg border bg-background px-3 text-left text-sm text-muted-foreground hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-64"
           >
-            <span className="min-w-0 flex-1 truncate">Reply…</span>
+            <span className="min-w-0 flex-1 truncate">
+              <T>Reply…</T>
+            </span>
             <span className="shrink-0 truncate text-xs">{modelName}</span>
             <Kbd>{keyLabel(keybindings, "inbox.reply")}</Kbd>
           </button>
@@ -466,7 +497,7 @@ export function InboxCard(props: {
           <div className="flex flex-wrap items-center gap-2">
             {model.submit ? (
               <Button size="sm" onClick={model.submit}>
-                Submit
+                <T>Submit</T>
               </Button>
             ) : null}
             <Button
@@ -492,10 +523,10 @@ export function InboxCard(props: {
                 size="sm"
                 variant="outline"
                 disabled={model.ignore.disabledReason !== null}
-                title={model.ignore.disabledReason ?? "Hide until the agent replies"}
+                title={model.ignore.disabledReason ?? gt`Hide until the agent replies`}
                 onClick={() => model.ignore?.run()}
               >
-                Ignore
+                <T>Ignore</T>
                 <Kbd>{keyLabel(keybindings, "inbox.ignore")}</Kbd>
               </Button>
             ) : null}
@@ -558,6 +589,7 @@ export function InboxCardNav(props: {
   readonly children?: ReactNode;
 }) {
   const { position } = props;
+  const gt = useGT();
   return (
     <header className="flex min-w-0 shrink-0 items-center gap-1 text-xs text-muted-foreground">
       {props.back ? (
@@ -567,12 +599,14 @@ export function InboxCardNav(props: {
         </Button>
       ) : null}
       <span className="tabular-nums">
-        {position.index + 1} of {position.count}
+        <T>
+          <Var>{position.index + 1}</Var> of <Var>{position.count}</Var>
+        </T>
       </span>
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label="Previous card"
+        aria-label={gt`Previous card`}
         disabled={position.index <= 0}
         onClick={() => props.onMove(-1)}
       >
@@ -581,7 +615,7 @@ export function InboxCardNav(props: {
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label="Next card"
+        aria-label={gt`Next card`}
         disabled={position.index >= position.count - 1}
         onClick={() => props.onMove(1)}
       >
@@ -619,7 +653,7 @@ function InboxLaterMenu(props: {
           />
         }
       >
-        Later
+        <T>Later</T>
         <Kbd>{props.shortcut}</Kbd>
       </MenuTrigger>
       <MenuPopup align="start">
@@ -647,7 +681,7 @@ function InboxLaterMenu(props: {
             if (choice) props.onSnooze(choice.snoozedUntil);
           }}
         >
-          Pick a time…
+          <T>Pick a time…</T>
         </MenuItem>
       </MenuPopup>
     </Menu>
