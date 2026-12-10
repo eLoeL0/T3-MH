@@ -217,6 +217,7 @@ const makeHarness = Effect.fn("makeInboxQueueHarness")(function* (options: {
     ready: Effect.void,
     getSettings: Ref.get(settings),
     updateSettings: () => Effect.die("Unexpected settings update"),
+    updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
     updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
     withSettingsSnapshot: (use) => Ref.get(settings).pipe(Effect.flatMap(use)),
     streamChanges: Stream.fromPubSub(settingsChanges),

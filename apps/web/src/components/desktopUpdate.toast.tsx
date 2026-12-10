@@ -1,4 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import { msg, T, Var } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 
 import {
@@ -6,6 +7,7 @@ import {
   getDesktopUpdateReleaseUrl,
   getForkUpdateTitle,
 } from "./desktopUpdate.logic";
+import { m } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
@@ -17,7 +19,7 @@ export async function openDesktopUpdateReleaseNotes(
   try {
     if (shell && (await shell.openExternal(releaseUrl))) return;
   } catch {}
-  toastManager.add({ type: "error", title: "Unable to open release notes" });
+  toastManager.add({ type: "error", title: m(msg("Unable to open release notes")) });
 }
 
 function ReleaseNotesLink({
@@ -35,7 +37,7 @@ function ReleaseNotesLink({
       }}
       type="button"
     >
-      Read more
+      <T>Read more</T>
       <ArrowRightIcon
         aria-hidden
         className="ml-1 inline size-3 -rotate-45 align-[-0.125em]"
@@ -78,10 +80,12 @@ export function showUpstreamReleaseToast(
   toastManager.add({
     type: "info",
     timeout: 0,
-    title: "Official T3 Code has a new release",
+    title: m(msg("Official T3 Code has a new release")),
     description: (
       <>
-        Version {release.version}
+        <T>
+          Version <Var>{release.version}</Var>
+        </T>
         <ReleaseNotesLink releaseUrl={release.url} shell={shell} />
       </>
     ),
@@ -98,17 +102,17 @@ export function showDesktopUpdateDownloadedToast(
   if (onUpdate) {
     toastManager.add({
       type: "success",
-      title: state.releasedBy ? getForkUpdateTitle(state.releasedBy) : "Update downloaded",
-      actionProps: { children: "Update", onClick: onUpdate },
+      title: state.releasedBy ? getForkUpdateTitle(state.releasedBy) : m(msg("Update downloaded")),
+      actionProps: { children: m(msg("Update")), onClick: onUpdate },
     });
     return;
   }
   toastManager.add({
     type: "success",
-    title: "Update downloaded",
+    title: m(msg("Update downloaded")),
     description: (
       <>
-        Restart the app from the update button to install it.
+        <T>Restart the app from the update button to install it.</T>
         {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
       </>
     ),

@@ -1,17 +1,20 @@
 import { DEFAULT_UNIFIED_SETTINGS, type ProjectId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 
 import { useProjects } from "../../state/entities";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 const MAX_CONCURRENT_OPTIONS = Array.from({ length: 10 }, (_, index) => String(index + 1));
 
 export function InboxSettingsSection() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const { connectedEnvironments } = useSettingsScope();
@@ -33,16 +36,16 @@ export function InboxSettingsSection() {
   };
 
   return (
-    <SettingsSection id="inbox" title="Inbox">
+    <SettingsSection id="inbox" title={gt`Inbox`}>
       <SettingsRow
         serverScoped
         settingKeys={["inboxMaxConcurrent"]}
         {...searchableSetting("inbox-max-concurrent")}
-        description="Filed tasks start when a slot frees. Urgent tasks and Start now skip the limit."
+        description={gt`Filed tasks start when a slot frees. Urgent tasks and Start now skip the limit.`}
         resetAction={
           settings.inboxMaxConcurrent !== DEFAULT_UNIFIED_SETTINGS.inboxMaxConcurrent ? (
             <SettingResetButton
-              label="inbox tasks running at once"
+              ariaLabel={gt`Reset inbox tasks running at once to default`}
               onClick={() =>
                 updateSettings({
                   inboxMaxConcurrent: DEFAULT_UNIFIED_SETTINGS.inboxMaxConcurrent,
@@ -64,7 +67,7 @@ export function InboxSettingsSection() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-24"
-              aria-label="Inbox tasks running at once"
+              aria-label={gt`Inbox tasks running at once`}
             >
               <SelectValue>{String(settings.inboxMaxConcurrent)}</SelectValue>
             </SelectTrigger>
@@ -82,16 +85,19 @@ export function InboxSettingsSection() {
         serverScoped
         settingKeys={["inboxProjectOrder"]}
         {...searchableSetting("inbox-project-order")}
-        description="Ranked projects come first in the Inbox and in the task queue. Priority orders tasks inside a project."
+        description={gt`Ranked projects come first in the Inbox and in the task queue. Priority orders tasks inside a project.`}
         resetAction={
           ranked.length > 0 ? (
-            <SettingResetButton label="inbox project order" onClick={() => saveOrder([])} />
+            <SettingResetButton
+              ariaLabel={gt`Reset inbox project order to default`}
+              onClick={() => saveOrder([])}
+            />
           ) : null
         }
       >
         {environmentId === null ? (
           <p className="pt-3 pb-2 text-xs text-muted-foreground">
-            Choose one environment to rank its projects.
+            <T>Choose one environment to rank its projects.</T>
           </p>
         ) : (
           <div className="flex flex-col gap-1.5 pt-3 pb-2">
@@ -104,7 +110,7 @@ export function InboxSettingsSection() {
                 <Button
                   variant="ghost-muted"
                   size="icon-sm"
-                  aria-label={`Move ${projectById.get(id)?.title} up`}
+                  aria-label={gt`Move ${{ title: projectById.get(id)?.title ?? "" }} up`}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
                 >
@@ -113,7 +119,7 @@ export function InboxSettingsSection() {
                 <Button
                   variant="ghost-muted"
                   size="icon-sm"
-                  aria-label={`Move ${projectById.get(id)?.title} down`}
+                  aria-label={gt`Move ${{ title: projectById.get(id)?.title ?? "" }} down`}
                   disabled={index === ranked.length - 1}
                   onClick={() => move(index, 1)}
                 >
@@ -122,7 +128,7 @@ export function InboxSettingsSection() {
                 <Button
                   variant="ghost-muted"
                   size="icon-sm"
-                  aria-label={`Unrank ${projectById.get(id)?.title}`}
+                  aria-label={gt`Unrank ${{ title: projectById.get(id)?.title ?? "" }}`}
                   onClick={() => saveOrder(ranked.filter((candidate) => candidate !== id))}
                 >
                   <XIcon />
@@ -141,12 +147,14 @@ export function InboxSettingsSection() {
                   onClick={() => saveOrder([...ranked, project.id])}
                 >
                   <PlusIcon />
-                  Rank
+                  <T>Rank</T>
                 </Button>
               </div>
             ))}
             {environmentProjects.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No projects in this environment.</p>
+              <p className="text-xs text-muted-foreground">
+                <T>No projects in this environment.</T>
+              </p>
             ) : null}
           </div>
         )}

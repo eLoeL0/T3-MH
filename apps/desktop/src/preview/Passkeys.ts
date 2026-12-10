@@ -7,6 +7,7 @@ import {
   systemPreferences,
   webContents as electronWebContents,
 } from "electron";
+import { msg } from "gt-i18n";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,6 +16,7 @@ import * as Schema from "effect/Schema";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { ElectronSafeStorage } from "../electron/ElectronSafeStorage.ts";
+import { m } from "../i18n/messages.ts";
 import { PASSKEY_CREATE_CHANNEL, PASSKEY_GET_CHANNEL } from "./GuestProtocol.ts";
 import type { PasskeyBackend, PasskeyCeremonyContext } from "./PasskeyBackend.ts";
 import { makeLocalPasskeyBackend } from "./PasskeyBackendLocal.ts";
@@ -62,7 +64,7 @@ const notAllowed: PasskeyCeremonyResult = { success: false, error: "NotAllowedEr
 const accountLabel = (account: Electron.WebAuthnAccount) =>
   account.displayName && account.name && account.displayName !== account.name
     ? `${account.displayName} (${account.name})`
-    : (account.name ?? account.displayName ?? "Unnamed passkey");
+    : (account.name ?? account.displayName ?? m(msg("Unnamed passkey")));
 
 const ownerWindow = (frame: WebFrameMain | null) => {
   const contents = frame ? electronWebContents.fromFrame(frame) : undefined;
@@ -77,9 +79,9 @@ const choosePasskey = async (
 ) => {
   const options: Electron.MessageBoxOptions = {
     type: "none",
-    message: "Choose a passkey",
+    message: m(msg("Choose a passkey")),
     detail: rpId,
-    buttons: [...labels, "Cancel"],
+    buttons: [...labels, m(msg("Cancel"))],
     cancelId: labels.length,
     defaultId: 0,
     noLink: true,

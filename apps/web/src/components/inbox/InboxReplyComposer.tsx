@@ -15,6 +15,7 @@ import {
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
+import { msg, T, useGT } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -38,6 +39,7 @@ import {
   inlineContextReferenceReplacement,
   removeInlineContextReference,
 } from "../../lib/composerContextReferences";
+import { m } from "../../i18n/messages";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useProject, useServerConfigs } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
@@ -51,7 +53,11 @@ import {
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap,
 } from "../ComposerPromptEditorTiptap";
-import { ComposerAttachButton, ComposerAttachmentMediaRow } from "../chat/ComposerAttachmentStrip";
+import {
+  ComposerAttachButton,
+  ComposerAttachInput,
+  ComposerAttachmentMediaRow,
+} from "../chat/ComposerAttachmentStrip";
 import {
   type ComposerCommandItem,
   ComposerCommandMenu,
@@ -60,7 +66,7 @@ import {
 } from "../chat/ComposerCommandMenu";
 import { ComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLayer";
 import { ComposerPromptLengthValidation } from "../chat/ComposerPromptLengthValidation";
-import { ComposerSurface } from "../chat/ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import {
   classifyComposerAttachmentFile,
   shouldHandleComposerAttachmentPaste,
@@ -119,7 +125,7 @@ function replyTrigger(text: string, expandedCursor: number) {
 }
 
 function showAttachError(description: string) {
-  toastManager.add({ type: "error", title: "Image not added", description });
+  toastManager.add({ type: "error", title: m(msg("Image not added")), description });
 }
 
 /**
@@ -175,10 +181,12 @@ export function InboxReplyComposer(props: {
   const notRevertingRef = useRef(false);
   const unmountedRef = useRef(false);
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
+  const attachInputRef = useRef<HTMLInputElement>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
+  const gt = useGT();
   const reactId = useId();
   const suggestionListId = `${reactId}-inbox-reply-suggestions`;
   const attachmentTargetKey = `inbox-reply:${reactId}`;
@@ -340,7 +348,7 @@ export function InboxReplyComposer(props: {
       imagesRef.current.length + countPreparingComposerImages(attachmentTargetKey),
     addComposerImage: (image) => addImages([image]),
     addComposerImagesToDraft: addImages,
-    addComposerFilesToDraft: () => [],
+    addComposerFilesToDraft: () => ({ addedIds: [], committedIds: [] }),
     removeComposerImageFromDraft: removeImageFromReply,
     insertAttachmentReferences,
   });
@@ -348,7 +356,9 @@ export function InboxReplyComposer(props: {
   const addReplyFiles = (files: File[]) => {
     const accepted = files.filter((file) => classifyComposerAttachmentFile(file) !== "file");
     if (accepted.length < files.length) {
-      showAttachError("An Inbox reply takes images only. Open the thread to attach other files.");
+      showAttachError(
+        m(msg("An Inbox reply takes images only. Open the thread to attach other files.")),
+      );
     }
     return addComposerAttachments(accepted);
   };
@@ -427,8 +437,9 @@ export function InboxReplyComposer(props: {
       setIsSending(false);
       toastManager.add({
         type: "error",
-        title: "Reply not sent",
-        description: error instanceof Error ? error.message : "The images could not be prepared.",
+        title: m(msg("Reply not sent")),
+        description:
+          error instanceof Error ? error.message : m(msg("The images could not be prepared.")),
       });
       return;
     }
@@ -497,7 +508,7 @@ export function InboxReplyComposer(props: {
     setDragActive: setIsDragOver,
     addFiles: (files) => void addReplyFiles(files),
     addFolders: () =>
-      showAttachError("An Inbox reply takes images only. Open the thread to add a folder."),
+      showAttachError(m(msg("An Inbox reply takes images only. Open the thread to add a folder."))),
   });
 
   const contextActions = {
@@ -513,9 +524,15 @@ export function InboxReplyComposer(props: {
 
   return (
     <>
+      <ComposerAttachInput
+        ref={attachInputRef}
+        onPickFiles={(files) => {
+          void addReplyFiles(files).then(() => editorRef.current?.focusAtEnd());
+        }}
+      />
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <ComposerSurface.Main>
+          <div className={composerMainSurfaceClassName()}>
             <div
               className={cn(
                 "rounded-2xl transition-[background-color] duration-200",
@@ -571,8 +588,8 @@ export function InboxReplyComposer(props: {
                 <ComposerContextActionsContext value={contextActions}>
                   <ComposerPromptEditorTiptap
                     editorRef={editorRef}
-                    ariaLabel="Reply"
-                    placeholder="Reply…"
+                    ariaLabel={gt`Reply`}
+                    placeholder={gt`Reply…`}
                     value={prompt}
                     cursor={cursor}
                     richTextEnabled={settings.composerRichTextEnabled}
@@ -603,13 +620,10 @@ export function InboxReplyComposer(props: {
               </div>
               <ComposerPromptLengthValidation message={lengthError} />
               <div className="flex items-center gap-2 px-2.5 pb-2.5">
-                <ComposerAttachButton
-                  addComposerAttachments={addReplyFiles}
-                  focusComposer={() => editorRef.current?.focusAtEnd()}
-                />
+                <ComposerAttachButton onOpenPicker={() => attachInputRef.current?.click()} />
                 <div className="flex-1" />
                 <Button size="sm" variant="ghost" onClick={props.onCancel}>
-                  Cancel
+                  <T>Cancel</T>
                 </Button>
                 <Button
                   size="sm"
@@ -617,12 +631,12 @@ export function InboxReplyComposer(props: {
                   title={sendDisabledReason ?? lengthError ?? undefined}
                   onClick={() => void send()}
                 >
-                  Send
+                  <T>Send</T>
                   <Kbd>↵</Kbd>
                 </Button>
               </div>
             </div>
-          </ComposerSurface.Main>
+          </div>
         </ComposerSurface.Host>
       </ComposerSurface.Shell>
       {expandedImage ? (

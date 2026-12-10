@@ -20,7 +20,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
-// The socket is the only fake layer; see test/appScenarios.renders.tsx.
+// The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -48,6 +48,11 @@ it("a model picked for an existing thread reaches the server before any message 
     modelSelection: { ...stored, model: "gpt-5-codex" },
   };
   using _environment = installFakeEnvironment([thread, aliasThread], { acceptCommands: true });
+  // The docked picker opens as the model × effort grid by default; this test picks from the list.
+  localStorage.setItem("t3code:model-picker-view", JSON.stringify("list"));
+  using _listView = {
+    [Symbol.dispose]: () => localStorage.removeItem("t3code:model-picker-view"),
+  };
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
