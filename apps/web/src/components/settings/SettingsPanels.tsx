@@ -591,6 +591,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast
       ? [gt`Contrast`]
       : []),
+    ...(settings.visualStyle !== DEFAULT_UNIFIED_SETTINGS.visualStyle ? [gt`Visual style`] : []),
     ...(settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? [gt`Glass opacity`] : []),
     ...(settings.windowOpacity !== DEFAULT_UNIFIED_SETTINGS.windowOpacity
       ? [gt`Window opacity`]
@@ -833,6 +834,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
+      visualStyle: DEFAULT_UNIFIED_SETTINGS.visualStyle,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       windowOpacity: DEFAULT_UNIFIED_SETTINGS.windowOpacity,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,

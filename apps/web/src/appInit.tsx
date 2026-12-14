@@ -41,12 +41,15 @@ import {
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
+import { applyVisualStyle } from "./visualStyle";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
+  getClientSettingsHydratedSnapshot,
   startModelPreferencesMigration,
   subscribeClientSettings,
+  subscribeClientSettingsHydration,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
@@ -107,6 +110,8 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
+    // Before hydration the snapshot holds defaults; main.tsx already applied the stored style.
+    if (getClientSettingsHydratedSnapshot()) applyVisualStyle(settings.visualStyle);
     if (previous?.windowOpacity !== settings.windowOpacity) {
       root.style.setProperty("--window-opacity", `${settings.windowOpacity}%`);
     }
@@ -133,6 +138,7 @@ function startClientAppearance(): void {
     }
   };
   subscribeClientSettings(apply);
+  subscribeClientSettingsHydration(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();
 }
