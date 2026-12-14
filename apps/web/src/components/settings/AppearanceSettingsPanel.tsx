@@ -228,8 +228,8 @@ export function AppearanceSettingsPanel() {
             <VisualStyleSwitch
               value={settings.visualStyle}
               onChange={(visualStyle) => {
-                // The glass shell is painted only in dark mode.
-                if (visualStyle === "glass" && resolvedTheme === "light") {
+                // The glass shell is painted only in dark mode, and its panel hides the mode picker.
+                if (visualStyle === "glass" && appearanceMode !== "dark") {
                   setAppearanceMode("dark");
                 }
                 updateSettings({ visualStyle });
