@@ -49,7 +49,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
-import { ChatAttachment } from "./chatAttachment.ts";
+import { ChatAttachment, PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
@@ -502,6 +502,11 @@ export const OrchestrationV2ProviderCapabilities = Schema.Struct({
 });
 export type OrchestrationV2ProviderCapabilities = typeof OrchestrationV2ProviderCapabilities.Type;
 
+/** The message a snooze alarm sends when the thread wakes. */
+export const SnoozeWakeMessage = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS),
+);
+
 export const OrchestrationV2LimitRecovery = Schema.Struct({
   requestId: Schema.optional(CommandId),
   runId: RunId,
@@ -717,6 +722,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Sent to the thread as a user message when this snooze wakes; null when no alarm is armed. */
+  snoozeWakeMessage: Schema.optional(Schema.NullOr(SnoozeWakeMessage)),
   ignoredAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
@@ -2776,6 +2783,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Sent to the thread as a user message when this snooze wakes; null when no alarm is armed. */
+  snoozeWakeMessage: Schema.optional(Schema.NullOr(SnoozeWakeMessage)),
   ignoredAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
   inbox: Schema.optional(Schema.NullOr(OrchestrationV2ThreadInboxSummary)),
@@ -2869,6 +2878,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   unsettledAt: OrchestrationV2ThreadShell.fields.unsettledAt,
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
+  snoozeWakeMessage: OrchestrationV2ThreadShell.fields.snoozeWakeMessage,
   ignoredAt: OrchestrationV2ThreadShell.fields.ignoredAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   inbox: OrchestrationV2ThreadShell.fields.inbox,
@@ -3897,6 +3907,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     snoozedUntil: IsoDateTime,
+    wakeMessage: Schema.optional(SnoozeWakeMessage),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.unsnooze"),

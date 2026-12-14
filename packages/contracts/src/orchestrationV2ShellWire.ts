@@ -111,6 +111,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   unsettledAt: "null",
   snoozedUntil: "null",
   snoozedAt: "null",
+  snoozeWakeMessage: "null",
   ignoredAt: "keep",
   limitRecovery: "null",
   inbox: "keep",
