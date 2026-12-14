@@ -5,8 +5,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isIndefiniteSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { AlarmClockIcon } from "lucide-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { AlarmClockIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -133,5 +133,64 @@ export function ComposerAlarmButton(props: {
         </MenuItem>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** The armed alarm's text, shown above the editor while the thread sleeps. */
+export function ComposerArmedAlarm(props: { readonly threadRef: ScopedThreadRef | null }) {
+  const { threadRef } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const { unsnoozeThread } = useThreadActions();
+  const thread = useThreadShell(threadRef);
+  const snoozedUntil = thread?.snoozedUntil ?? null;
+  const message = snoozedUntil === null ? null : (thread?.snoozeWakeMessage ?? null);
+  if (threadRef === null || snoozedUntil === null || message === null) return null;
+
+  const cancel = async () => {
+    const result = await unsnoozeThread(threadRef);
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("Failed to cancel alarm")),
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+      }),
+    );
+  };
+
+  return (
+    <div className="flex items-start gap-2 px-3 pt-2.5 text-sm">
+      <AlarmClockIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="text-muted-foreground text-xs">
+          <T>
+            Sends at{" "}
+            <Var>{formatShortTimestamp(snoozedUntil, timestampFormat, getFormattingLocale())}</Var>
+          </T>
+        </p>
+        <p className="line-clamp-4 whitespace-pre-wrap break-words">
+          <span className="box-decoration-clone bg-linear-to-b from-transparent from-55% to-warning/20 to-55%">
+            {message}
+          </span>
+        </p>
+      </div>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={gt`Cancel alarm`}
+            onClick={() => void cancel()}
+          />
+        }
+        label={gt`Cancel alarm and wake thread`}
+      >
+        <XIcon />
+      </SharedTooltipTrigger>
+    </div>
   );
 }
