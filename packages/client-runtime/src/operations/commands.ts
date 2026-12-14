@@ -143,6 +143,8 @@ export interface ReorderActiveThreadInput extends ThreadCommandInput {
 
 export interface SnoozeThreadInput extends ThreadCommandInput {
   readonly snoozedUntil: string;
+  /** Arms an alarm: the server sends this text to the thread when it wakes. */
+  readonly wakeMessage?: string;
 }
 
 export interface UnsnoozeThreadInput extends ThreadCommandInput {
@@ -820,6 +822,7 @@ export const snoozeThread = Effect.fn("EnvironmentCommands.snoozeThread")(functi
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     snoozedUntil: input.snoozedUntil,
+    ...(input.wakeMessage === undefined ? {} : { wakeMessage: input.wakeMessage }),
   });
 });
 

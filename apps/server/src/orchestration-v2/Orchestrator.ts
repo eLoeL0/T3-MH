@@ -5542,6 +5542,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
+            snoozeWakeMessage: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             updatedAt: now,
           };
@@ -5567,6 +5568,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             activeOrderAt: null,
             snoozedUntil: null,
             snoozedAt: null,
+            snoozeWakeMessage: null,
             ignoredAt: null,
             updatedAt:
               alreadySettled &&
@@ -5598,6 +5600,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             snoozedUntil,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
+            snoozeWakeMessage: command.wakeMessage ?? null,
             ignoredAt: null,
             updatedAt: now,
           };
@@ -5608,6 +5611,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             snoozedUntil: null,
             snoozedAt: null,
+            snoozeWakeMessage: null,
             lastSnoozeWakeAt: alreadyAwake ? thread.lastSnoozeWakeAt : now,
             updatedAt: alreadyAwake ? thread.updatedAt : now,
           };
@@ -5643,6 +5647,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
             snoozedUntil: null,
             snoozedAt: null,
+            snoozeWakeMessage: null,
             lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
             updatedAt: alreadyPinned && !promotes ? thread.updatedAt : now,
           };
@@ -5696,7 +5701,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             lastVisitedAt: markUnreadVisitedAt,
             ...(snoozeExpired
-              ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: thread.snoozedUntil }
+              ? {
+                  snoozedUntil: null,
+                  snoozedAt: null,
+                  snoozeWakeMessage: null,
+                  lastSnoozeWakeAt: thread.snoozedUntil,
+                }
               : {}),
           };
         }
@@ -5736,13 +5746,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   snoozedUntil: DateTime.makeUnsafe(limitRecovery.resetAt),
                   // Recovery updates acknowledge the same stopped run; their timestamps must not trigger fresh failure wakes.
                   snoozedAt: now,
+                  snoozeWakeMessage: null,
                 }
               : command.limitRecovery !== undefined &&
                   thread.limitRecovery?.snooze &&
                   thread.snoozedUntil != null &&
                   DateTime.toEpochMillis(thread.snoozedUntil) ===
                     Date.parse(thread.limitRecovery.resetAt)
-                ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: now }
+                ? {
+                    snoozedUntil: null,
+                    snoozedAt: null,
+                    snoozeWakeMessage: null,
+                    lastSnoozeWakeAt: now,
+                  }
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
@@ -8281,6 +8297,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...projection.thread,
         snoozedUntil: null,
         snoozedAt: null,
+        snoozeWakeMessage: null,
         updatedAt: now,
       };
       const event = yield* emit(
@@ -12319,7 +12336,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           providerInstanceId: projection.thread.providerInstanceId,
           occurredAt: now,
-          payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+          payload: {
+            ...projection.thread,
+            snoozedUntil: null,
+            snoozedAt: null,
+            snoozeWakeMessage: null,
+            updatedAt: now,
+          },
         });
       }
       yield* emit(
@@ -12644,7 +12667,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           providerInstanceId: projection.thread.providerInstanceId,
           occurredAt: now,
-          payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+          payload: {
+            ...projection.thread,
+            snoozedUntil: null,
+            snoozedAt: null,
+            snoozeWakeMessage: null,
+            updatedAt: now,
+          },
         });
       }
       yield* emit(
@@ -13159,7 +13188,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadId: command.threadId,
             providerInstanceId: thread.providerInstanceId,
             occurredAt: now,
-            payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+            payload: {
+              ...thread,
+              snoozedUntil: null,
+              snoozedAt: null,
+              snoozeWakeMessage: null,
+              updatedAt: now,
+            },
           });
         }
       }

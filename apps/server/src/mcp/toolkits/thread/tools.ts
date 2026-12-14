@@ -21,6 +21,7 @@ import {
   NonNegativeInt,
   ProjectId,
   clampedPositiveInt,
+  SnoozeWakeMessage,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
@@ -34,7 +35,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. With `message`, the snooze is an alarm: at `snoozedUntil` T3 sends `message` to the thread as the user, which wakes it. Use an alarm when the user agrees to a check-in at a set time. `unsnooze` wakes it now and cancels the alarm. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -50,6 +51,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "mark_unread",
     ]),
     snoozedUntil: Schema.optional(IsoDateTime),
+    message: Schema.optional(SnoozeWakeMessage),
   }),
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,

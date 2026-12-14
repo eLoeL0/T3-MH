@@ -336,6 +336,11 @@ describe("remote thread lifecycle commands", () => {
     ["settle", {}, { settledOverride: "settled", pinnedAt: null, snoozedUntil: null }],
     ["unsettle", { reason: "user" }, { settledOverride: "active", settledAt: null }],
     ["snooze", { snoozedUntil: "2099-01-01T00:00:00.000Z" }, { snoozedUntil: FUTURE }],
+    [
+      "snooze",
+      { snoozedUntil: "2099-01-01T00:00:00.000Z", wakeMessage: "Check CI" },
+      { snoozedUntil: FUTURE, snoozeWakeMessage: "Check CI" },
+    ],
     ["unsnooze", { reason: "user" }, { snoozedUntil: null, snoozedAt: null }],
     ["ignore", {}, { ignoredAt: FUTURE }],
     ["unignore", {}, { ignoredAt: null }],
@@ -543,6 +548,18 @@ describe("settle and snooze while the environment is offline", () => {
       yield* nothingPending(h);
       expect(yield* queued(h)).toEqual([]);
       yield* expectNothingSent(h);
+    }),
+  );
+
+  it.effect("fails an alarm instead of queueing it without its message", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({ connected: false });
+      const alarm = { ...snooze, input: { ...snooze.input, wakeMessage: "Check CI" } };
+      expect(Exit.isFailure(yield* Effect.exit(h.commands.snooze.run(h.registry, alarm)))).toBe(
+        true,
+      );
+      expect(yield* queued(h)).toEqual([]);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.snoozedUntil ?? null).toBeNull();
     }),
   );
 

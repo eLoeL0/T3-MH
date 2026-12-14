@@ -1,6 +1,7 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import * as SnoozeAlarmWorker from "./SnoozeAlarmWorker.ts";
 import * as NetworkRecoveryWorker from "./NetworkRecoveryWorker.ts";
 import * as ConnectivityProbe from "./ConnectivityProbe.ts";
 import * as ClaudeAccountWatcher from "./ClaudeAccountWatcher.ts";
@@ -469,6 +470,15 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
   ),
   UsageLimitRecoveryWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+      ),
+    ),
+  ),
+  SnoozeAlarmWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         ProjectionStore.layer,

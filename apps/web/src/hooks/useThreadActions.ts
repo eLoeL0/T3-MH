@@ -1036,7 +1036,12 @@ export function useThreadActions() {
     });
   };
 
-  const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
+  /** With `wakeMessage`, arms an alarm the server sends when the thread wakes. */
+  const snoozeThread = async (
+    target: ScopedThreadRef,
+    snoozedUntil: string,
+    wakeMessage?: string,
+  ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
         Cause.fail(
@@ -1063,9 +1068,14 @@ export function useThreadActions() {
     const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
-      input: { threadId: target.threadId, snoozedUntil },
+      input: {
+        threadId: target.threadId,
+        snoozedUntil,
+        ...(wakeMessage === undefined ? {} : { wakeMessage }),
+      },
     });
-    if (result._tag !== "Success") {
+    // Undo would wake the thread and drop the alarm text, which the composer no longer holds.
+    if (result._tag !== "Success" || wakeMessage !== undefined) {
       action.finish();
       return result;
     }

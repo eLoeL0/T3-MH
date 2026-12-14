@@ -11729,7 +11729,7 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
 });
 
 it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
-  it.effect("carries snooze, settle and title state through the V2 shell projection", () =>
+  it.effect("carries snooze, alarm, settle and title state through the V2 shell projection", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -11775,12 +11775,21 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         commandId: CommandId.make("runtime-layer-snoozed-thread-snooze-again"),
         threadId,
         snoozedUntil,
+        wakeMessage: "Check the deploy.",
       });
 
       const shell = yield* orchestrator.getShellSnapshot();
       const thread = shell.threads.find((candidate) => candidate.id === threadId);
       assert.isDefined(thread);
       assert.equal(DateTime.formatIso(thread.snoozedUntil!), snoozedUntil);
+      assert.equal(thread.snoozeWakeMessage, "Check the deploy.");
+      const projections = yield* ProjectionStore.ProjectionStoreV2.pipe(
+        Effect.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
+      );
+      assert.deepEqual(
+        (yield* projections.getSnoozeAlarms()).map((alarm) => [alarm.threadId, alarm.message]),
+        [[threadId, "Check the deploy."]],
+      );
       assert.equal(
         DateTime.toEpochMillis(thread.snoozedAt!),
         DateTime.toEpochMillis(firstSnoozedAt!) + 1_000,
@@ -11793,9 +11802,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         threadId,
         reason: "user",
       });
-      const projections = yield* ProjectionStore.ProjectionStoreV2.pipe(
-        Effect.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer))),
-      );
+      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.snoozeWakeMessage);
       const [candidate] = yield* projections.getSettlementCandidates(threadId);
       assert.deepEqual(candidate?.lastSnoozeWakeAt, yield* DateTime.now);
       yield* orchestrator.dispatch({
@@ -11808,6 +11815,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         commandId: CommandId.make("runtime-layer-snoozed-thread-snooze-after-wake"),
         threadId,
         snoozedUntil,
+        wakeMessage: "Check the deploy.",
       });
 
       yield* orchestrator.dispatch({
@@ -11827,6 +11835,8 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
       const awakened = yield* orchestrator.getThreadProjection(threadId);
       assert.isNull(awakened.thread.snoozedUntil);
       assert.isNull(awakened.thread.snoozedAt);
+      assert.isNull(awakened.thread.snoozeWakeMessage);
+      assert.deepEqual(yield* projections.getSnoozeAlarms(), []);
       assert.isNull(awakened.thread.settledOverride);
       assert.isNull(awakened.thread.settledAt);
       assert.equal(awakened.thread.title, "Woken thread");

@@ -242,6 +242,14 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "snoozedUntil"
 >;
 
+export interface ProjectionSnoozeAlarm {
+  readonly threadId: ThreadId;
+  readonly projectId: ProjectId;
+  readonly snoozedUntil: DateTime.Utc;
+  readonly snoozedAt: DateTime.Utc;
+  readonly message: string;
+}
+
 export interface ProjectionNetworkRecoveryCandidate {
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -827,6 +835,11 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  /** Live, unarchived threads whose snooze will send a wake message, soonest first. */
+  readonly getSnoozeAlarms: () => Effect.Effect<
+    ReadonlyArray<ProjectionSnoozeAlarm>,
+    ProjectionStoreV2Error
+  >;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -2297,6 +2310,7 @@ export function threadShellFromProjection(
     unsettledAt: projection.thread.unsettledAt ?? null,
     snoozedUntil: projection.thread.snoozedUntil ?? null,
     snoozedAt: projection.thread.snoozedAt ?? null,
+    snoozeWakeMessage: projection.thread.snoozeWakeMessage ?? null,
     ignoredAt: projection.thread.ignoredAt ?? null,
     pinnedAt: projection.thread.pinnedAt ?? null,
 
@@ -2619,6 +2633,7 @@ function shellFromState(input: {
     unsettledAt: input.state.thread.unsettledAt ?? null,
     snoozedUntil: input.state.thread.snoozedUntil ?? null,
     snoozedAt: input.state.thread.snoozedAt ?? null,
+    snoozeWakeMessage: input.state.thread.snoozeWakeMessage ?? null,
     ignoredAt: input.state.thread.ignoredAt ?? null,
     pinnedAt: input.state.thread.pinnedAt ?? null,
 
@@ -6322,6 +6337,39 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (value): value is number => value != null,
         );
         return wakes.length === 0 ? null : Math.round(Math.min(...wakes));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getSnoozeAlarms = Effect.fn("ProjectionStore.getSnoozeAlarms")(
+      function* () {
+        const rows = yield* sql<{
+          readonly thread_id: string;
+          readonly project_id: string;
+          readonly snoozed_until: string;
+          readonly snoozed_at: string;
+          readonly message: string;
+        }>`
+          SELECT thread_id, project_id, snoozed_until,
+            COALESCE(snoozed_at, snoozed_until) AS snoozed_at, message
+          FROM (
+            SELECT thread_id, project_id,
+              json_extract(payload_json, '$.snoozedUntil') AS snoozed_until,
+              json_extract(payload_json, '$.snoozedAt') AS snoozed_at,
+              json_extract(payload_json, '$.snoozeWakeMessage') AS message
+            FROM orchestration_v2_projection_threads
+            WHERE deleted_at IS NULL AND archived_at IS NULL
+          )
+          WHERE snoozed_until IS NOT NULL AND message IS NOT NULL
+          ORDER BY julianday(snoozed_until), thread_id
+        `;
+        return rows.map((row): ProjectionSnoozeAlarm => ({
+          threadId: ThreadId.make(row.thread_id),
+          projectId: ProjectId.make(row.project_id),
+          snoozedUntil: DateTime.makeUnsafe(row.snoozed_until),
+          snoozedAt: DateTime.makeUnsafe(row.snoozed_at),
+          message: row.message,
+        }));
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -12435,6 +12483,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      getSnoozeAlarms: readOnReader(getSnoozeAlarms),
       getNetworkRecoveryCandidates: readOnReader(getNetworkRecoveryCandidates),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),

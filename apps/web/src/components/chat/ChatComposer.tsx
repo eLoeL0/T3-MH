@@ -246,6 +246,7 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
+import { ComposerAlarmButton } from "./ComposerAlarmButton";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -4181,6 +4182,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
     />
   ) : null;
+  const alarmTarget = composerDraftTarget;
+  const composerAlarmButton =
+    activePendingProgress === null ? (
+      <ComposerAlarmButton
+        threadRef={routeKind === "server" ? routeThreadRef : null}
+        disabledReason={
+          !canOperateThread
+            ? gt`This connection cannot change threads.`
+            : composerImages.length + composerFiles.length > 0 ||
+                composerDraftHasUserContent({ ...composerDraft, prompt: "" })
+              ? gt`Alarms send text only`
+              : prompt.trim().length === 0
+                ? gt`Type the message the alarm sends`
+                : null
+        }
+        readText={() => promptRef.current}
+        onArmed={(text) => {
+          // Text typed while the alarm was being set stays.
+          if (getComposerDraft(alarmTarget)?.prompt !== text) return;
+          setComposerDraftPrompt(alarmTarget, "");
+          if (promptRef.current === text) {
+            promptRef.current = "";
+            composerRef.current?.resetCursorState();
+          }
+        }}
+      />
+    ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -4647,13 +4675,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   props.dense && "contents",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
+                {(composerAttachButton || composerAlarmButton) && !dictationTakesFooter ? (
                   <div
                     className={
-                      props.dense ? "order-1 flex h-8 items-center [&_svg]:translate-y-0" : "me-2"
+                      props.dense
+                        ? "order-1 flex h-8 items-center [&_svg]:translate-y-0"
+                        : "me-2 flex items-center"
                     }
                   >
                     {composerAttachButton}
+                    {composerAlarmButton}
                   </div>
                 ) : null}
                 <div
