@@ -41,7 +41,7 @@ import {
 import { startDefaultThemeAdoption } from "./hooks/useDefaultTheme";
 import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
-import { applyVisualStyle } from "./visualStyle";
+import { applyVisualStyle, readStoredVisualStyle } from "./visualStyle";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
@@ -110,7 +110,7 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
-    // Before hydration the snapshot holds defaults; main.tsx already applied the stored style.
+    // Before hydration the snapshot holds defaults, so the stored copy decides until then.
     if (getClientSettingsHydratedSnapshot()) applyVisualStyle(settings.visualStyle);
     if (previous?.windowOpacity !== settings.windowOpacity) {
       root.style.setProperty("--window-opacity", `${settings.windowOpacity}%`);
@@ -137,6 +137,7 @@ function startClientAppearance(): void {
       });
     }
   };
+  applyVisualStyle(readStoredVisualStyle());
   subscribeClientSettings(apply);
   subscribeClientSettingsHydration(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
