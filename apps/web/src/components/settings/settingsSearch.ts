@@ -363,6 +363,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "visual-style",
+    title: msg("Visual style"),
+    to: "/settings/appearance",
+    searchTerms: [msg("official glassmorphism glass look transparent wallpaper")],
+  },
+  {
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",

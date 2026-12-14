@@ -8,6 +8,7 @@ import {
   type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
+  type VisualStyle,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
@@ -37,15 +38,11 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { isElectron } from "../../env";
-import { isMacPlatform } from "../../lib/utils";
+import { HAS_GLASS_WINDOW } from "../../visualStyle";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
-
-// Only the macOS desktop window is see-through (main.tsx sets up its glass shell).
-const HAS_GLASS_WINDOW = isElectron && isMacPlatform(navigator.platform);
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -100,6 +97,60 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
 
+const VISUAL_STYLE_OPTIONS: ReadonlyArray<{
+  value: VisualStyle;
+  title: string;
+  description: string;
+}> = [
+  {
+    value: "official",
+    title: msg("Official"),
+    description: msg("The standard T3 Code look, with themes and contrast."),
+  },
+  {
+    value: "glass",
+    title: msg("Glassmorphism"),
+    description: msg("Martin's see-through window that shows your wallpaper. Dark mode only."),
+  },
+];
+
+function VisualStyleSwitch({
+  value,
+  onChange,
+}: {
+  value: VisualStyle;
+  onChange: (style: VisualStyle) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <div role="radiogroup" aria-label={gt`Visual style`} className="grid gap-3 sm:grid-cols-2">
+      {VISUAL_STYLE_OPTIONS.map((option) => {
+        const selected = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(option.value)}
+            className={
+              selected
+                ? "rounded-xl border border-primary bg-primary/8 p-4 text-left ring-1 ring-primary"
+                : "rounded-xl border border-border p-4 text-left hover:bg-accent/50"
+            }
+          >
+            <span className="block text-sm font-semibold text-foreground">{m(option.title)}</span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              {m(option.description)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const {
@@ -141,6 +192,7 @@ export function AppearanceSettingsPanel() {
     : environmentStageVariant
       ? gt`Choose how Dev and Nightly environments are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;
+  const isGlass = HAS_GLASS_WINDOW && settings.visualStyle === "glass";
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {
@@ -170,72 +222,93 @@ export function AppearanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
-        <div id={searchableSetting("theme").id}>
-          <ThemeLibrary
-            appearanceMode={appearanceMode}
-            customThemes={customThemes}
-            initialAppearance={resolvedTheme}
-            refreshTheme={refreshTheme}
-            isImportOpen={isImportThemeOpen}
-            setAppearanceMode={setAppearanceMode}
-            setTheme={setTheme}
-            setThemeHalf={setThemeHalf}
-            theme={theme}
-            themeHalves={themeHalves}
-            onImportOpenChange={setIsImportThemeOpen}
-          />
-        </div>
-      </SettingsSection>
+      {HAS_GLASS_WINDOW ? (
+        <SettingsSection id="appearance-visual-style" title={gt`Visual style`}>
+          <div id={searchableSetting("visual-style").id} className="p-4">
+            <VisualStyleSwitch
+              value={settings.visualStyle}
+              onChange={(visualStyle) => {
+                // The glass shell is painted only in dark mode.
+                if (visualStyle === "glass" && resolvedTheme === "light") {
+                  setAppearanceMode("dark");
+                }
+                updateSettings({ visualStyle });
+              }}
+            />
+          </div>
+        </SettingsSection>
+      ) : null}
+
+      {isGlass ? null : (
+        <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+          <div id={searchableSetting("theme").id}>
+            <ThemeLibrary
+              appearanceMode={appearanceMode}
+              customThemes={customThemes}
+              initialAppearance={resolvedTheme}
+              refreshTheme={refreshTheme}
+              isImportOpen={isImportThemeOpen}
+              setAppearanceMode={setAppearanceMode}
+              setTheme={setTheme}
+              setThemeHalf={setThemeHalf}
+              theme={theme}
+              themeHalves={themeHalves}
+              onImportOpenChange={setIsImportThemeOpen}
+            />
+          </div>
+        </SettingsSection>
+      )}
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
-        <SettingsRow
-          {...searchableSetting("setting-appearance-contrast")}
-          description={gt`Adjust the contrast of colors and borders across the interface.`}
-          resetAction={
-            settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset contrast to default`}
-                onClick={() =>
-                  updateSettings({
-                    appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <div className="flex w-full items-center gap-3 sm:w-52">
-              <output
-                className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
-                htmlFor="appearance-contrast"
-              >
-                {settings.appearanceContrast}%
-              </output>
-              <input
-                aria-label={gt`Contrast`}
-                className="settings-slider min-w-0 flex-1"
-                id="appearance-contrast"
-                max={MAX_APPEARANCE_CONTRAST}
-                min={MIN_APPEARANCE_CONTRAST}
-                onChange={(event) => {
-                  const appearanceContrast = Number(event.currentTarget.value);
-                  if (
-                    Number.isInteger(appearanceContrast) &&
-                    appearanceContrast >= MIN_APPEARANCE_CONTRAST &&
-                    appearanceContrast <= MAX_APPEARANCE_CONTRAST
-                  ) {
-                    updateSettings({ appearanceContrast });
+        {isGlass ? null : (
+          <SettingsRow
+            {...searchableSetting("setting-appearance-contrast")}
+            description={gt`Adjust the contrast of colors and borders across the interface.`}
+            resetAction={
+              settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset contrast to default`}
+                  onClick={() =>
+                    updateSettings({
+                      appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
+                    })
                   }
-                }}
-                step={5}
-                style={appearanceContrastSliderStyle}
-                type="range"
-                value={settings.appearanceContrast}
-              />
-            </div>
-          }
-        />
+                />
+              ) : null
+            }
+            control={
+              <div className="flex w-full items-center gap-3 sm:w-52">
+                <output
+                  className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
+                  htmlFor="appearance-contrast"
+                >
+                  {settings.appearanceContrast}%
+                </output>
+                <input
+                  aria-label={gt`Contrast`}
+                  className="settings-slider min-w-0 flex-1"
+                  id="appearance-contrast"
+                  max={MAX_APPEARANCE_CONTRAST}
+                  min={MIN_APPEARANCE_CONTRAST}
+                  onChange={(event) => {
+                    const appearanceContrast = Number(event.currentTarget.value);
+                    if (
+                      Number.isInteger(appearanceContrast) &&
+                      appearanceContrast >= MIN_APPEARANCE_CONTRAST &&
+                      appearanceContrast <= MAX_APPEARANCE_CONTRAST
+                    ) {
+                      updateSettings({ appearanceContrast });
+                    }
+                  }}
+                  step={5}
+                  style={appearanceContrastSliderStyle}
+                  type="range"
+                  value={settings.appearanceContrast}
+                />
+              </div>
+            }
+          />
+        )}
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
@@ -283,7 +356,7 @@ export function AppearanceSettingsPanel() {
           }
         />
 
-        {HAS_GLASS_WINDOW ? (
+        {isGlass ? (
           <SettingsRow
             {...searchableSetting("setting-window-opacity")}
             description={gt`Lower values let more of the wallpaper show through the window in dark mode.`}

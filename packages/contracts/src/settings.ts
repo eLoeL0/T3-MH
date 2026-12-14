@@ -171,6 +171,10 @@ export const GlassOpacity = Schema.Int.check(
 export type GlassOpacity = typeof GlassOpacity.Type;
 const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
 
+// "glass" is the see-through macOS desktop window; every other client renders "official".
+export const VisualStyle = Schema.Literals(["official", "glass"]);
+export type VisualStyle = typeof VisualStyle.Type;
+
 export const MIN_WINDOW_OPACITY = 20;
 export const MAX_WINDOW_OPACITY = 100;
 export const WindowOpacity = Schema.Int.check(
@@ -530,6 +534,7 @@ export const ClientSettingsSchema = Schema.Struct({
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
+  visualStyle: VisualStyle.pipe(Schema.withDecodingDefault(Effect.succeed("official" as const))),
   windowOpacity: WindowOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WINDOW_OPACITY)),
   ),
@@ -2505,6 +2510,7 @@ export const ClientSettingsPatch = Schema.Struct({
   diffLayout: Schema.optionalKey(DiffLayout),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
+  visualStyle: Schema.optionalKey(VisualStyle),
   windowOpacity: Schema.optionalKey(WindowOpacity),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),

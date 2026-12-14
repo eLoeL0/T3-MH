@@ -8,20 +8,15 @@ import { trackKeyboardLayout } from "./keyboardLayout";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
-import { startGlassWallpaper } from "./glassWallpaper";
+import { applyVisualStyle, readStoredVisualStyle } from "./visualStyle";
 import { AppRoot } from "./AppRoot";
 import { whenLocaleReady } from "./i18n/runtime";
 import { chunkLoadState } from "./lib/chunkReloadGuard";
-import { isMacPlatform } from "./lib/utils";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
-// The macOS desktop window is transparent over native vibrancy; index.css paints the glass shell.
-if (isElectron && isMacPlatform(navigator.platform)) {
-  document.documentElement.dataset.glassShell = "";
-  if (window.desktopBridge) startGlassWallpaper(window.desktopBridge);
-}
+applyVisualStyle(readStoredVisualStyle());
 
 const router = startAppServices();
 

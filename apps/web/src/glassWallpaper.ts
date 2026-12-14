@@ -87,7 +87,7 @@ function makeLayerPart(part: string): HTMLDivElement {
  * Window moves only change a compositor transform. Until a wallpaper is ready, or after the
  * desktop withdraws it, index.css keeps the native vibrancy look.
  */
-export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
+export function startGlassWallpaper(bridge: GlassWallpaperBridge): () => void {
   const root = document.documentElement;
   const layer = document.createElement("div");
   layer.dataset.glassWallpaperLayer = "";
@@ -163,7 +163,7 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
     renderOrWithdraw();
   };
 
-  bridge.watchGlassWallpaper((event) => {
+  const stopWatching = bridge.watchGlassWallpaper((event) => {
     if (event.type === "geometry") {
       const displaySizeChanged =
         geometry === null ||
@@ -186,4 +186,11 @@ export function startGlassWallpaper(bridge: GlassWallpaperBridge): void {
     });
   });
   window.addEventListener("resize", schedulePlace);
+  return () => {
+    stopWatching();
+    window.removeEventListener("resize", schedulePlace);
+    if (placeFrame !== 0) cancelAnimationFrame(placeFrame);
+    withdraw();
+    layer.remove();
+  };
 }
