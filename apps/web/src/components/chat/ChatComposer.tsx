@@ -246,7 +246,7 @@ import {
   ComposerQueuedAttachmentRow,
   ComposerRestingImagePreviews,
 } from "./ComposerAttachmentStrip";
-import { ComposerAlarmButton } from "./ComposerAlarmButton";
+import { ComposerAlarmButton, ComposerArmedAlarm } from "./ComposerAlarmButton";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
@@ -4504,6 +4504,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onRemove={onRemoveEditingQueuedAttachment}
                   />
                 )}
+
+              {routeKind === "server" && activePendingProgress === null ? (
+                <ComposerArmedAlarm threadRef={routeThreadRef} />
+              ) : null}
 
               {composerAttachmentMediaRow}
 
