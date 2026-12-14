@@ -433,6 +433,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const { threads, projection, caller } = yield* readThread(input.threadId);
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
+      if (input.message !== undefined && input.action !== "snooze") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "message is only for snooze.",
+        });
+      }
       if (input.action === "settle") {
         return yield* threads
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
@@ -447,7 +453,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               message: "snooze requires snoozedUntil.",
             });
           }
-          command = { ...common, type: "thread.snooze", snoozedUntil: input.snoozedUntil };
+          command = {
+            ...common,
+            type: "thread.snooze",
+            snoozedUntil: input.snoozedUntil,
+            ...(input.message === undefined ? {} : { wakeMessage: input.message }),
+          };
           break;
         case "unsnooze":
         case "unsettle":

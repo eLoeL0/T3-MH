@@ -1184,6 +1184,9 @@ function threadDetail(
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
     ...threadSnooze(shell, nowMs),
+    ...(projection.thread.snoozedUntil != null && projection.thread.snoozeWakeMessage != null
+      ? { snoozeWakeMessage: projection.thread.snoozeWakeMessage }
+      : {}),
     pinned: shell.pinnedAt != null,
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...threadBackgroundWork(shell),

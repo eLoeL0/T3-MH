@@ -1452,6 +1452,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ) : null}
     </span>
   );
+  const alarmMessage =
+    variantAction === "unsnooze" && thread.snoozedUntil != null
+      ? (thread.snoozeWakeMessage ?? null)
+      : null;
+  const alarmPreview =
+    alarmMessage === null ? null : (
+      <SharedTooltipTrigger
+        render={
+          <span className="flex max-w-[45%] min-w-0 items-center gap-1 text-secondary-label text-xs" />
+        }
+        label={alarmMessage}
+      >
+        {/* Cards show no wake time, so the armed clock rides with the text. */}
+        {variant === "card" ? (
+          <AlarmClockIcon aria-hidden className="size-3 shrink-0 text-warning-foreground" />
+        ) : null}
+        <span className="truncate" dir={textDirection(alarmMessage)}>
+          {alarmMessage}
+        </span>
+      </SharedTooltipTrigger>
+    );
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1831,6 +1852,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           <>
             {title}
+            {alarmPreview}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
                 <T>Regenerating title</T>
@@ -2055,6 +2077,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {alarmPreview}
             {outline ? (
               // The title keeps most of the line: a long machine or model name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2106,7 +2129,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
-                      <AlarmClockIcon aria-hidden className="size-3" />
+                      <AlarmClockIcon
+                        aria-hidden
+                        className={cn("size-3", alarmMessage !== null && "text-warning-foreground")}
+                      />
                       {props.snoozeWakeLabelText}
                     </span>
                   ) : (inFolder ? isWokeStatus : isWoke) ? (

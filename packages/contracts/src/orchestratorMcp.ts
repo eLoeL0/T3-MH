@@ -498,6 +498,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   settledAt: Schema.NullOr(IsoDateTime),
   snoozed: Schema.Boolean,
   snoozedUntil: Schema.NullOr(IsoDateTime),
+  /** Sent to the thread as the user at `snoozedUntil`; absent when no snooze alarm is armed. */
+  snoozeWakeMessage: Schema.optional(Schema.String),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
   group: Schema.optional(ThreadGroup),

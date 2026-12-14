@@ -126,6 +126,7 @@ function applySnooze(
   snoozedUntil: string,
   now: DateTime.Utc,
   accepted: boolean,
+  wakeMessage?: string,
 ): OrchestrationV2ThreadShell {
   return (!accepted &&
     ((thread.pendingRuntimeRequest !== null &&
@@ -138,6 +139,7 @@ function applySnooze(
         snoozedUntil: DateTime.makeUnsafe(snoozedUntil),
         snoozedAt: now,
         ignoredAt: null,
+        snoozeWakeMessage: wakeMessage ?? null,
       };
 }
 
@@ -660,8 +662,22 @@ export function createThreadEnvironmentAtoms<R, E>(
     applySettle(thread, now, accepted),
   );
   const snooze = optimistic.wrap(commands.snooze, (thread, input, now, accepted) =>
-    applySnooze(thread, input.snoozedUntil, now, accepted),
+    applySnooze(thread, input.snoozedUntil, now, accepted, input.wakeMessage),
   );
+  const queuedSnooze = triage.queueWhenOffline(commands.snooze, (input) => ({
+    type: "snooze" as const,
+    snoozedUntil: input.snoozedUntil,
+  }));
+  const snoozeOrQueue: typeof queuedSnooze = {
+    label: queuedSnooze.label,
+    // The offline queue keeps only the wake time, so an alarm fails offline instead of
+    // silently losing its message.
+    run: (registry, target) =>
+      (target.input.wakeMessage === undefined ? queuedSnooze : commands.snooze).run(
+        registry,
+        target,
+      ),
+  };
   const disconnectedAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const connection = AsyncResult.getOrElse(
@@ -725,18 +741,15 @@ export function createThreadEnvironmentAtoms<R, E>(
       })),
       "settle",
     ),
-    snooze: optimistic.wrap(
-      triage.queueWhenOffline(commands.snooze, (input) => ({
-        type: "snooze" as const,
-        snoozedUntil: input.snoozedUntil,
-      })),
-      (thread, input, now, accepted) => applySnooze(thread, input.snoozedUntil, now, accepted),
+    snooze: optimistic.wrap(snoozeOrQueue, (thread, input, now, accepted) =>
+      applySnooze(thread, input.snoozedUntil, now, accepted, input.wakeMessage),
     ),
     unsnooze: triage.cancelQueued(
       optimistic.wrap(commands.unsnooze, (thread) => ({
         ...thread,
         snoozedUntil: null,
         snoozedAt: null,
+        snoozeWakeMessage: null,
       })),
       "snooze",
     ),

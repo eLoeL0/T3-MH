@@ -317,4 +317,18 @@ describe("settle and snooze Undo", () => {
       input: { threadId: target.threadId, reason: "user" },
     });
   });
+
+  it("offers no Undo for an alarm, which would wake the thread and lose its text", async () => {
+    const before = useThreadUndoNotice.getState().notice;
+    await useThreadActions().snoozeThread(target, "2100-01-01T00:00:00.000Z", "Check CI");
+    expect(commands.snooze).toHaveBeenCalledExactlyOnceWith({
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        snoozedUntil: "2100-01-01T00:00:00.000Z",
+        wakeMessage: "Check CI",
+      },
+    });
+    expect(useThreadUndoNotice.getState().notice).toBe(before);
+  });
 });
