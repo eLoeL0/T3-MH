@@ -110,7 +110,7 @@ const VISUAL_STYLE_OPTIONS: ReadonlyArray<{
   {
     value: "glass",
     title: msg("Glassmorphism"),
-    description: msg("Martin's see-through window that shows your wallpaper. Dark mode only."),
+    description: msg("Martin's see-through window that shows your wallpaper in dark mode."),
   },
 ];
 
@@ -227,37 +227,30 @@ export function AppearanceSettingsPanel() {
           <div id={searchableSetting("visual-style").id} className="p-4">
             <VisualStyleSwitch
               value={settings.visualStyle}
-              onChange={(visualStyle) => {
-                // The glass shell is painted only in dark mode, and its panel hides the mode picker.
-                if (visualStyle === "glass" && appearanceMode !== "dark") {
-                  setAppearanceMode("dark");
-                }
-                updateSettings({ visualStyle });
-              }}
+              onChange={(visualStyle) => updateSettings({ visualStyle })}
             />
           </div>
         </SettingsSection>
       ) : null}
 
-      {isGlass ? null : (
-        <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
-          <div id={searchableSetting("theme").id}>
-            <ThemeLibrary
-              appearanceMode={appearanceMode}
-              customThemes={customThemes}
-              initialAppearance={resolvedTheme}
-              refreshTheme={refreshTheme}
-              isImportOpen={isImportThemeOpen}
-              setAppearanceMode={setAppearanceMode}
-              setTheme={setTheme}
-              setThemeHalf={setThemeHalf}
-              theme={theme}
-              themeHalves={themeHalves}
-              onImportOpenChange={setIsImportThemeOpen}
-            />
-          </div>
-        </SettingsSection>
-      )}
+      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+        <div id={searchableSetting("theme").id}>
+          <ThemeLibrary
+            appearanceMode={appearanceMode}
+            customThemes={customThemes}
+            initialAppearance={resolvedTheme}
+            refreshTheme={refreshTheme}
+            isImportOpen={isImportThemeOpen}
+            setAppearanceMode={setAppearanceMode}
+            setTheme={setTheme}
+            setThemeHalf={setThemeHalf}
+            theme={theme}
+            themeHalves={themeHalves}
+            onImportOpenChange={setIsImportThemeOpen}
+            showThemes={!isGlass}
+          />
+        </div>
+      </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
         {isGlass ? null : (

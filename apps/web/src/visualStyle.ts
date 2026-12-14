@@ -2,6 +2,7 @@ import { VisualStyle } from "@t3tools/contracts/settings";
 import { isElectron } from "./env";
 import { startGlassWallpaper } from "./glassWallpaper";
 import { readLocalStorageValue, writeLocalStorageValue } from "./hooks/useLocalStorage";
+import { setForcedTheme } from "./hooks/useTheme";
 import { isMacPlatform } from "./lib/utils";
 
 // Only the macOS desktop window is see-through, so only it can show the glass style.
@@ -24,6 +25,7 @@ export function applyVisualStyle(style: VisualStyle): void {
   if (next === appliedStyle) return;
   appliedStyle = next;
   writeLocalStorageValue(VISUAL_STYLE_STORAGE_KEY, next, "official", VisualStyle);
+  setForcedTheme(next === "glass" ? "system" : null);
   const root = document.documentElement;
   if (next === "glass") {
     root.dataset.glassShell = "";

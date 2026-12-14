@@ -303,15 +303,29 @@ export function syncBrowserChromeTheme() {
   }
 }
 
-function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview = true } = {}) {
+// The glass visual style paints with the standard theme and leaves the saved choice untouched.
+let forcedTheme: Theme | null = null;
+
+export function setForcedTheme(next: Theme | null): void {
+  if (forcedTheme === next) return;
+  forcedTheme = next;
+  snapshotStale = true;
+  refreshTheme();
+}
+
+function applyTheme(
+  storedTheme: Theme,
+  { suppressTransitions = false, preservePreview = true } = {},
+) {
   if (typeof document === "undefined" || typeof window === "undefined") return;
+  const theme = forcedTheme ?? storedTheme;
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
     return;
   }
   const appearanceMode = readAppearanceModePreference(theme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
-  const themeHalves = readStoredThemeHalves();
+  const themeHalves = forcedTheme === null ? readStoredThemeHalves() : null;
   if (
     lastAppliedTheme?.theme === theme &&
     lastAppliedTheme.systemDark === systemDark &&
@@ -407,11 +421,11 @@ function getSnapshot(): ThemeSnapshot {
   const themeHalves = readStoredThemeHalves();
 
   const resolvedTheme = resolveThemeAppearance(
-    theme,
+    forcedTheme ?? theme,
     systemDark,
     followSystem,
     appearanceMode,
-    themeHalves,
+    forcedTheme === null ? themeHalves : null,
   );
   if (
     lastSnapshot &&
