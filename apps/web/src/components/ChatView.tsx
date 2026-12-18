@@ -4183,9 +4183,10 @@ export default function ChatView(props: ChatViewProps) {
                 }}
                 inert={isRevertingCheckpoint}
                 data-chat-composer-overlay="true"
+                // No messages scroll behind the hero, so the context strip drops its glass and shows the backdrop.
                 className={
                   isDraftHeroState
-                    ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
+                    ? "pointer-events-none absolute inset-0 z-20 flex flex-col before:basis-[max(0px,calc(50%-5rem))] *:shrink-0 [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))] [&_[data-slot=composer-context-strip]]:backdrop-filter-none [&_[data-slot=composer-context-strip]]:bg-transparent"
                     : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
                 }
               >
