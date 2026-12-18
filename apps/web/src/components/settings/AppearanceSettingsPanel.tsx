@@ -401,10 +401,16 @@ export function AppearanceSettingsPanel() {
           {...searchableSetting("chat-width")}
           description={gt`Set how wide messages and the composer can grow on large screens.`}
           resetAction={
-            settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? (
+            settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ||
+            settings.chatWidthRem !== null ? (
               <SettingResetButton
                 ariaLabel={gt`Reset chat width to default`}
-                onClick={() => updateSettings({ chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth })}
+                onClick={() =>
+                  updateSettings({
+                    chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+                    chatWidthRem: null,
+                  })
+                }
               />
             ) : null
           }
@@ -414,7 +420,7 @@ export function AppearanceSettingsPanel() {
                 value={settings.chatWidth}
                 onValueChange={(value) => {
                   if (value === "comfortable" || value === "wide" || value === "full")
-                    updateSettings({ chatWidth: value });
+                    updateSettings({ chatWidth: value, chatWidthRem: null });
                 }}
               >
                 <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Chat width`}>

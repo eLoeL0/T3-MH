@@ -96,6 +96,16 @@ function startClientAppearance(): void {
     if (previous?.chatWidth !== settings.chatWidth) {
       root.dataset.chatWidth = settings.chatWidth;
     }
+    if (
+      previous?.chatWidth !== settings.chatWidth ||
+      previous?.chatWidthRem !== settings.chatWidthRem
+    ) {
+      if (settings.chatWidthRem !== null && settings.chatWidth !== "full") {
+        root.style.setProperty("--chat-content-max-width", `${settings.chatWidthRem}rem`);
+      } else {
+        root.style.removeProperty("--chat-content-max-width");
+      }
+    }
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
     }
