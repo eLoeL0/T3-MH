@@ -327,7 +327,7 @@ import {
   isGridActive,
   isPaneMoveAllowed,
   isSidebarFrozenForGrid,
-  newlySettledGridMembers,
+  newlyShelvedGridMembers,
 } from "../sessionGrid.logic";
 import { readRouteThreadKey, removeGridSession } from "../sessionGridActions";
 import { useSessionGridStore } from "../sessionGridStore";
@@ -2951,19 +2951,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       movePane,
     });
   });
-  const previousUnsettledKeysRef = useRef<ReadonlySet<string>>(new Set());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settling can come from any device or agent, so the grid store follows the thread list it reads here
+  const previousActiveKeysRef = useRef<ReadonlySet<string>>(new Set());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settling and snoozing can come from any device or agent, so the grid store follows the thread list it reads here
   useEffect(() => {
-    const removed = newlySettledGridMembers({
+    const shelved = new Set([...settledThreadKeys, ...snoozedThreadKeys]);
+    const removed = newlyShelvedGridMembers({
       members: useSessionGridStore.getState().members,
-      previousUnsettled: previousUnsettledKeysRef.current,
-      settled: settledThreadKeys,
+      previousActive: previousActiveKeysRef.current,
+      shelved,
     });
-    previousUnsettledKeysRef.current = new Set(
-      [...threadByKey.keys()].filter((key) => !settledThreadKeys.has(key)),
+    previousActiveKeysRef.current = new Set(
+      [...threadByKey.keys()].filter((key) => !shelved.has(key)),
     );
     for (const key of removed) removeGridSession(router, key);
-  }, [router, settledThreadKeys, threadByKey]);
+  }, [router, settledThreadKeys, snoozedThreadKeys, threadByKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
   useEffect(() => clearSidebarOrder, []);
   const performSnooze = async (

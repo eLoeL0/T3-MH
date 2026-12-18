@@ -87,11 +87,11 @@ export function resolveGridToggle(input: {
   return { open: true, navigateTo: routeShown ? null : first };
 }
 
-/** Grid members that moved into Settled since the sidebar's last look; adding a settled one keeps it. */
-export function newlySettledGridMembers(input: {
+/** Grid members settled or snoozed since the sidebar's last look; adding one already shelved keeps it. */
+export function newlyShelvedGridMembers(input: {
   readonly members: readonly string[];
-  readonly previousUnsettled: ReadonlySet<string>;
-  readonly settled: ReadonlySet<string>;
+  readonly previousActive: ReadonlySet<string>;
+  readonly shelved: ReadonlySet<string>;
 }): string[] {
-  return input.members.filter((key) => input.previousUnsettled.has(key) && input.settled.has(key));
+  return input.members.filter((key) => input.previousActive.has(key) && input.shelved.has(key));
 }
