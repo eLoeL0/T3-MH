@@ -86,3 +86,12 @@ export function resolveGridToggle(input: {
   const routeShown = routeKey !== null && shown.includes(routeKey);
   return { open: true, navigateTo: routeShown ? null : first };
 }
+
+/** Grid members that moved into Settled since the sidebar's last look; adding a settled one keeps it. */
+export function newlySettledGridMembers(input: {
+  readonly members: readonly string[];
+  readonly previousUnsettled: ReadonlySet<string>;
+  readonly settled: ReadonlySet<string>;
+}): string[] {
+  return input.members.filter((key) => input.previousUnsettled.has(key) && input.settled.has(key));
+}

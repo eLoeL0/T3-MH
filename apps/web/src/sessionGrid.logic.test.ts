@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  newlySettledGridMembers,
   computeGridLayout,
   isGridActive,
   isPaneMoveAllowed,
@@ -157,6 +158,18 @@ describe("resolveGridRemoval", () => {
     ],
   ])("removing %s", (_name, input, expected) => {
     expect(resolveGridRemoval(input)).toEqual(expected);
+  });
+});
+
+describe("newlySettledGridMembers", () => {
+  it("drops only members that were unsettled before and are settled now", () => {
+    expect(
+      newlySettledGridMembers({
+        members: ["a", "b", "c", "d"],
+        previousUnsettled: new Set(["a", "b", "e"]),
+        settled: new Set(["a", "c", "e"]),
+      }),
+    ).toEqual(["a"]);
   });
 });
 

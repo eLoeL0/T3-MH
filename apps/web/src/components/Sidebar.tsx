@@ -323,8 +323,13 @@ import {
   useComposerDraftStore,
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
-import { isGridActive, isPaneMoveAllowed, isSidebarFrozenForGrid } from "../sessionGrid.logic";
-import { readRouteThreadKey } from "../sessionGridActions";
+import {
+  isGridActive,
+  isPaneMoveAllowed,
+  isSidebarFrozenForGrid,
+  newlySettledGridMembers,
+} from "../sessionGrid.logic";
+import { readRouteThreadKey, removeGridSession } from "../sessionGridActions";
 import { useSessionGridStore } from "../sessionGridStore";
 import {
   clearSidebarOrder,
@@ -2946,6 +2951,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       movePane,
     });
   });
+  const previousUnsettledKeysRef = useRef<ReadonlySet<string>>(new Set());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settling can come from any device or agent, so the grid store follows the thread list it reads here
+  useEffect(() => {
+    const removed = newlySettledGridMembers({
+      members: useSessionGridStore.getState().members,
+      previousUnsettled: previousUnsettledKeysRef.current,
+      settled: settledThreadKeys,
+    });
+    previousUnsettledKeysRef.current = new Set(
+      [...threadByKey.keys()].filter((key) => !settledThreadKeys.has(key)),
+    );
+    for (const key of removed) removeGridSession(router, key);
+  }, [router, settledThreadKeys, threadByKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
   useEffect(() => clearSidebarOrder, []);
   const performSnooze = async (
