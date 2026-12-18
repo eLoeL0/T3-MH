@@ -112,3 +112,31 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
   await userEvent.hover(screen.getByRole("button", { name: "Outside" }));
   await expect.element(page.getByText("Settle thread")).not.toBeInTheDocument();
 });
+
+it("keeps a row's card open while the pointer crosses a nested trigger on the way to it", async () => {
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <div className="p-4">
+        <SharedTooltipTrigger
+          label={<button type="button">Add to grid</button>}
+          side="right"
+          render={<div className="flex w-60 items-center justify-between p-2" />}
+        >
+          <span>Thread title</span>
+          <SharedTooltipTrigger label="Settle thread" render={<button type="button" />}>
+            Settle
+          </SharedTooltipTrigger>
+        </SharedTooltipTrigger>
+      </div>
+    </SharedTooltipProvider>,
+  );
+
+  await userEvent.hover(screen.getByText("Thread title"));
+  const cardAction = page.getByRole("button", { name: "Add to grid" });
+  await expect.element(cardAction).toBeVisible();
+
+  await userEvent.hover(screen.getByRole("button", { name: "Settle" }));
+  await userEvent.hover(cardAction);
+  await expect.element(cardAction).toBeVisible();
+  await expect.element(page.getByText("Settle thread")).not.toBeInTheDocument();
+});
