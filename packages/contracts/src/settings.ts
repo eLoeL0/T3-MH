@@ -390,8 +390,8 @@ export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
-export const MIN_CHAT_WIDTH_REM = 36;
-export const MAX_CHAT_WIDTH_REM = 120;
+const MIN_CHAT_WIDTH_REM = 36;
+const MAX_CHAT_WIDTH_REM = 120;
 /** A custom chat column width that overrides the preset unless the preset is "full". */
 export const ChatWidthRem = Schema.Int.check(
   Schema.isBetween({ minimum: MIN_CHAT_WIDTH_REM, maximum: MAX_CHAT_WIDTH_REM }),
