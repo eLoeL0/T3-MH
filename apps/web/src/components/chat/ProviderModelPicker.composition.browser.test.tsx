@@ -153,6 +153,8 @@ it("picks a model and its effort together from the grid, and typing returns to t
       modelOptionsByInstance={options}
       triggerAriaLabel="Choose model"
       onInstanceModelChange={() => {}}
+      // A new chat may pick several models; with one picked, the grid still shows.
+      onToggleModel={() => {}}
       effortColumn={null}
       effortGrid={<Grid />}
     />,

@@ -137,7 +137,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   footer?: ReactNode;
   /**
    * With a docked effort column, offers a grid that picks model and effort together. It replaces
-   * the list and the column; single-model pickers only.
+   * the list and the column. Hidden while several models are picked; the list shows those.
    */
   effortGrid?: ReactNode;
 }) {
@@ -175,10 +175,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   );
   // Typing a search shows the list until the picker closes, without changing the remembered view.
   const [searchedIntoList, setSearchedIntoList] = useState(false);
-  const effortGrid =
-    docked && props.selectedModels === undefined && props.onToggleModel === undefined
-      ? props.effortGrid
-      : undefined;
+  const effortGrid = docked && props.selectedModels === undefined ? props.effortGrid : undefined;
   const gridShown = effortGrid !== undefined && storedView === "grid" && !searchedIntoList;
   const focusGrid = () => {
     popupRef.current
