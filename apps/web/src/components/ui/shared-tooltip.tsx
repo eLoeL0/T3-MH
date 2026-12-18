@@ -187,9 +187,11 @@ export function SharedTooltipProvider({ children }: { children: ReactNode }) {
       };
       // A Root that mounts open skips Base UI's mount transition, so the popup would slide in from (0,0).
       if (!current.current) flushSync(() => commit({ ...next, open: false }));
-      const open = current.current?.open === true;
+      // A button inside a row on the way to the row's card must rest before it replaces the card.
+      const crossingNested = active !== null && active.anchor.contains(anchor);
+      const open = current.current?.open === true && !crossingNested;
       const reopen = performance.now() - lastClosedAt.current < REOPEN_WINDOW_MS;
-      if (immediate || open || reopen) {
+      if (immediate || open || (reopen && !crossingNested)) {
         commit(next);
         return;
       }
