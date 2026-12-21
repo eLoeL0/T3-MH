@@ -36,7 +36,7 @@ export interface GridSidebarOrder {
   readonly projectKeys: ReadonlyMap<string, string>;
 }
 
-export type GridMarkerStatus = "shown" | "overflow";
+export type GridMarkerStatus = `${"project" | "custom"}-${"shown" | "overflow"}`;
 
 export interface GridPresetChip {
   readonly id: string;
@@ -97,14 +97,25 @@ export function gridMarkerStatuses(
   presets: readonly GridPreset[],
   order: GridSidebarOrder,
 ): ReadonlyMap<string, GridMarkerStatus> {
-  const statuses = new Map<string, GridMarkerStatus>();
+  const shownKeys = new Set<string>();
+  const customKeys = new Set<string>();
+  const heldKeys = new Set<string>();
   for (const preset of presets) {
     const ordered = presetGridThreads(preset, order);
     const shown = computeGridLayout(ordered.length, preset.rows, preset.cols).shown;
+    const custom = isCustomGridPreset(preset);
     ordered.forEach((key, index) => {
-      if (index < shown) statuses.set(key, "shown");
-      else if (!statuses.has(key)) statuses.set(key, "overflow");
+      heldKeys.add(key);
+      if (index < shown) shownKeys.add(key);
+      if (custom) customKeys.add(key);
     });
+  }
+  const statuses = new Map<string, GridMarkerStatus>();
+  for (const key of heldKeys) {
+    statuses.set(
+      key,
+      `${customKeys.has(key) ? "custom" : "project"}-${shownKeys.has(key) ? "shown" : "overflow"}`,
+    );
   }
   return statuses;
 }
