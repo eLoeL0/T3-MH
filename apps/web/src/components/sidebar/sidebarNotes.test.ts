@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { legacyRowsToHtml, type NotesState, removeTab, restoreTab } from "./sidebarNotes";
+import {
+  legacyRowsToHtml,
+  type NotesState,
+  removeTab,
+  resizeNotes,
+  restoreTab,
+} from "./sidebarNotes";
 
 const state = (activeTabId: string): NotesState => ({
   tabs: ["a", "b", "c"].map((id) => ({ id, title: id, html: "" })),
@@ -41,5 +47,26 @@ describe("sidebar notes", () => {
     expect(restored.tabs.map((tab) => tab.id)).toEqual(["a", "b", "c"]);
     expect(restored.activeTabId).toBe("b");
     expect(restoreTab(restored, { id: "b", title: "b", html: "" }, 1)).toBe(restored);
+  });
+
+  it("resizes the centred window by twice the drag and keeps it within the screen", () => {
+    const start = { width: 800, height: 600 };
+    const viewport = { width: 1280, height: 800 };
+    expect(resizeNotes(start, { x: 1, y: 0 }, { x: 50, y: 99 }, viewport)).toEqual({
+      width: 900,
+      height: 600,
+    });
+    expect(resizeNotes(start, { x: -1, y: -1 }, { x: 50, y: 50 }, viewport)).toEqual({
+      width: 700,
+      height: 500,
+    });
+    expect(resizeNotes(start, { x: 1, y: 1 }, { x: 999, y: 999 }, viewport)).toEqual({
+      width: 1232,
+      height: 752,
+    });
+    expect(resizeNotes(start, { x: 1, y: 1 }, { x: -999, y: -999 }, viewport)).toEqual({
+      width: 360,
+      height: 240,
+    });
   });
 });
