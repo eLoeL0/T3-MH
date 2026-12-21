@@ -43,6 +43,19 @@ export function sidebarFolderRowId(projectKey: string) {
 }
 
 /**
+ * Martin's grouping: the line under the folder's icon, down the left of its rows. Each row draws
+ * its own piece over its full height, so the row overlaps the 1px list gap above it.
+ */
+export function ProjectFolderRail() {
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-y-0 start-[calc(var(--sidebar-row-content-inset)+--spacing(2)-0.5px)] w-px bg-sidebar-foreground opacity-20"
+    />
+  );
+}
+
+/**
  * A project folder in the boring sidebar. It reads like a shelf header: a trailing
  * count and chevron, with the count only while closed and a status dot whenever hidden
  * threads need you.

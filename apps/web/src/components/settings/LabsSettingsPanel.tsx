@@ -147,7 +147,14 @@ function BoringSidebarRow() {
       control={
         <Switch
           checked={settings.boringSidebarEnabled}
-          onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
+          onCheckedChange={(checked) =>
+            // Turning it on replaces Martin's grouping, so the two are never on together.
+            updateSettings(
+              checked
+                ? { boringSidebarEnabled: true, sidebarGroupingStyle: "default" }
+                : { boringSidebarEnabled: false },
+            )
+          }
           aria-label={gt`Boring sidebar (group by project)`}
         />
       }

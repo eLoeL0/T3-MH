@@ -36,10 +36,12 @@ describe("new thread commands", () => {
     { mode: "normal", count: 2, command: "chat.new", picker: true },
     { mode: "boring", count: 1, command: "chat.new", picker: false },
     { mode: "boring", count: 2, command: "chat.newLocal", picker: false },
+    { mode: "martin", count: 1, command: "chat.new", picker: false },
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
       boringSidebarEnabled: scenario.mode === "boring",
+      sidebarGroupingStyle: scenario.mode === "martin" ? "martin" : "default",
     });
     using _projects = vi
       .spyOn(entities, "readProjects")

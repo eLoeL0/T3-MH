@@ -184,6 +184,7 @@ import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { ProjectFolderRail } from "./SidebarProjectFolderHeader";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1036,6 +1037,8 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  /** Card rows in a project folder of Martin's grouping: indented beside the folder's rail. */
+  folderRail?: boolean | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -2378,9 +2381,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         colorRail !== null && "relative [content-visibility:visible]",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
+        // Overlaps the list gap above, so the rail runs on unbroken from the row above.
+        props.folderRail && "relative -mt-px ps-5.5 pt-0.75",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
     >
+      {props.folderRail ? <ProjectFolderRail /> : null}
       {colorRail}
       <ThreadHoverCardTrigger
         card={detailsTooltip}
