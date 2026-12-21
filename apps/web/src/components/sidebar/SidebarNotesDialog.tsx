@@ -2,6 +2,7 @@ import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { ListChecksIcon, PlusIcon, XIcon } from "lucide-react";
+import type { CSSProperties, PointerEvent } from "react";
 import { useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -13,13 +14,28 @@ import { toastManager } from "../ui/toast";
 import {
   addTab,
   createNotesState,
+  NOTES_SIZE_STORAGE_KEY,
   NOTES_STORAGE_KEY,
   type NoteTab,
+  type NotesResizeEdge,
+  NotesSize,
   NotesState,
   removeTab,
+  resizeNotes,
   restoreTab,
   updateTab,
 } from "./sidebarNotes";
+
+const RESIZE_HANDLES: ReadonlyArray<{ edge: NotesResizeEdge; className: string }> = [
+  { edge: { x: -1, y: 0 }, className: "inset-y-3 start-0 w-2 cursor-ew-resize" },
+  { edge: { x: 1, y: 0 }, className: "inset-y-3 end-0 w-2 cursor-ew-resize" },
+  { edge: { x: 0, y: -1 }, className: "inset-x-3 top-0 h-2 cursor-ns-resize" },
+  { edge: { x: 0, y: 1 }, className: "inset-x-3 bottom-0 h-2 cursor-ns-resize" },
+  { edge: { x: -1, y: -1 }, className: "start-0 top-0 size-3 cursor-nwse-resize" },
+  { edge: { x: 1, y: 1 }, className: "end-0 bottom-0 size-3 cursor-nwse-resize" },
+  { edge: { x: 1, y: -1 }, className: "end-0 top-0 size-3 cursor-nesw-resize" },
+  { edge: { x: -1, y: 1 }, className: "start-0 bottom-0 size-3 cursor-nesw-resize" },
+];
 
 const NOTES_EXTENSIONS = [
   StarterKit.configure({ link: false }),
@@ -37,6 +53,7 @@ export function SidebarNotesDialog({
   const gt = useGT();
   const [initialState] = useState(() => createNotesState(gt`Notes`));
   const [notes, setNotes] = useLocalStorage(NOTES_STORAGE_KEY, initialState, NotesState);
+  const [size, setSize] = useLocalStorage(NOTES_SIZE_STORAGE_KEY, null, NotesSize);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const activeTab = notes.tabs.find((tab) => tab.id === notes.activeTabId) ?? notes.tabs[0];
   const activeTabId = activeTab?.id;
@@ -97,12 +114,61 @@ export function SidebarNotesDialog({
     requestAnimationFrame(() => editor?.commands.focus());
   };
 
+  const startResize = (event: PointerEvent<HTMLDivElement>, edge: NotesResizeEdge) => {
+    const popup = event.currentTarget.closest<HTMLElement>("[data-slot=dialog-popup]");
+    if (!popup || event.button !== 0) return;
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const rect = popup.getBoundingClientRect();
+    const start = { width: rect.width, height: rect.height };
+    const origin = { x: event.clientX, y: event.clientY };
+    let next = start;
+    const move = (moveEvent: globalThis.PointerEvent) => {
+      next = resizeNotes(
+        start,
+        edge,
+        { x: moveEvent.clientX - origin.x, y: moveEvent.clientY - origin.y },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      // Live drag writes the CSS variables directly; the saved size lands once on release.
+      popup.style.setProperty("--notes-w", `${next.width}px`);
+      popup.style.setProperty("--notes-h", `${next.height}px`);
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      if (next !== start) setSize(next);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup
-        className="h-[min(56rem,calc(100dvh-3rem))] sm:max-w-[min(80rem,calc(100vw-3rem))]"
+        className="h-[min(var(--notes-h,40rem),calc(100dvh-3rem))] sm:w-[min(var(--notes-w,56rem),calc(100vw-3rem))] sm:max-w-none"
+        style={
+          size
+            ? ({
+                "--notes-w": `${size.width}px`,
+                "--notes-h": `${size.height}px`,
+              } as CSSProperties)
+            : undefined
+        }
         initialFocus={() => editor?.view.dom ?? true}
       >
+        {RESIZE_HANDLES.map(({ edge, className }) => (
+          <div
+            key={`${edge.x}:${edge.y}`}
+            aria-hidden
+            className={cn("absolute z-10 touch-none max-sm:hidden", className)}
+            onPointerDown={(event) => startResize(event, edge)}
+            onDoubleClick={() => setSize(null)}
+          />
+        ))}
         <DialogHeader>
           <div className="flex items-center gap-3 pe-10">
             <DialogTitle className="shrink-0">
@@ -146,7 +212,7 @@ export function SidebarNotesDialog({
         </DialogHeader>
         <DialogPanel>
           <div
-            className="min-h-[calc(min(56rem,100dvh-3rem)-9rem)] cursor-text text-sm leading-6"
+            className="min-h-[calc(min(var(--notes-h,40rem),100dvh-3rem)-9rem)] cursor-text text-sm leading-6"
             onMouseDown={(event) => {
               if (event.target !== event.currentTarget) return;
               event.preventDefault();
