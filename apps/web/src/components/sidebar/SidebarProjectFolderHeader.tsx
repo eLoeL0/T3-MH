@@ -222,8 +222,17 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           )}
         >
           {hasCount ? (
-            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
+            <span className="relative text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
               {count}
+              {props.hiddenWorkingCount === null ? null : (
+                // A brighter copy fades in and out over the count, so only opacity animates.
+                <span
+                  aria-hidden
+                  className="count-glow pointer-events-none absolute inset-0 text-sidebar-foreground opacity-0 motion-safe:animate-count-breathe"
+                >
+                  {count}
+                </span>
+              )}
             </span>
           ) : null}
         </span>

@@ -923,6 +923,8 @@ describe("sidebar Martin's smart grouping", () => {
       { ...threadShell(alpha.id, 0), runtime: running },
       { ...threadShell(alpha.id, 1), hasPendingUserInput: true },
       threadShell(alpha.id, 2),
+      // Its turn ended; it waits on its own subagent, so the user may need to act.
+      { ...threadShell(alpha.id, 3), runtime: { ...running, status: "idle" as const } },
     ];
     const keys = threads.map((thread) =>
       scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
@@ -955,11 +957,10 @@ describe("sidebar Martin's smart grouping", () => {
     await vi.waitFor(() => expect(listedCards()).toStrictEqual(keys));
 
     await folder.click();
-    await vi.waitFor(() => expect(listedCards()).toStrictEqual([keys[1], keys[2]]));
+    await vi.waitFor(() => expect(listedCards()).toStrictEqual([keys[1], keys[2], keys[3]]));
     // The folder's count is the one working thread it hides.
-    expect(screen.container.querySelector("[data-project-folder] .tabular-nums")?.textContent).toBe(
-      "1",
-    );
+    const count = screen.container.querySelector("[data-project-folder] .tabular-nums");
+    expect(count?.firstChild?.textContent).toBe("1");
   });
 });
 
@@ -1011,6 +1012,36 @@ describe("sidebar thread click", () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
+  });
+});
+
+describe("sidebar empty space", () => {
+  it("closes the thread on a click in empty space, but not after a press on a row", async () => {
+    const activeProject = project("active");
+    const threads = [threadShell(activeProject.id, 0)];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/thread-0" },
+    );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    const empty = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-content"]')!;
+    const row = screen.getByText("Thread 0").first().element();
+    const press = async (down: Element, up: Element) =>
+      act(() => {
+        down.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        up.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      });
+
+    // A press that starts on a row and is released in empty space, like a drag.
+    await press(row, empty);
+    expect(navigate).not.toHaveBeenCalledWith({ to: "/start" });
+
+    await press(empty, empty);
+    expect(navigate).toHaveBeenCalledWith({ to: "/start" });
   });
 });
 

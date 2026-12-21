@@ -486,7 +486,7 @@ export interface ThreadListProjectFolder {
 }
 
 /** What one thread lights on a closed folder's dot; null when it is quiet. */
-export function projectFolderThreadDot(thread: ThreadListRowStatusInput): ProjectFolderDot | null {
+function projectFolderThreadDot(thread: ThreadListRowStatusInput): ProjectFolderDot | null {
   const status = resolveThreadListRowStatus(thread);
   switch (status) {
     case "input":

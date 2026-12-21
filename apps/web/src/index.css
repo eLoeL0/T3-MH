@@ -242,6 +242,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
   --animate-status-ping: status-ping 2s infinite;
+  /* A folder's working count breathes: in, out, then a rest with no frames. Stepped like the
+     pulses above, about 20 frames a second while it moves. */
+  --animate-count-breathe: count-breathe 5s infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
@@ -374,6 +377,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       opacity: 1;
     }
   }
+  @keyframes count-breathe {
+    0% {
+      opacity: 0;
+      animation-timing-function: steps(24);
+    }
+    24% {
+      opacity: 1;
+      animation-timing-function: steps(28);
+    }
+    52%,
+    100% {
+      opacity: 0;
+    }
+  }
   @keyframes step-in {
     from {
       opacity: 0;
@@ -416,6 +433,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       scale: 2;
     }
   }
+}
+
+/* The bright copy of a breathing count: a soft glow of its own colour. */
+@utility count-glow {
+  text-shadow: 0 0 6px color-mix(in oklab, currentColor 55%, transparent);
 }
 
 @utility glass-backdrop {
