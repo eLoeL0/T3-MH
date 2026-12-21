@@ -1296,6 +1296,8 @@ export interface DesktopBridge {
   getWindowZoomFactor: () => number;
   /** macOS: streams the desktop wallpaper and window placement for the glass shell. */
   watchGlassWallpaper: (listener: (event: DesktopGlassWallpaperEvent) => void) => () => void;
+  /** Whether the main window is minimized or hidden, which its page cannot see while a pop-out is open. */
+  onWindowHiddenStateChange: (listener: (hidden: boolean) => void) => () => void;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
   setUpdateChannel: (
