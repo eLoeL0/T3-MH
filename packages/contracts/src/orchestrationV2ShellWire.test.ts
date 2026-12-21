@@ -98,6 +98,7 @@ function makeFullThreadShell(
     activityRunStartedAt: null,
     activityRunStatus: null,
     blockedOnThreadWait: false,
+    awaitsUser: false,
     status: "idle",
     lastError: null,
     lastErrorClass: null,

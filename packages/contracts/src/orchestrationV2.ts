@@ -719,6 +719,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
   movedSubagentBranches: Schema.optional(Schema.Array(GitRefName)),
+  /** The run whose agent ended its turn waiting on the user; stale once a later run starts. */
+  awaitingUserRunId: Schema.optional(RunId),
   lineage: OrchestrationV2AppThreadLineage,
   forkedFrom: Schema.NullOr(
     Schema.Union([
@@ -2838,6 +2840,8 @@ export const OrchestrationV2ThreadReport = Schema.Struct({
   line: Schema.String,
   /** The message ends with options or a question, so the agent waits for the user. */
   asksUser: Schema.optional(Schema.Literal(true)),
+  /** The message ends on a wait line, so the agent says its background work still runs. */
+  waitsOnWork: Schema.optional(Schema.Literal(true)),
   at: Schema.DateTimeUtc,
 });
 export type OrchestrationV2ThreadReport = typeof OrchestrationV2ThreadReport.Type;
@@ -2881,6 +2885,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
     Schema.NullOr(Schema.Literals(["preparing", "starting", "running", "waiting"])),
   ),
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
+  /** The latest run's agent said it waits on the user. Only the smart sidebar reads it. */
+  awaitsUser: Schema.optional(Schema.Boolean),
   /** Set only while some run blocks a user-started move, a queued one held after Stop included. */
   handoffBlocked: Schema.optional(Schema.Literal(true)),
   status: OrchestrationV2ShellThreadStatus,
@@ -2983,6 +2989,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   activityRunStartedAt: OrchestrationV2ThreadShell.fields.activityRunStartedAt,
   activityRunStatus: OrchestrationV2ThreadShell.fields.activityRunStatus,
   blockedOnThreadWait: OrchestrationV2ThreadShell.fields.blockedOnThreadWait,
+  awaitsUser: OrchestrationV2ThreadShell.fields.awaitsUser,
   handoffBlocked: OrchestrationV2ThreadShell.fields.handoffBlocked,
   status: Schema.optionalKey(OrchestrationV2ThreadShell.fields.status),
   lastError: OrchestrationV2ThreadShell.fields.lastError,
@@ -4477,6 +4484,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     requestId: CommandId,
     message: TrimmedNonEmptyString,
+  }),
+  /** The agent of run `runId` ended its turn waiting on the user. */
+  Schema.Struct({
+    type: Schema.Literal("thread.awaiting-user.mark"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
   }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({

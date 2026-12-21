@@ -218,6 +218,8 @@ export interface EnvironmentThreadShell {
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
   readonly blockedOnThreadWait?: boolean;
+  /** The latest run's agent said it waits on the user; only Martin's smart sidebar reads it. */
+  readonly awaitsUser?: true;
   readonly latestUserMessageAt: string | null;
   readonly latestUserAuthoredMessageAt?: string | null;
   /** The newest completed assistant message as a headline and one plain line. */
@@ -225,6 +227,7 @@ export interface EnvironmentThreadShell {
     readonly headline: string | null;
     readonly line: string;
     readonly asksUser?: true;
+    readonly waitsOnWork?: true;
     readonly at: string;
   } | null;
   readonly hasPendingApprovals: boolean;
@@ -411,6 +414,7 @@ export function presentThreadShell(
     latestRun,
     runtime,
     blockedOnThreadWait: thread.blockedOnThreadWait ?? false,
+    ...(thread.awaitsUser === true ? { awaitsUser: true as const } : {}),
     latestUserMessageAt: nullableIso(thread.latestUserMessageAt),
     ...(thread.latestUserAuthoredMessageAt === undefined
       ? {}
@@ -422,6 +426,7 @@ export function presentThreadShell(
             headline: thread.latestReport.headline,
             line: thread.latestReport.line,
             ...(thread.latestReport.asksUser === true ? { asksUser: true as const } : {}),
+            ...(thread.latestReport.waitsOnWork === true ? { waitsOnWork: true as const } : {}),
             at: iso(thread.latestReport.at),
           },
     hasPendingApprovals:

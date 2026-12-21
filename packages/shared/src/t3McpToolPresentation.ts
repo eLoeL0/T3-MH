@@ -261,6 +261,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Update", "Updating", "Updated", "background waits"],
     "background-wait",
   ),
+  t3_awaiting_user: tool(["Show", "Showing", "Showed", "this thread to the user"], "thread-update"),
   t3_thread_interrupt: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
     "thread-interrupt",

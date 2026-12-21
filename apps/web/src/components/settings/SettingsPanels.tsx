@@ -2263,6 +2263,7 @@ export function ThreadsSettingsPanel() {
                 onClick={() =>
                   updateSettings({
                     sidebarGroupingStyle: DEFAULT_UNIFIED_SETTINGS.sidebarGroupingStyle,
+                    smartSidebarSignalEnabled: false,
                   })
                 }
               />
@@ -2274,10 +2275,16 @@ export function ThreadsSettingsPanel() {
               onValueChange={(value) => {
                 if (!isSidebarGroupingStyle(value)) return;
                 // Martin's grouping replaces the Labs boring sidebar, so the two are never on together.
+                // Agents may keep a thread in a closed smart folder only while the smart one is on.
+                const smartSidebarSignalEnabled = value === "martinSmart";
                 updateSettings(
                   value !== "default"
-                    ? { sidebarGroupingStyle: value, boringSidebarEnabled: false }
-                    : { sidebarGroupingStyle: value },
+                    ? {
+                        sidebarGroupingStyle: value,
+                        boringSidebarEnabled: false,
+                        smartSidebarSignalEnabled,
+                      }
+                    : { sidebarGroupingStyle: value, smartSidebarSignalEnabled },
                 );
               }}
             >

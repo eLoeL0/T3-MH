@@ -249,7 +249,11 @@ function subagentActivity(item: PendingBackgroundWorkTurnItem): {
   readonly lastActivityAt?: string;
   readonly idleStep?: true;
 } {
-  const at = item.updatedAt === undefined ? Option.none() : DateTime.make(item.updatedAt);
+  // A delegated child works in its own thread, so its parent row's time does not move.
+  const at =
+    item.updatedAt === undefined || item.origin === "app_owned"
+      ? Option.none()
+      : DateTime.make(item.updatedAt);
   // Claude reports "Running <command, or its description when it has one>"; Codex the command.
   const step = item.progress?.trim().replace(/^Running\s+/, "");
   return {

@@ -8951,6 +8951,18 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       };
       assert.deepStrictEqual(yield* reports, [question, question, question]);
 
+      yield* message("wait-line", {
+        text: `${"Long body. ".repeat(150)}\n\n⏳ **WAITING ON 1 OF 1 AGENTS** · ⏳ build`,
+        minute: 9,
+      });
+      const busy = {
+        headline: null,
+        line: "Long body.",
+        waitsOnWork: true as const,
+        at: "2026-10-30T08:10:00.000Z",
+      };
+      assert.deepStrictEqual(yield* reports, [busy, busy, busy]);
+
       const { statements, tracer } = traceSqlStatements();
       yield* projectionStore.getShellSnapshot().pipe(Effect.withTracer(tracer));
       const threadQuery = statements.find((statement) =>
@@ -10284,6 +10296,106 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           DateTime.toEpochMillis(now),
         );
       }
+    }),
+  );
+
+  it.effect("shows awaitsUser only while the marked run is the latest, on every shell path", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:projection-shell-awaits-user");
+      const thread = {
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        id: threadId,
+        projectId: ProjectId.make("project:projection-shell-awaits-user"),
+        title: "Awaits user",
+        providerInstanceId,
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      };
+      const run = (ordinal: number) => ({
+        id: RunId.make(`run:projection-shell-awaits-user:${ordinal}`),
+        threadId,
+        ordinal,
+        providerInstanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId: MessageId.make(`message:projection-shell-awaits-user:${ordinal}`),
+        rootNodeId: NodeId.make(`node:projection-shell-awaits-user:${ordinal}`),
+        activeAttemptId: null,
+        status: "completed" as const,
+        requestedAt: now,
+        startedAt: now,
+        completedAt: now,
+        checkpointId: null,
+        contextHandoffId: null,
+      });
+      const awaitsUser = Effect.gen(function* () {
+        const listed = (yield* projectionStore.getShellSnapshot()).threads.find(
+          (row) => row.id === threadId,
+        );
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* projectionStore.getThreadProjection(threadId),
+        );
+        return [listed?.awaitsUser, memory.awaitsUser];
+      });
+      const first = run(1);
+
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-awaits-user:thread"),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: thread,
+      });
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-awaits-user:run-1"),
+        type: "run.created",
+        threadId,
+        runId: first.id,
+        nodeId: first.rootNodeId,
+        driver,
+        occurredAt: now,
+        payload: first,
+      });
+      assert.deepStrictEqual(yield* awaitsUser, [false, false]);
+
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-awaits-user:mark"),
+        type: "thread.metadata-updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...thread, awaitingUserRunId: first.id },
+      });
+      assert.deepStrictEqual(yield* awaitsUser, [true, true]);
+
+      // The user's reply or a wake starts the next run, which clears it without another event.
+      const second = run(2);
+      yield* projectionStore.apply({
+        id: EventId.make("event:projection-shell-awaits-user:run-2"),
+        type: "run.created",
+        threadId,
+        runId: second.id,
+        nodeId: second.rootNodeId,
+        driver,
+        occurredAt: now,
+        payload: { ...second, status: "running", completedAt: null },
+      });
+      assert.deepStrictEqual(yield* awaitsUser, [false, false]);
     }),
   );
 

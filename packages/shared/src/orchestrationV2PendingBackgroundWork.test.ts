@@ -337,11 +337,19 @@ describe("derivePendingBackgroundWork kinds", () => {
       turnItems: [
         { ...item, id: "item-rostered", nativeItemRef: { nativeId: "rostered" } },
         { ...item, id: "item-only" },
+        // A delegated child's parent row keeps its start time while the child works.
+        { ...item, id: "item-delegated", origin: "app_owned", subagentId: "delegated" },
       ],
     });
     expect(tasks).toEqual([
       { taskId: "rostered", kind: "subagent", ...activity },
       { taskId: "item-only", kind: "subagent", ...activity },
+      {
+        taskId: "delegated",
+        kind: "subagent",
+        nativeItemId: "item-delegated",
+        ...(idle ? { idleStep: true } : {}),
+      },
     ]);
   });
 
