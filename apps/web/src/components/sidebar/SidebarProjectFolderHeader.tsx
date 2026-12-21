@@ -2,7 +2,8 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import { ChevronDownIcon, LayoutGridIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -10,6 +11,8 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { activatePreset, toggleProjectPreset } from "../../sessionGridActions";
+import { useProjectPresetId } from "../../sessionGridStore";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -55,6 +58,9 @@ export function ProjectFolderRail() {
   );
 }
 
+const HOVER_REVEAL_CLASS_NAME =
+  "opacity-0 transition-opacity duration-150 ease-out group-hover/project-folder:opacity-100 group-has-[[data-sidebar-action-for]:focus]/project-folder:opacity-100 pointer-coarse:opacity-100";
+
 /**
  * A project folder in the boring sidebar. It reads like a shelf header: a trailing
  * count and chevron, with the count only while closed and a status dot whenever hidden
@@ -63,6 +69,8 @@ export function ProjectFolderRail() {
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
   collapsed: boolean;
+  /** False on mobile, where the session grid is off. */
+  gridAvailable: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
@@ -103,6 +111,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
+  const router = useRouter();
+  const presetId = useProjectPresetId(group.projectKey);
+  const gridPresetId = props.gridAvailable ? presetId : null;
+  const gridLabel =
+    gridPresetId === null ? gt`Show project as grid` : gt`Stop showing project as grid`;
   return (
     <li
       data-testid="sidebar-project-folder"
@@ -113,7 +126,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         type="button"
         data-sidebar-row={rowId}
         data-project-folder={group.projectKey}
-        aria-expanded={!collapsed}
+        aria-expanded={gridPresetId === null ? !collapsed : undefined}
         draggable={!!props.onDragProject}
         onDragStart={(event) => {
           event.dataTransfer.setData(PROJECT_DRAG_TYPE, "");
@@ -142,7 +155,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           props.onDropProject(group);
         }}
         data-thread-move-over={dragOver ? "" : undefined}
-        onClick={() => props.onToggle(group)}
+        onClick={() =>
+          gridPresetId === null ? props.onToggle(group) : activatePreset(router, gridPresetId)
+        }
         onContextMenu={(event) => {
           event.preventDefault();
           props.onContextMenu(
@@ -189,11 +204,16 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
-        {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
+        {/* Widens to the header buttons while they show; empty, it also gives back its flex gap. */}
         <span
           className={cn(
-            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
+            "flex min-w-0 shrink-0 justify-end",
+            props.gridAvailable
+              ? "group-hover/project-folder:min-w-10 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-10 pointer-coarse:min-w-10"
+              : "group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
+            gridPresetId !== null && "min-w-10",
             !hasCount &&
+              gridPresetId === null &&
               "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
           )}
         >
@@ -208,31 +228,78 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           className={cn(
             "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
             collapsed && "-rotate-90",
+            gridPresetId !== null && "invisible",
           )}
         />
       </button>
-      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
-      <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
-        <SharedTooltipTrigger
-          render={
-            <Button
-              data-sidebar-action-for={rowId}
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
-              onClick={() => props.onNewThread(group)}
-            />
+      {gridPresetId === null ? null : (
+        // The row opens the grid, so the chevron alone folds the project.
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={
+            collapsed
+              ? gt`Expand ${{ project: group.displayName }}`
+              : gt`Collapse ${{ project: group.displayName }}`
           }
-          label={
-            <>
-              <T>
-                New thread in <Var>{group.displayName}</Var>
-              </T>
-            </>
-          }
+          onClick={() => props.onToggle(group)}
+          className="absolute inset-y-0 right-0 flex w-8 cursor-pointer items-center justify-center rounded-(--control-radius) outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <PlusIcon aria-hidden />
-        </SharedTooltipTrigger>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 text-sidebar-muted-foreground transition-transform",
+              collapsed && "-rotate-90",
+            )}
+          />
+        </button>
+      )}
+      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
+      <span className="absolute inset-y-0 right-6 flex items-center">
+        {props.gridAvailable ? (
+          <span className={cn("flex", gridPresetId === null && HOVER_REVEAL_CLASS_NAME)}>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  data-sidebar-action-for={rowId}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gridLabel}
+                  aria-pressed={gridPresetId !== null}
+                  onClick={() => toggleProjectPreset(router, group.projectKey)}
+                />
+              }
+              label={gridLabel}
+            >
+              <LayoutGridIcon
+                aria-hidden
+                className={gridPresetId === null ? undefined : "text-sidebar-foreground"}
+              />
+            </SharedTooltipTrigger>
+          </span>
+        ) : null}
+        <span className={cn("flex", HOVER_REVEAL_CLASS_NAME)}>
+          <SharedTooltipTrigger
+            render={
+              <Button
+                data-sidebar-action-for={rowId}
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`New thread in ${{ project: group.displayName }}`}
+                onClick={() => props.onNewThread(group)}
+              />
+            }
+            label={
+              <>
+                <T>
+                  New thread in <Var>{group.displayName}</Var>
+                </T>
+              </>
+            }
+          >
+            <PlusIcon aria-hidden />
+          </SharedTooltipTrigger>
+        </span>
       </span>
     </li>
   );

@@ -88,7 +88,17 @@ On web and desktop, the session grid shows several threads side by side, each wi
 composer. To start, hover a thread in the sidebar and choose **Add to grid**, then press `mod+g` or
 click the grid button at the top right. Hover that button to pick a size, up to 5 × 5. When more
 threads are in the grid than fit, it shows how many stay outside. Clicking a thread that has no pane
-closes the grid. Each device keeps its own grid.
+closes the grid. Each device keeps its own grids.
+
+To show a whole project as a grid, hover its folder header and click the grid button next to **+**.
+The grid then holds the project's active threads in sidebar order. While it is on, clicking the
+header opens the grid, and the chevron folds the project.
+
+Each grid is a preset with its own size. Presets sit at the top of the sidebar: click one to open it,
+and click it again to close it. `mod+g` opens or closes the preset you used last. Double-click a
+preset to rename it; an empty name brings back the project names. Right-click it to rename or delete
+it. **+** starts an empty preset, which **Add to grid** then fills. A thread's grid mark is bright when
+it has a pane and dimmed when it is in a preset but does not fit its size.
 
 Panes follow the sidebar's order, left to right and top to bottom. While the grid is open, the
 sidebar uses your saved order and the Working section is off, so threads do not jump when an agent

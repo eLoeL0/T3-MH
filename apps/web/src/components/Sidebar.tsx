@@ -289,6 +289,7 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { SidebarGridPresetBar } from "./sidebar/SidebarGridPresetBar";
 import { SidebarViewSwitch } from "./sidebar/SidebarViewSwitch";
 import { useInboxSelection } from "./inbox/inboxSelection";
 import {
@@ -4120,6 +4121,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) setSearchHighlightKey(null);
             }}
           >
+            {isMobile ? null : (
+              <SidebarGridPresetBar projectGroups={projectGroups} gridActive={routeIsGridPane} />
+            )}
             <SidebarViewSwitch />
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
@@ -4732,6 +4736,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
                               collapsed={folder.collapsed}
+                              gridAvailable={!isMobile}
                               hiddenThreads={folder.hiddenThreads}
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
                               draggedProject={draggedProject}
