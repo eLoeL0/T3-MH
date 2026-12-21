@@ -16,6 +16,8 @@ export function ThreadColorRail(props: {
   below: ProjectIconColor | null;
   // Rows in a project folder draw it over the folder's line instead of at the sidebar's edge.
   onFolderRail?: boolean;
+  // Shelf rows reach the sidebar's edge themselves.
+  bleeds?: boolean;
 }) {
   const own = threadColorCss(props.color);
   return (
@@ -29,7 +31,9 @@ export function ThreadColorRail(props: {
       style={{
         left: props.onFolderRail
           ? "calc(var(--sidebar-row-content-inset) + 8px - 1.5px)"
-          : "calc(2px - var(--sidebar-content-inset))",
+          : props.bleeds
+            ? "2px"
+            : "calc(2px - var(--sidebar-content-inset))",
         // -1px bridges the list's gap-px so adjacent rails touch. Folder rows already overlap it.
         top:
           props.above === null

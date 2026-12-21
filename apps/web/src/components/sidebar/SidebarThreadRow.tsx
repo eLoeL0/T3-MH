@@ -185,6 +185,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 import { ProjectFolderRail } from "./SidebarProjectFolderHeader";
+import { shelfBandClassName } from "./SidebarListMarkers";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1728,6 +1729,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
 
   // Auto content-visibility paint-contains the li and would clip the rail where it bridges the row gap.
+  const shelfBand =
+    props.section === "snoozed" || props.section === "settled" ? props.section : null;
   const colorRail =
     props.railColor == null ? null : (
       <ThreadColorRail
@@ -1735,6 +1738,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         above={props.railColorAbove ?? null}
         below={props.railColorBelow ?? null}
         onFolderRail={variant === "card" && props.folderRail === true}
+        bleeds={shelfBand !== null}
       />
     );
 
@@ -2099,6 +2103,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none",
+          shelfBand && shelfBandClassName(shelfBand),
           !outline && skipOffscreenClassName,
           colorRail !== null && "relative [content-visibility:visible]",
           sortable?.isDragging && "relative z-20",
@@ -2379,6 +2384,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        shelfBand && shelfBandClassName(shelfBand),
         colorRail !== null && "relative [content-visibility:visible]",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
