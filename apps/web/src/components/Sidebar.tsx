@@ -2523,17 +2523,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       contextDrag: false,
       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
       // and the room the list gains for the labels.
-      reach:
-        2 * labelHeight +
-        hints * (36 * scale + 1) +
-        cardGrowth -
-        (firstShelf ? Number.parseFloat(getComputedStyle(firstShelf).marginTop) : 0) -
-        (viewport && dragScrollRef.current
-          ? Math.max(
-              0,
-              viewport.clientHeight + dragScrollRef.current.labelHeight - viewport.scrollHeight,
-            )
-          : 0),
+      reach: manualFolderOrder
+        ? 0
+        : 2 * labelHeight +
+          hints * (36 * scale + 1) +
+          cardGrowth -
+          (firstShelf ? Number.parseFloat(getComputedStyle(firstShelf).marginTop) : 0) -
+          (viewport && dragScrollRef.current
+            ? Math.max(
+                0,
+                viewport.clientHeight + dragScrollRef.current.labelHeight - viewport.scrollHeight,
+              )
+            : 0),
       occurredAt: new Date().toISOString(),
       activationY:
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
@@ -4541,8 +4542,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         />
                       );
                     };
+                    // A row in a folder that owns its order can only move inside that folder, so the
+                    // section labels would offer drops it cannot make and push the list down.
                     const from =
-                      isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
+                      isContextDrag || draggedOutline || manualFolderDrag
+                        ? null
+                        : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [
                       <SidebarDraftBlock
                         key="draft-sessions"
