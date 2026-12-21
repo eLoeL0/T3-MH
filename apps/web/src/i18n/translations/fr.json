@@ -24228,5 +24228,21 @@
   "c92bbabf1eecd3d7": "Demandes d’accès à T3 Connect",
   "af82430ae1f4707a": "Afficher une notification lorsqu’une machine demande à rejoindre T3 Connect. Fermer la notification ou refuser la demande suspend les notifications pendant 24 heures.",
   "01a419e11bbdf6df": "Ajouter une machine",
-  "db97f5806fa2df30": "Nom déclaré"
+  "db97f5806fa2df30": "Nom déclaré",
+  "b38c275dcbf10448": "Grille",
+  "3081452c037c15f9": "Aucune session dans la grille",
+  "ef90b16fce5ac55f": "Survolez une session dans la barre latérale et choisissez « Ajouter à la grille ».",
+  "fe17b0529b7c6309": "Taille de la grille",
+  "b1a467f946e52ebe": "Grille de sessions",
+  "89f90e8a4a9ff38b": "Ne plus afficher en grille",
+  "08c9d9151bfc273d": "Supprimer le préréglage",
+  "60dbc957542e54f6": "Préréglages de grille",
+  "9eb70efccde9b272": "Nom du préréglage de grille",
+  "40f5d52af94462a0": "Nouveau préréglage de grille",
+  "c8bbeaa7454581ba": "Afficher le projet en grille",
+  "da87c25d326dcde8": "Ne plus afficher le projet en grille",
+  "954bf0eeb2dc13c9": ["+", ["count"], " hors de la grille"],
+  "111fd57926ffd19f": "Dans le préréglage, hors de la grille",
+  "5f78b31df313f6e2": ["Déplier ", ["project"]],
+  "d6bfde8400d08134": ["Replier ", ["project"]]
 }

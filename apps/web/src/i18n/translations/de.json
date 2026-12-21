@@ -24193,5 +24193,21 @@
   "c92bbabf1eecd3d7": "Beitrittsanfragen für T3 Connect",
   "af82430ae1f4707a": "Benachrichtigen, wenn eine Maschine beitreten möchte. Wenn du die Benachrichtigung schließt oder die Anfrage ablehnst, erhältst du 24 Stunden lang keine neuen Benachrichtigungen.",
   "01a419e11bbdf6df": "Maschine hinzufügen",
-  "db97f5806fa2df30": "Gemeldeter Name"
+  "db97f5806fa2df30": "Gemeldeter Name",
+  "b38c275dcbf10448": "Raster",
+  "3081452c037c15f9": "Keine Sitzungen im Raster",
+  "ef90b16fce5ac55f": "Fahre in der Seitenleiste über eine Sitzung und wähle „Zum Raster hinzufügen“.",
+  "fe17b0529b7c6309": "Rastergröße",
+  "b1a467f946e52ebe": "Sitzungsraster",
+  "89f90e8a4a9ff38b": "Nicht mehr als Raster zeigen",
+  "08c9d9151bfc273d": "Vorlage löschen",
+  "60dbc957542e54f6": "Rastervorlagen",
+  "9eb70efccde9b272": "Name der Rastervorlage",
+  "40f5d52af94462a0": "Neue Rastervorlage",
+  "c8bbeaa7454581ba": "Projekt als Raster zeigen",
+  "da87c25d326dcde8": "Projekt nicht mehr als Raster zeigen",
+  "954bf0eeb2dc13c9": ["+", ["count"], " außerhalb des Rasters"],
+  "111fd57926ffd19f": "In der Rastervorlage, außerhalb des Rasters",
+  "5f78b31df313f6e2": [["project"], " aufklappen"],
+  "d6bfde8400d08134": [["project"], " zuklappen"]
 }

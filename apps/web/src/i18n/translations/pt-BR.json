@@ -24129,5 +24129,21 @@
   "c92bbabf1eecd3d7": "Solicitações de entrada no T3 Connect",
   "af82430ae1f4707a": "Mostrar uma notificação quando uma máquina solicitar acesso. Dispensar a notificação ou rejeitar a solicitação silencia novas notificações por 24 horas.",
   "01a419e11bbdf6df": "Adicionar máquina",
-  "db97f5806fa2df30": "Nome informado"
+  "db97f5806fa2df30": "Nome informado",
+  "b38c275dcbf10448": "Grade",
+  "3081452c037c15f9": "Nenhuma sessão na grade",
+  "ef90b16fce5ac55f": "Passe o cursor sobre uma sessão na barra lateral e escolha “Adicionar à grade”.",
+  "fe17b0529b7c6309": "Tamanho da grade",
+  "b1a467f946e52ebe": "Grade de sessões",
+  "89f90e8a4a9ff38b": "Parar de mostrar como grade",
+  "08c9d9151bfc273d": "Excluir predefinição",
+  "60dbc957542e54f6": "Predefinições de grade",
+  "9eb70efccde9b272": "Nome da predefinição de grade",
+  "40f5d52af94462a0": "Nova predefinição de grade",
+  "c8bbeaa7454581ba": "Mostrar projeto como grade",
+  "da87c25d326dcde8": "Parar de mostrar projeto como grade",
+  "954bf0eeb2dc13c9": ["+", ["count"], " fora da grade"],
+  "111fd57926ffd19f": "Na predefinição, fora da grade",
+  "5f78b31df313f6e2": ["Expandir ", ["project"]],
+  "d6bfde8400d08134": ["Recolher ", ["project"]]
 }

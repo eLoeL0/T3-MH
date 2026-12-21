@@ -34,7 +34,7 @@ function PresetIcons({ groups }: { groups: readonly SidebarProjectSnapshot[] }) 
           className={cn(
             "inline-flex",
             index < shown.length - 1 &&
-              "-mr-1.5 [mask-image:radial-gradient(circle_at_0.9375rem_50%,transparent_0.5625rem,black_0.59375rem)]",
+              "-mr-1 [mask-image:radial-gradient(circle_at_1.0625rem_50%,transparent_0.5rem,black_0.53125rem)]",
           )}
         >
           <ProjectFavicon
@@ -100,82 +100,85 @@ export function SidebarGridPresetBar(props: {
   };
 
   return (
-    <div role="toolbar" aria-label={gt`Grid presets`} className="mb-1 flex flex-wrap gap-1">
-      {chips.map((chip) => {
-        const icons = (
-          <PresetIcons groups={chip.projectKeys.flatMap((key) => groupByKey.get(key) ?? [])} />
-        );
-        if (chip.id === renamingId) {
+    <div role="toolbar" aria-label={gt`Grid presets`} className="mb-1 flex items-start gap-1">
+      <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+        {chips.map((chip) => {
+          const icons = (
+            <PresetIcons groups={chip.projectKeys.flatMap((key) => groupByKey.get(key) ?? [])} />
+          );
+          if (chip.id === renamingId) {
+            return (
+              <span
+                key={chip.id}
+                className={cn(CHIP_CLASS_NAME, "bg-sidebar-row-active text-sidebar-foreground")}
+              >
+                {icons}
+                <input
+                  aria-label={gt`Grid preset name`}
+                  dir={textDirection(chip.name) ?? "auto"}
+                  defaultValue={chip.name}
+                  ref={(element) => {
+                    element?.focus();
+                    element?.select();
+                  }}
+                  onBlur={(event) => commitRename(chip, event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    if (event.key === "Escape") {
+                      event.currentTarget.value = chip.name;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  className="w-32 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
+                />
+              </span>
+            );
+          }
+          const open = chip.isActive && props.gridActive;
           return (
-            <span
+            <SharedTooltipTrigger
               key={chip.id}
-              className={cn(CHIP_CLASS_NAME, "bg-sidebar-row-active text-sidebar-foreground")}
+              label={chip.name}
+              render={
+                <button
+                  type="button"
+                  aria-pressed={open}
+                  onClick={(event) => {
+                    // The second click of a double-click renames, so it must not close the grid again.
+                    if (event.detail > 1) return;
+                    if (chip.isActive) toggleSessionGrid(router);
+                    else activatePreset(router, chip.id);
+                  }}
+                  onDoubleClick={() => setRenamingId(chip.id)}
+                  onContextMenu={(event) => openMenu(chip, event)}
+                  className={cn(
+                    CHIP_CLASS_NAME,
+                    "cursor-pointer outline-none transition-transform duration-150 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    open
+                      ? "bg-sidebar-row-active text-sidebar-foreground"
+                      : chip.isActive
+                        ? "text-sidebar-foreground ring-1 ring-inset ring-sidebar-border hover:bg-sidebar-row-hover"
+                        : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                  )}
+                />
+              }
             >
               {icons}
-              <input
-                aria-label={gt`Grid preset name`}
-                dir={textDirection(chip.name) ?? "auto"}
-                defaultValue={chip.name}
-                ref={(element) => {
-                  element?.focus();
-                  element?.select();
-                }}
-                onBlur={(event) => commitRename(chip, event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                  if (event.key === "Enter") event.currentTarget.blur();
-                  if (event.key === "Escape") {
-                    event.currentTarget.value = chip.name;
-                    event.currentTarget.blur();
-                  }
-                }}
-                className="w-32 min-w-0 rounded-sm bg-background px-1 outline-none ring-1 ring-inset ring-ring"
-              />
-            </span>
+              <span className="max-w-48 truncate" dir={textDirection(chip.name)}>
+                {chip.name}
+              </span>
+            </SharedTooltipTrigger>
           );
-        }
-        const open = chip.isActive && props.gridActive;
-        return (
-          <SharedTooltipTrigger
-            key={chip.id}
-            label={chip.name}
-            render={
-              <button
-                type="button"
-                aria-pressed={open}
-                onClick={(event) => {
-                  // The second click of a double-click renames, so it must not close the grid again.
-                  if (event.detail > 1) return;
-                  if (chip.isActive) toggleSessionGrid(router);
-                  else activatePreset(router, chip.id);
-                }}
-                onDoubleClick={() => setRenamingId(chip.id)}
-                onContextMenu={(event) => openMenu(chip, event)}
-                className={cn(
-                  CHIP_CLASS_NAME,
-                  "cursor-pointer outline-none transition-transform duration-150 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  open
-                    ? "bg-sidebar-row-active text-sidebar-foreground"
-                    : chip.isActive
-                      ? "text-sidebar-foreground ring-1 ring-inset ring-sidebar-border hover:bg-sidebar-row-hover"
-                      : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-                )}
-              />
-            }
-          >
-            {icons}
-            <span className="max-w-48 truncate" dir={textDirection(chip.name)}>
-              {chip.name}
-            </span>
-          </SharedTooltipTrigger>
-        );
-      })}
+        })}
+      </div>
       <SharedTooltipTrigger
         render={
           <Button
             size="icon-xs"
             variant="ghost-muted"
+            className="shrink-0"
             aria-label={gt`New grid preset`}
             onClick={() =>
               activatePreset(router, useSessionGridStore.getState().createCustomPreset())
