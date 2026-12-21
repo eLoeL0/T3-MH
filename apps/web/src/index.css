@@ -3265,6 +3265,131 @@ code {
   margin: 0;
 }
 
+/* Sidebar notes: one Tiptap page with round tick circles for checklist rows. */
+.notes-editor {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notes-editor > * + * {
+  margin-top: 0.25rem;
+}
+
+.notes-editor h1 {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.notes-editor h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.notes-editor h3 {
+  font-weight: 600;
+}
+
+.notes-editor ul:not([data-type="taskList"]) {
+  list-style: disc;
+  padding-inline-start: 1.25rem;
+}
+
+.notes-editor ol {
+  list-style: decimal;
+  padding-inline-start: 1.25rem;
+}
+
+.notes-editor blockquote {
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.notes-editor code {
+  border-radius: 0.25rem;
+  background: var(--muted);
+  padding: 0.0625rem 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.notes-editor pre {
+  border-radius: 0.5rem;
+  background: var(--muted);
+  padding: 0.5rem 0.75rem;
+}
+
+.notes-editor pre code {
+  background: none;
+  padding: 0;
+}
+
+.notes-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding: 0;
+}
+
+.notes-editor ul[data-type="taskList"] ul[data-type="taskList"] {
+  padding-inline-start: 1.5rem;
+}
+
+.notes-editor li[data-checked] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.notes-editor li[data-checked] > label {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 1lh;
+}
+
+.notes-editor li[data-checked] > label input[type="checkbox"] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  border-radius: 9999px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.notes-editor li[data-checked] > label input[type="checkbox"]:hover {
+  border-color: var(--foreground);
+}
+
+.notes-editor li[data-checked] > label input[type="checkbox"]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.notes-editor li[data-checked] > label input[type="checkbox"]:checked::after {
+  content: "";
+  width: 0.3rem;
+  height: 0.55rem;
+  margin-top: -0.1rem;
+  border: solid var(--primary-foreground);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.notes-editor li[data-checked] > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.notes-editor li[data-checked="true"] > div {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
 @utility chat-composer-lane {
   padding-inline-start: calc(
     env(safe-area-inset-left) + 0.75rem + var(--chat-lane-inset-start, 0px)
