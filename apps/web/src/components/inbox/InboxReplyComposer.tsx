@@ -14,8 +14,9 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { isTriggerAtPromptStart } from "@t3tools/shared/composerTrigger";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -38,8 +39,8 @@ import {
   type ComposerContextReference,
   inlineContextReferenceReplacement,
   removeInlineContextReference,
-} from "../../lib/composerContextReferences";
-import { m } from "../../i18n/messages";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import type { MessageResolver } from "../../i18n/messages";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useProject, useServerConfigs } from "../../state/entities";
 import { useEnvironmentProviders } from "../../state/environments";
@@ -124,7 +125,7 @@ function replyTrigger(text: string, expandedCursor: number) {
   return trigger?.kind === "skill" || trigger?.kind === "slash-command" ? trigger : null;
 }
 
-function showAttachError(description: string) {
+function showAttachError(m: MessageResolver, description: string) {
   toastManager.add({ type: "error", title: m(msg("Image not added")), description });
 }
 
@@ -182,11 +183,13 @@ export function InboxReplyComposer(props: {
   const unmountedRef = useRef(false);
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const attachInputRef = useRef<HTMLInputElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const gt = useGT();
+  const m = useMessages();
   const reactId = useId();
   const suggestionListId = `${reactId}-inbox-reply-suggestions`;
   const attachmentTargetKey = `inbox-reply:${reactId}`;
@@ -209,6 +212,10 @@ export function InboxReplyComposer(props: {
     pullRequestRepository: null,
     threadPullRequests: undefined,
     compactSlashCommandAvailable: false,
+    forkAvailable: false,
+    secretAvailable: false,
+    slashCommandAtPromptStart:
+      trigger?.kind === "slash-command" && isTriggerAtPromptStart(prompt, trigger),
     sideChatAvailable: false,
     sideChatDisabledReason: null,
     selectedProvider: providerEntry?.driverKind ?? ProviderDriverKind.make("unconfigured"),
@@ -335,6 +342,7 @@ export function InboxReplyComposer(props: {
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
     attachmentTargetKey,
+    attachmentDraftTarget: scopeThreadRef(environmentId, thread.id),
     fileStagingLimit: null,
     promptRef,
     composerImagesRef: imagesRef,
@@ -342,7 +350,7 @@ export function InboxReplyComposer(props: {
     composerEditorRef: editorRef,
     isRevertingCheckpointRef: notRevertingRef,
     setThreadError: (_threadId, error) => {
-      if (error !== null) showAttachError(error);
+      if (error !== null) showAttachError(m, error);
     },
     countReservedAttachments: () =>
       imagesRef.current.length + countPreparingComposerImages(attachmentTargetKey),
@@ -357,6 +365,7 @@ export function InboxReplyComposer(props: {
     const accepted = files.filter((file) => classifyComposerAttachmentFile(file) !== "file");
     if (accepted.length < files.length) {
       showAttachError(
+        m,
         m(msg("An Inbox reply takes images only. Open the thread to attach other files.")),
       );
     }
@@ -508,7 +517,10 @@ export function InboxReplyComposer(props: {
     setDragActive: setIsDragOver,
     addFiles: (files) => void addReplyFiles(files),
     addFolders: () =>
-      showAttachError(m(msg("An Inbox reply takes images only. Open the thread to add a folder."))),
+      showAttachError(
+        m,
+        m(msg("An Inbox reply takes images only. Open the thread to add a folder.")),
+      ),
   });
 
   const contextActions = {
@@ -532,7 +544,7 @@ export function InboxReplyComposer(props: {
       />
       <ComposerSurface.Shell>
         <ComposerSurface.Host>
-          <div className={composerMainSurfaceClassName()}>
+          <div ref={surfaceRef} className={composerMainSurfaceClassName()}>
             <div
               className={cn(
                 "rounded-2xl transition-[background-color] duration-200",
@@ -548,6 +560,7 @@ export function InboxReplyComposer(props: {
                   <ComposerCommandMenuLayer anchor={menuAnchor}>
                     <ComposerCommandMenu
                       listId={suggestionListId}
+                      composerFormRef={surfaceRef}
                       items={menuItems}
                       resolvedTheme={resolvedTheme}
                       isLoading={menu.isLoading}
@@ -559,6 +572,7 @@ export function InboxReplyComposer(props: {
                         setHighlightedSearchKey(menuSearchKey);
                       }}
                       onSelect={selectMenuItem}
+                      onDismiss={() => dismissTrigger(trigger)}
                     />
                   </ComposerCommandMenuLayer>
                 ) : null}

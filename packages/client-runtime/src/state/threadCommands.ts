@@ -23,7 +23,6 @@ import {
 import { waitForTitleRegenerationOutcome } from "./threadTitleRegeneration.ts";
 import {
   type InterruptThreadTurnInput,
-  type SnoozeThreadInput,
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
@@ -94,23 +93,6 @@ export type LoadEarlierThreadHistoryInput = {
   readonly throughStart?: boolean;
   readonly runId?: RunId | null;
 };
-
-// Settling or snoozing also ends an ignore, and a snooze shows its alarm message.
-const settleUpdate: ThreadCommandQueue.ThreadShellUpdate = (thread, now, accepted) => {
-  const next = ThreadShellUpdates.settle(thread, now, accepted);
-  return next === thread ? next : { ...next, ignoredAt: null };
-};
-
-const snoozeUpdate =
-  (
-    input: Pick<SnoozeThreadInput, "snoozedUntil" | "wakeMessage">,
-  ): ThreadCommandQueue.ThreadShellUpdate =>
-  (thread, now, accepted) => {
-    const next = ThreadShellUpdates.snooze(input)(thread, now, accepted);
-    return next === thread
-      ? next
-      : { ...next, ignoredAt: null, snoozeWakeMessage: input.wakeMessage ?? null };
-  };
 
 export function createThreadEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -478,13 +460,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     // Queued inside the optimistic update, so it stays shown until the queued entry replaces it.
     settle: optimistic.wrap(
       optimistic.queueWhenOffline(commands.settle, () => ({ type: "settle" as const })),
-      () => settleUpdate,
+      () => ThreadShellUpdates.settle,
     ),
     unsettle: optimistic.cancelQueued(
       optimistic.wrap(commands.unsettle, ThreadShellUpdates.unsettle),
       "settle",
     ),
-    snooze: optimistic.wrap(snoozeOrQueue, snoozeUpdate),
+    snooze: optimistic.wrap(snoozeOrQueue, ThreadShellUpdates.snooze),
     unsnooze: optimistic.cancelQueued(
       optimistic.wrap(commands.unsnooze, () => (thread, now, accepted) => ({
         ...ThreadShellUpdates.unsnooze(thread, now, accepted),
@@ -492,13 +474,16 @@ export function createThreadEnvironmentAtoms<R, E>(
       })),
       "snooze",
     ),
-    ignore: optimistic.wrap(commands.ignore, (input) => (thread, now, accepted) =>
-      !accepted && thread.pendingRuntimeRequest !== null
-        ? thread
-        : {
-            ...thread,
-            ignoredAt: input.seenReportAt === null ? now : DateTime.makeUnsafe(input.seenReportAt),
-          },
+    ignore: optimistic.wrap(
+      commands.ignore,
+      (input) => (thread, now, accepted) =>
+        !accepted && thread.pendingRuntimeRequest !== null
+          ? thread
+          : {
+              ...thread,
+              ignoredAt:
+                input.seenReportAt === null ? now : DateTime.makeUnsafe(input.seenReportAt),
+            },
     ),
     unignore: optimistic.wrap(commands.unignore, () => (thread) => ({
       ...thread,
@@ -509,27 +494,33 @@ export function createThreadEnvironmentAtoms<R, E>(
     unpin: optimistic.wrap(commands.unpin, () => ThreadShellUpdates.unpin),
     reorderPin: optimistic.wrap(commands.reorderPin, ThreadShellUpdates.reorderPin),
     reorderActive: optimistic.wrap(commands.reorderActive, ThreadShellUpdates.reorderActive),
-    setInboxPriority: optimistic.wrap(commands.setInboxPriority, (input) => (thread) =>
-      thread.inbox == null && input.priority === null
-        ? thread
-        : {
-            ...thread,
-            inbox: {
-              ...(thread.inbox ?? {
-                filedAt: null,
-                held: false,
-                holdError: null,
-                startNow: false,
-              }),
-              priority: input.priority,
+    setInboxPriority: optimistic.wrap(
+      commands.setInboxPriority,
+      (input) => (thread) =>
+        thread.inbox == null && input.priority === null
+          ? thread
+          : {
+              ...thread,
+              inbox: {
+                ...(thread.inbox ?? {
+                  filedAt: null,
+                  held: false,
+                  holdError: null,
+                  startNow: false,
+                }),
+                priority: input.priority,
+              },
             },
-          },
     ),
-    startInboxTaskNow: optimistic.wrap(commands.startInboxTaskNow, () => (thread) =>
-      thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, startNow: true } } : thread,
+    startInboxTaskNow: optimistic.wrap(
+      commands.startInboxTaskNow,
+      () => (thread) =>
+        thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, startNow: true } } : thread,
     ),
-    retryInboxTask: optimistic.wrap(commands.retryInboxTask, () => (thread) =>
-      thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, holdError: null } } : thread,
+    retryInboxTask: optimistic.wrap(
+      commands.retryInboxTask,
+      () => (thread) =>
+        thread.inbox?.held ? { ...thread, inbox: { ...thread.inbox, holdError: null } } : thread,
     ),
     setModelSelection: optimistic.wrap(
       commands.setModelSelection,

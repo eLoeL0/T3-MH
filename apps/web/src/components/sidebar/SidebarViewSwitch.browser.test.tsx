@@ -33,10 +33,6 @@ vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 // The real view by default; the tab tests swap in a fixed view.
 vi.mock(import("../inbox/useInboxView"), async (original) => {
   const actual = await original();

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Writes a real image file for the macOS decoder.
+// oxlint-disable effecttsgo/node-builtin-import -- Writes a real image file for the macOS decoder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
