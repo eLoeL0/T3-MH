@@ -1,5 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
-import { msg, T, Var } from "gt-react";
+import { type M, getMessages, msg, T, Var } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 
 import {
@@ -7,7 +7,6 @@ import {
   getDesktopUpdateReleaseUrl,
   getForkUpdateTitle,
 } from "./desktopUpdate.logic";
-import { m } from "../i18n/messages";
 import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
@@ -19,7 +18,10 @@ export async function openDesktopUpdateReleaseNotes(
   try {
     if (shell && (await shell.openExternal(releaseUrl))) return;
   } catch {}
-  toastManager.add({ type: "error", title: m(msg("Unable to open release notes")) });
+  toastManager.add({
+    type: "error",
+    title: (await getMessages())(msg("Unable to open release notes")),
+  });
 }
 
 function ReleaseNotesLink({
@@ -69,6 +71,7 @@ function saveDismissedUpstreamVersion(version: string): void {
 export function showUpstreamReleaseToast(
   shell: DesktopUpdateShell,
   release: NonNullable<DesktopUpdateState["upstreamRelease"]>,
+  m: M,
 ): void {
   if (
     shownUpstreamVersion === release.version ||
@@ -96,13 +99,16 @@ export function showUpstreamReleaseToast(
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
+  m: M,
   onUpdate?: () => void,
 ): void {
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
   if (onUpdate) {
     toastManager.add({
       type: "success",
-      title: state.releasedBy ? getForkUpdateTitle(state.releasedBy) : m(msg("Update downloaded")),
+      title: state.releasedBy
+        ? getForkUpdateTitle(state.releasedBy, m)
+        : m(msg("Update downloaded")),
       actionProps: { children: m(msg("Update")), onClick: onUpdate },
     });
     return;
