@@ -27,6 +27,7 @@ export const GET_WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:get-window-fullscree
 export const WINDOW_FULLSCREEN_STATE_CHANNEL = "desktop:window-fullscreen-state";
 export const WATCH_GLASS_WALLPAPER_CHANNEL = "desktop:watch-glass-wallpaper";
 export const GLASS_WALLPAPER_EVENT_CHANNEL = "desktop:glass-wallpaper-event";
+export const WINDOW_HIDDEN_STATE_CHANNEL = "desktop:window-hidden-state";
 export const SYNC_HTML_FULLSCREEN_CHANNEL = "desktop:sync-html-fullscreen";
 export const DESKTOP_APP_ACTIVATION_READY_CHANNEL = "desktop:app-activation-ready";
 export const DESKTOP_APP_ACTIVATION_COMPLETE_CHANNEL = "desktop:app-activation-complete";
