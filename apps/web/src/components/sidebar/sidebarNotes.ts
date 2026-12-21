@@ -1,118 +1,81 @@
 import * as Schema from "effect/Schema";
 
+import { getLocalStorageItem } from "../../hooks/useLocalStorage";
 import { randomUUID } from "../../lib/utils";
 
-export const NoteRow = Schema.Struct({
+export const NoteTab = Schema.Struct({
   id: Schema.String,
-  text: Schema.String,
-  todo: Schema.Boolean,
-  done: Schema.Boolean,
+  title: Schema.String,
+  html: Schema.String,
 });
-export type NoteRow = typeof NoteRow.Type;
-export const NoteRows = Schema.Array(NoteRow);
+export type NoteTab = typeof NoteTab.Type;
 
-export const NOTES_STORAGE_KEY = "t3code.sidebarNotes";
-
-export interface NoteEdit {
-  readonly rows: ReadonlyArray<NoteRow>;
-  readonly focus: { readonly id: string; readonly caret: number };
-}
-
-export const blankRow = (todo = false): NoteRow => ({
-  id: randomUUID(),
-  text: "",
-  todo,
-  done: false,
+export const NotesState = Schema.Struct({
+  tabs: Schema.Array(NoteTab),
+  activeTabId: Schema.String,
 });
+export type NotesState = typeof NotesState.Type;
 
-const replaceAt = (rows: ReadonlyArray<NoteRow>, index: number, ...items: NoteRow[]) => [
-  ...rows.slice(0, index),
-  ...items,
-  ...rows.slice(index + 1),
-];
+export const NOTES_STORAGE_KEY = "t3code.sidebarNotes.v2";
 
-export function updateRow(
-  rows: ReadonlyArray<NoteRow>,
-  id: string,
-  patch: Partial<Omit<NoteRow, "id">>,
-): ReadonlyArray<NoteRow> {
-  return rows.map((row) => (row.id === id ? { ...row, ...patch } : row));
-}
+// The first release kept one page as a list of lines.
+const LEGACY_NOTES_STORAGE_KEY = "t3code.sidebarNotes";
+const LegacyNoteRows = Schema.Array(
+  Schema.Struct({ text: Schema.String, todo: Schema.Boolean, done: Schema.Boolean }),
+);
+type LegacyNoteRows = typeof LegacyNoteRows.Type;
 
-/** Enter: an empty checklist row leaves the checklist; otherwise the text after the caret moves to a new row of the same kind. */
-export function splitRow(
-  rows: ReadonlyArray<NoteRow>,
-  id: string,
-  selectionStart: number,
-  selectionEnd: number,
-): NoteEdit | null {
-  const index = rows.findIndex((row) => row.id === id);
-  const row = rows[index];
-  if (!row) return null;
-  if (row.todo && row.text === "") {
-    return { rows: updateRow(rows, id, { todo: false, done: false }), focus: { id, caret: 0 } };
+const escapeHtml = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+export function legacyRowsToHtml(rows: LegacyNoteRows): string {
+  let html = "";
+  let inTaskList = false;
+  for (const row of rows) {
+    if (row.todo !== inTaskList) {
+      html += row.todo ? '<ul data-type="taskList">' : "</ul>";
+      inTaskList = row.todo;
+    }
+    const paragraph = `<p>${escapeHtml(row.text)}</p>`;
+    html += row.todo
+      ? `<li data-type="taskItem" data-checked="${row.done}">${paragraph}</li>`
+      : paragraph;
   }
-  const next = { ...blankRow(row.todo), text: row.text.slice(selectionEnd) };
-  return {
-    rows: replaceAt(rows, index, { ...row, text: row.text.slice(0, selectionStart) }, next),
-    focus: { id: next.id, caret: 0 },
-  };
+  return inTaskList ? `${html}</ul>` : html;
 }
 
-/** Backspace at the start: a checklist row first turns back into text, then rows join. */
-export function joinWithPrevious(rows: ReadonlyArray<NoteRow>, id: string): NoteEdit | null {
-  const index = rows.findIndex((row) => row.id === id);
-  const row = rows[index];
-  if (!row) return null;
-  if (row.todo) {
-    return { rows: updateRow(rows, id, { todo: false, done: false }), focus: { id, caret: 0 } };
-  }
-  const previous = rows[index - 1];
-  if (!previous) return null;
-  return {
-    rows: replaceAt(rows.toSpliced(index, 1), index - 1, {
-      ...previous,
-      text: previous.text + row.text,
-    }),
-    focus: { id: previous.id, caret: previous.text.length },
-  };
+export function createNotesState(firstTitle: string): NotesState {
+  const legacy = getLocalStorageItem(LEGACY_NOTES_STORAGE_KEY, LegacyNoteRows);
+  const tab = { id: randomUUID(), title: firstTitle, html: legacy ? legacyRowsToHtml(legacy) : "" };
+  return { tabs: [tab], activeTabId: tab.id };
 }
 
-/** Delete at the end pulls the next row's text up. */
-export function joinWithNext(rows: ReadonlyArray<NoteRow>, id: string): NoteEdit | null {
-  const index = rows.findIndex((row) => row.id === id);
-  const row = rows[index];
-  const next = rows[index + 1];
-  if (!row || !next) return null;
-  return {
-    rows: replaceAt(rows.toSpliced(index + 1, 1), index, { ...row, text: row.text + next.text }),
-    focus: { id, caret: row.text.length },
-  };
+export function addTab(state: NotesState, title: string): NotesState {
+  const tab = { id: randomUUID(), title, html: "" };
+  return { tabs: [...state.tabs, tab], activeTabId: tab.id };
 }
 
-/** Pasting several lines makes one row per line, each of the pasted-into row's kind. */
-export function pasteLines(
-  rows: ReadonlyArray<NoteRow>,
+export function updateTab(
+  state: NotesState,
   id: string,
-  selectionStart: number,
-  selectionEnd: number,
-  pasted: string,
-): NoteEdit | null {
-  const index = rows.findIndex((row) => row.id === id);
-  const row = rows[index];
-  const lines = pasted.replace(/\r\n?/g, "\n").split("\n");
-  if (!row || lines.length < 2) return null;
-  const before = row.text.slice(0, selectionStart);
-  const after = row.text.slice(selectionEnd);
-  const last = lines.at(-1) ?? "";
-  const added = lines.slice(1).map((line, lineIndex) => ({
-    ...blankRow(row.todo),
-    text: lineIndex === lines.length - 2 ? line + after : line,
-  }));
-  const lastAdded = added.at(-1);
-  if (!lastAdded) return null;
-  return {
-    rows: replaceAt(rows, index, { ...row, text: before + lines[0] }, ...added),
-    focus: { id: lastAdded.id, caret: last.length },
-  };
+  patch: Partial<Omit<NoteTab, "id">>,
+): NotesState {
+  return { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)) };
+}
+
+/** Removing the open tab opens its right neighbour, or its left one at the end. The last tab stays. */
+export function removeTab(state: NotesState, id: string): NotesState {
+  const index = state.tabs.findIndex((tab) => tab.id === id);
+  if (index === -1 || state.tabs.length === 1) return state;
+  const tabs = state.tabs.toSpliced(index, 1);
+  const activeTabId =
+    state.activeTabId === id
+      ? (tabs[Math.min(index, tabs.length - 1)]?.id ?? state.activeTabId)
+      : state.activeTabId;
+  return { tabs, activeTabId };
+}
+
+export function restoreTab(state: NotesState, tab: NoteTab, index: number): NotesState {
+  if (state.tabs.some((candidate) => candidate.id === tab.id)) return state;
+  return { tabs: state.tabs.toSpliced(index, 0, tab), activeTabId: tab.id };
 }
