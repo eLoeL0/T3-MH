@@ -158,13 +158,17 @@ describe("presetGridThreads", () => {
 });
 
 describe("gridMarkerStatuses", () => {
-  it("marks a session shown if any preset shows it, else overflow if any preset holds it", () => {
+  it("marks shown if any preset shows a session, and custom if any custom preset holds it", () => {
     const order = flatOrder(["a", "b", "c", "d"], { a: "p1", b: "p1", c: "p1", d: "p2" });
     const statuses = gridMarkerStatuses(
       [project("one", "p1", 1, 1), custom("two", ["c", "b"], 1, 1)],
       order,
     );
-    expect(Object.fromEntries(statuses)).toStrictEqual({ a: "shown", b: "shown", c: "overflow" });
+    expect(Object.fromEntries(statuses)).toStrictEqual({
+      a: "project-shown",
+      b: "custom-shown",
+      c: "custom-overflow",
+    });
   });
 });
 
