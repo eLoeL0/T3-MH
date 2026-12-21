@@ -1,26 +1,31 @@
-import { CheckIcon, ListChecksIcon } from "lucide-react";
-import type { ClipboardEvent, KeyboardEvent } from "react";
-import { useRef, useState } from "react";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { ListChecksIcon, PlusIcon, XIcon } from "lucide-react";
+import { useState } from "react";
 import { T, useGT } from "gt-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { toastManager } from "../ui/toast";
 import {
-  blankRow,
-  joinWithNext,
-  joinWithPrevious,
-  type NoteEdit,
-  type NoteRow,
-  NoteRows,
+  addTab,
+  createNotesState,
   NOTES_STORAGE_KEY,
-  pasteLines,
-  splitRow,
-  updateRow,
+  type NoteTab,
+  NotesState,
+  removeTab,
+  restoreTab,
+  updateTab,
 } from "./sidebarNotes";
 
-const EMPTY_ROWS: ReadonlyArray<NoteRow> = [];
+const NOTES_EXTENSIONS = [
+  StarterKit.configure({ link: false }),
+  TaskList,
+  TaskItem.configure({ nested: true }),
+];
 
 export function SidebarNotesDialog({
   open,
@@ -30,112 +35,109 @@ export function SidebarNotesDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
-  const [storedRows, setRows] = useLocalStorage(NOTES_STORAGE_KEY, EMPTY_ROWS, NoteRows);
-  const [placeholderRow] = useState(blankRow);
-  const rows = storedRows.length > 0 ? storedRows : [placeholderRow];
-  const inputs = useRef(new Map<string, HTMLTextAreaElement>());
-  const pendingFocus = useRef<NoteEdit["focus"] | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [initialState] = useState(() => createNotesState(gt`Notes`));
+  const [notes, setNotes] = useLocalStorage(NOTES_STORAGE_KEY, initialState, NotesState);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const activeTab = notes.tabs.find((tab) => tab.id === notes.activeTabId) ?? notes.tabs[0];
+  const activeTabId = activeTab?.id;
 
-  const focusRow = (focus: NoteEdit["focus"]) => {
-    const input = inputs.current.get(focus.id);
-    if (!input) {
-      // The row mounts with this render; its ref callback takes the focus.
-      pendingFocus.current = focus;
-      return;
+  const editor = useEditor(
+    {
+      extensions: NOTES_EXTENSIONS,
+      content: activeTab?.html ?? "",
+      editorProps: {
+        attributes: {
+          class: "notes-editor min-h-full outline-none",
+          "aria-label": gt`Notes`,
+        },
+      },
+      onUpdate: ({ editor: instance }) => {
+        if (!activeTabId) return;
+        const html = instance.isEmpty ? "" : instance.getHTML();
+        setNotes((current) => updateTab(current, activeTabId, { html }));
+      },
+    },
+    [activeTabId],
+  );
+  const checklistActive = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => instance?.isActive("taskList") ?? false,
+  });
+
+  const selectTab = (id: string) => setNotes((current) => ({ ...current, activeTabId: id }));
+
+  const handleAddTab = () => {
+    const number = notes.tabs.length + 1;
+    const next = addTab(notes, gt`Note ${{ number }}`);
+    setNotes(next);
+    setRenamingId(next.activeTabId);
+  };
+
+  const handleRemoveTab = (tab: NoteTab) => {
+    const index = notes.tabs.indexOf(tab);
+    setNotes(removeTab(notes, tab.id));
+    if (tab.html === "") return;
+    toastManager.add({
+      type: "info",
+      title: gt`Deleted “${{ title: tab.title }}”`,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () => setNotes((current) => restoreTab(current, tab, index)),
+      },
+    });
+  };
+
+  const finishRename = (tab: NoteTab, title: string) => {
+    setRenamingId(null);
+    const trimmed = title.trim();
+    if (trimmed && trimmed !== tab.title) {
+      setNotes((current) => updateTab(current, tab.id, { title: trimmed }));
     }
-    input.focus();
-    input.setSelectionRange(focus.caret, focus.caret);
-  };
-
-  const apply = (edit: NoteEdit | null) => {
-    if (!edit) return false;
-    setRows(edit.rows);
-    focusRow(edit.focus);
-    return true;
-  };
-
-  const toggleTodo = (id: string) => {
-    const row = rows.find((candidate) => candidate.id === id);
-    if (!row) return;
-    setRows(updateRow(rows, id, { todo: !row.todo, done: false }));
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, row: NoteRow) => {
-    if (event.nativeEvent.isComposing) return;
-    const { selectionStart, selectionEnd, value } = event.currentTarget;
-    const collapsed = selectionStart === selectionEnd;
-    const index = rows.indexOf(row);
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      apply(splitRow(rows, row.id, selectionStart, selectionEnd));
-    } else if (event.key === "Backspace" && collapsed && selectionStart === 0) {
-      if (apply(joinWithPrevious(rows, row.id))) event.preventDefault();
-    } else if (event.key === "Delete" && collapsed && selectionEnd === value.length) {
-      if (apply(joinWithNext(rows, row.id))) event.preventDefault();
-    } else if (event.key === "ArrowUp" && collapsed && selectionStart === 0 && index > 0) {
-      const previous = rows[index - 1];
-      if (!previous) return;
-      event.preventDefault();
-      focusRow({ id: previous.id, caret: previous.text.length });
-    } else if (event.key === "ArrowDown" && collapsed && selectionEnd === value.length) {
-      const next = rows[index + 1];
-      if (!next) return;
-      event.preventDefault();
-      focusRow({ id: next.id, caret: 0 });
-    } else if (
-      event.key.toLowerCase() === "l" &&
-      event.shiftKey &&
-      (event.metaKey || event.ctrlKey)
-    ) {
-      event.preventDefault();
-      toggleTodo(row.id);
-    }
-  };
-
-  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>, row: NoteRow) => {
-    const { selectionStart, selectionEnd } = event.currentTarget;
-    const pasted = event.clipboardData.getData("text/plain");
-    if (apply(pasteLines(rows, row.id, selectionStart, selectionEnd, pasted))) {
-      event.preventDefault();
-    }
-  };
-
-  const registerInput = (id: string) => (input: HTMLTextAreaElement | null) => {
-    if (!input) {
-      inputs.current.delete(id);
-      return;
-    }
-    inputs.current.set(id, input);
-    const focus = pendingFocus.current;
-    if (focus?.id === id) {
-      pendingFocus.current = null;
-      input.focus();
-      input.setSelectionRange(focus.caret, focus.caret);
-    }
-  };
-
-  const lastRowInput = () => {
-    const last = rows.at(-1);
-    const input = last ? inputs.current.get(last.id) : undefined;
-    if (input) input.setSelectionRange(input.value.length, input.value.length);
-    return input ?? true;
+    // The dialog refocuses itself when the name field unmounts, so hand focus back after that.
+    requestAnimationFrame(() => editor?.commands.focus());
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="h-[min(36rem,80vh)] sm:max-w-xl" initialFocus={lastRowInput}>
+      <DialogPopup
+        className="h-[min(56rem,calc(100dvh-3rem))] sm:max-w-[min(80rem,calc(100vw-3rem))]"
+        initialFocus={() => editor?.view.dom ?? true}
+      >
         <DialogHeader>
-          <div className="flex items-center gap-2 pe-10">
-            <DialogTitle className="flex-1">
+          <div className="flex items-center gap-3 pe-10">
+            <DialogTitle className="shrink-0">
               <T>Notes</T>
             </DialogTitle>
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist">
+              {notes.tabs.map((tab) => (
+                <NotesTabButton
+                  key={tab.id}
+                  tab={tab}
+                  active={tab.id === activeTabId}
+                  renaming={tab.id === renamingId}
+                  canRemove={notes.tabs.length > 1}
+                  onSelect={() => selectTab(tab.id)}
+                  onStartRename={() => setRenamingId(tab.id)}
+                  onFinishRename={(title) => finishRename(tab, title)}
+                  onCancelRename={() => setRenamingId(null)}
+                  onRemove={() => handleRemoveTab(tab)}
+                />
+              ))}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt`New tab`}
+                onClick={handleAddTab}
+              >
+                <PlusIcon />
+              </Button>
+            </div>
             <Button
               variant="ghost"
               size="sm"
-              aria-pressed={rows.some((row) => row.id === activeId && row.todo)}
+              aria-pressed={checklistActive}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => toggleTodo(activeId ?? rows.at(-1)?.id ?? "")}
+              onClick={() => editor?.chain().focus().toggleTaskList().run()}
             >
               <ListChecksIcon />
               <T>Checklist</T>
@@ -143,46 +145,97 @@ export function SidebarNotesDialog({
           </div>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-0.5">
-            {rows.map((row) => (
-              <div key={row.id} className="flex items-start gap-2">
-                {row.todo ? (
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={row.done}
-                    aria-label={row.done ? gt`Mark as not done` : gt`Mark as done`}
-                    onClick={() => setRows(updateRow(rows, row.id, { done: !row.done }))}
-                    className={cn(
-                      "mt-1 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-muted-foreground/60 transition-colors hover:border-foreground",
-                      row.done && "border-primary bg-primary text-primary-foreground",
-                    )}
-                  >
-                    {row.done ? <CheckIcon className="size-3" strokeWidth={3} /> : null}
-                  </button>
-                ) : null}
-                <textarea
-                  ref={registerInput(row.id)}
-                  rows={1}
-                  value={row.text}
-                  aria-label={gt`Note line`}
-                  placeholder={rows.length === 1 ? gt`Write a note…` : undefined}
-                  onFocus={() => setActiveId(row.id)}
-                  onChange={(event) =>
-                    setRows(updateRow(rows, row.id, { text: event.currentTarget.value }))
-                  }
-                  onKeyDown={(event) => handleKeyDown(event, row)}
-                  onPaste={(event) => handlePaste(event, row)}
-                  className={cn(
-                    "field-sizing-content min-h-6 w-full resize-none bg-transparent text-sm leading-6 outline-none placeholder:text-muted-foreground",
-                    row.done && "text-muted-foreground line-through",
-                  )}
-                />
-              </div>
-            ))}
+          <div
+            className="min-h-[calc(min(56rem,100dvh-3rem)-9rem)] cursor-text text-sm leading-6"
+            onMouseDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              event.preventDefault();
+              editor?.commands.focus("end");
+            }}
+          >
+            <EditorContent editor={editor} />
           </div>
         </DialogPanel>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+function NotesTabButton({
+  tab,
+  active,
+  renaming,
+  canRemove,
+  onSelect,
+  onStartRename,
+  onFinishRename,
+  onCancelRename,
+  onRemove,
+}: {
+  tab: NoteTab;
+  active: boolean;
+  renaming: boolean;
+  canRemove: boolean;
+  onSelect: () => void;
+  onStartRename: () => void;
+  onFinishRename: (title: string) => void;
+  onCancelRename: () => void;
+  onRemove: () => void;
+}) {
+  const gt = useGT();
+  if (renaming) {
+    return (
+      <input
+        autoFocus
+        defaultValue={tab.title}
+        aria-label={gt`Tab name`}
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={(event) => onFinishRename(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") onFinishRename(event.currentTarget.value);
+          if (event.key === "Escape") {
+            event.currentTarget.value = tab.title;
+            event.preventDefault();
+            event.stopPropagation();
+            onCancelRename();
+          }
+        }}
+        className="h-7 w-36 shrink-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      />
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "group/tab flex h-7 shrink-0 items-center rounded-md text-sm transition-colors",
+        active
+          ? "bg-accent text-accent-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+      )}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={active}
+        className="h-full max-w-48 cursor-pointer truncate px-2.5"
+        onClick={() => (active ? onStartRename() : onSelect())}
+        onDoubleClick={onStartRename}
+      >
+        {tab.title}
+      </button>
+      {canRemove ? (
+        <button
+          type="button"
+          aria-label={gt`Delete tab ${{ title: tab.title }}`}
+          className={cn(
+            "-ms-1.5 me-1 flex size-5 cursor-pointer items-center justify-center rounded-sm hover:bg-foreground/10",
+            !active && "opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100",
+          )}
+          onClick={onRemove}
+        >
+          <XIcon className="size-3" />
+        </button>
+      ) : null}
+    </div>
   );
 }
