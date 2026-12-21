@@ -4,7 +4,10 @@ import {
   resolveThreadWorkingStartedAt,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
+import {
+  type ProjectFolderDot,
+  type ThreadListSection,
+} from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListStatus,
@@ -58,6 +61,7 @@ import { isElectron } from "../env";
 import { shouldShowThreadJumpHintsForModifiers } from "../keybindings";
 import { isTerminalFocused, subscribeToTerminalFocusChanges } from "../lib/terminalFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
+import { parseTimestampDate } from "../timestampFormat";
 import { isModelPickerOpen, subscribeToModelPickerVisibility } from "../modelPickerVisibility";
 import { shortcutModifierStore } from "../shortcutModifierState";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1207,6 +1211,39 @@ export function resolveWindowTitleThreadStatus(
 }
 
 export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@t3tools/client-runtime/state/thread-list";
+
+/** A snoozed thread woke after the user last opened it, and they have not settled it. */
+export function isThreadWoke(
+  thread: Pick<SidebarThreadSummary, "settledOverride">,
+  lastVisitedAt: string | undefined,
+  wokeAt: string | null,
+): boolean {
+  const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
+  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+  return (
+    wokeAtDate !== null &&
+    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+    thread.settledOverride !== "settled"
+  );
+}
+
+/**
+ * Martin's smart grouping: a closed folder still lists each thread that needs the user (a
+ * question, an approval, a failure, an unread result, a wake) and counts the working ones it hides.
+ */
+export function splitSmartClosedFolder<T>(
+  threads: readonly T[],
+  describe: (thread: T) => { readonly dot: ProjectFolderDot | null; readonly keep: boolean },
+): { readonly shown: T[]; readonly hiddenWorkingCount: number } {
+  const shown: T[] = [];
+  let hiddenWorkingCount = 0;
+  for (const thread of threads) {
+    const { dot, keep } = describe(thread);
+    if (keep || dot === "attention" || dot === "failed" || dot === "unread") shown.push(thread);
+    else if (dot === "working") hiddenWorkingCount += 1;
+  }
+  return { shown, hiddenWorkingCount };
+}
 
 /**
  * Keys the old per-project sidebar saved folder open state under, most
