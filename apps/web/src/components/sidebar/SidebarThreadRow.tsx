@@ -466,13 +466,15 @@ function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
   const status = useGridMarkerStatus(threadKey);
   const gt = useGT();
   if (status === null) return null;
+  const shown = status.endsWith("-shown");
   return (
     <LayoutGridIcon
-      aria-label={status === "shown" ? gt`In session grid` : gt`In grid preset, outside the grid`}
+      aria-label={shown ? gt`In session grid` : gt`In grid preset, outside the grid`}
       role="img"
       className={cn(
-        "size-4 shrink-0 text-foreground/90 transition-opacity duration-150 ease-out",
-        status === "overflow" && "opacity-40",
+        "size-4 shrink-0 transition-opacity duration-150 ease-out",
+        status.startsWith("custom-") ? "text-info" : "text-foreground/90",
+        !shown && "opacity-40",
       )}
     />
   );

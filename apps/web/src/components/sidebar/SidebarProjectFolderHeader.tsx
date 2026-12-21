@@ -258,30 +258,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         </button>
       )}
-      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
+      {/* Sits over the count, which hides on hover or focus. The grid button stays next to the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center">
-        {props.gridAvailable ? (
-          <span className={cn("flex", gridPresetId === null && HOVER_REVEAL_CLASS_NAME)}>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  data-sidebar-action-for={rowId}
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gridLabel}
-                  aria-pressed={gridPresetId !== null}
-                  onClick={() => toggleProjectPreset(router, group.projectKey)}
-                />
-              }
-              label={gridLabel}
-            >
-              <LayoutGridIcon
-                aria-hidden
-                className={gridPresetId === null ? undefined : "text-sidebar-foreground"}
-              />
-            </SharedTooltipTrigger>
-          </span>
-        ) : null}
         <span className={cn("flex", HOVER_REVEAL_CLASS_NAME)}>
           <SharedTooltipTrigger
             render={
@@ -304,6 +282,28 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             <PlusIcon aria-hidden />
           </SharedTooltipTrigger>
         </span>
+        {props.gridAvailable ? (
+          <span className={cn("flex", gridPresetId === null && HOVER_REVEAL_CLASS_NAME)}>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  data-sidebar-action-for={rowId}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gridLabel}
+                  aria-pressed={gridPresetId !== null}
+                  onClick={() => toggleProjectPreset(router, group.projectKey)}
+                />
+              }
+              label={gridLabel}
+            >
+              <LayoutGridIcon
+                aria-hidden
+                className={gridPresetId === null ? undefined : "text-sidebar-foreground"}
+              />
+            </SharedTooltipTrigger>
+          </span>
+        ) : null}
       </span>
     </li>
   );
