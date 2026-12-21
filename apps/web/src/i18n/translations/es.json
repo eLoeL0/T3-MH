@@ -24115,5 +24115,21 @@
   "c92bbabf1eecd3d7": "Solicitudes de acceso a T3 Connect",
   "af82430ae1f4707a": "Recibe una notificación cuando una máquina solicite unirse. Si descartas la notificación o rechazas la solicitud, se silenciarán las notificaciones durante 24 horas.",
   "01a419e11bbdf6df": "Añadir máquina",
-  "db97f5806fa2df30": "Nombre declarado"
+  "db97f5806fa2df30": "Nombre declarado",
+  "b38c275dcbf10448": "Cuadrícula",
+  "3081452c037c15f9": "No hay sesiones en la cuadrícula",
+  "ef90b16fce5ac55f": "Pasa el cursor sobre una sesión en la barra lateral y elige «Añadir a la cuadrícula».",
+  "fe17b0529b7c6309": "Tamaño de la cuadrícula",
+  "b1a467f946e52ebe": "Cuadrícula de sesiones",
+  "89f90e8a4a9ff38b": "Dejar de mostrar como cuadrícula",
+  "08c9d9151bfc273d": "Eliminar plantilla",
+  "60dbc957542e54f6": "Plantillas de cuadrícula",
+  "9eb70efccde9b272": "Nombre de la plantilla de cuadrícula",
+  "40f5d52af94462a0": "Nueva plantilla de cuadrícula",
+  "c8bbeaa7454581ba": "Mostrar el proyecto como cuadrícula",
+  "da87c25d326dcde8": "Dejar de mostrar el proyecto como cuadrícula",
+  "954bf0eeb2dc13c9": ["+", ["count"], " fuera de la cuadrícula"],
+  "111fd57926ffd19f": "En la plantilla, fuera de la cuadrícula",
+  "5f78b31df313f6e2": ["Expandir ", ["project"]],
+  "d6bfde8400d08134": ["Contraer ", ["project"]]
 }
