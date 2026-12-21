@@ -1,6 +1,7 @@
 import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { parseScopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useRef, type CSSProperties, type ReactNode, type RefObject } from "react";
 
@@ -65,6 +66,7 @@ export function SessionGridPane({
   focused,
   background,
   canDrag,
+  removablePresetId,
   gridRow,
   gridColumn,
   controlsSlot,
@@ -74,12 +76,15 @@ export function SessionGridPane({
   focused: boolean;
   background: boolean;
   canDrag: boolean;
+  /** Project presets derive their panes, so only a custom preset offers Remove. */
+  removablePresetId: string | null;
   gridRow: string;
   gridColumn: string;
   controlsSlot: HTMLElement | null;
   tabPressedRef: RefObject<boolean>;
 }) {
   const router = useRouter();
+  const gt = useGT();
   const threadRef = parseScopedThreadKey(threadKey);
   const shell = useQuietThreadShell(threadRef);
   const project = useProject(
@@ -115,7 +120,7 @@ export function SessionGridPane({
 
   return (
     <section
-      aria-label={shell?.title ?? "Session"}
+      aria-label={shell?.title ?? gt`Session`}
       className="relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-background transition-[border-color,box-shadow] duration-150 ease-out data-focused:z-10 motion-reduce:transition-none"
       data-session-grid-pane={threadKey}
       data-focused={focused ? "" : undefined}
@@ -135,16 +140,18 @@ export function SessionGridPane({
       <PaneHeader threadKey={threadKey} canDrag={canDrag}>
         {project ? <ProjectFavicon project={project} className="size-3.5" /> : null}
         <span className="min-w-0 flex-1 truncate font-medium text-xs">{shell?.title}</span>
-        <Button
-          aria-label="Remove from grid"
-          data-grid-pane-remove
-          size="icon-xs"
-          variant="ghost"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={() => removeGridSession(router, threadKey)}
-        >
-          <XIcon />
-        </Button>
+        {removablePresetId === null ? null : (
+          <Button
+            aria-label={gt`Remove from grid`}
+            data-grid-pane-remove
+            size="icon-xs"
+            variant="ghost"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => removeGridSession(router, threadKey, removablePresetId)}
+          >
+            <XIcon />
+          </Button>
+        )}
       </PaneHeader>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ComposerHandleContext value={focused ? sharedComposerRef : paneComposerRef}>

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   sharedComposerRef: { current: null },
 }));
 
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real ChatView needs a live environment; these tests count its renders and read the contexts each pane gives it
 vi.mock("../ChatView", async () => {
   const { use } = await import("react");
   const { BackgroundThreadContext } = await import("../chat/backgroundThread");
@@ -44,6 +45,14 @@ vi.mock("../ChatView", async () => {
   };
 });
 
+const PRESET = "preset";
+const gridState = () => {
+  const { presets, open } = useSessionGridStore.getState();
+  const preset = presets[0]!;
+  const members = preset.source.kind === "custom" ? preset.source.members : [];
+  return { members, rows: preset.rows, cols: preset.cols, open };
+};
+
 const key = (thread: string) =>
   scopedThreadKey(scopeThreadRef(EnvironmentId.make("env"), ThreadId.make(thread)));
 
@@ -60,9 +69,17 @@ async function setup(input: {
   const orderKeys = (input.order ?? input.members).map(key);
   useThreadColorStore.setState({ colors: {} });
   useSessionGridStore.setState({
-    members,
-    rows: input.rows ?? 2,
-    cols: input.cols ?? 2,
+    presets: [
+      {
+        id: PRESET,
+        name: null,
+        rows: input.rows ?? 2,
+        cols: input.cols ?? 2,
+        source: { kind: "custom", members },
+      },
+    ],
+    activePresetId: PRESET,
+    lastCustomPresetId: null,
     open: input.open ?? true,
   });
   clearSidebarOrder();
@@ -81,6 +98,8 @@ function publishOrder(
     orderKeys,
     existingKeys: new Set(orderKeys),
     locations: new Map(),
+    projectKeys: new Map(),
+    projectNames: new Map(),
     canDrag: new Set(),
     movePane: () => {},
     ...extra,
@@ -253,7 +272,7 @@ it("removes a pane without moving the route when it is not the focused one", asy
   await userEvent.click(
     pane(screen.container, "b").querySelector<HTMLElement>('[aria-label="Remove from grid"]')!,
   );
-  expect(useSessionGridStore.getState().members).toEqual([key("a")]);
+  expect(gridState().members).toEqual([key("a")]);
   expect(screen.router!.state.location.pathname).toBe("/env/a");
 });
 
@@ -271,31 +290,29 @@ function fakeRouter(thread: string) {
 it("moves the route before it drops the focused member, so the grid stays up", async () => {
   await setup({ members: ["a", "b", "c"] });
   const { navigate, router } = fakeRouter("b");
-  let membersAtNavigate: string[] = [];
+  let membersAtNavigate: readonly string[] = [];
   navigate.mockImplementation(async () => {
-    membersAtNavigate = useSessionGridStore.getState().members;
+    membersAtNavigate = gridState().members;
     return undefined;
   });
-  removeGridSession(router, key("b"));
+  removeGridSession(router, key("b"), PRESET);
   expect(navigate).toHaveBeenCalledWith(
     expect.objectContaining({
       params: { environmentId: "env", threadId: "c" },
       replace: true,
     }),
   );
-  await vi.waitFor(() =>
-    expect(useSessionGridStore.getState().members).toEqual([key("a"), key("c")]),
-  );
+  await vi.waitFor(() => expect(gridState().members).toEqual([key("a"), key("c")]));
   expect(membersAtNavigate).toContain(key("b"));
-  expect(useSessionGridStore.getState().open).toBe(true);
+  expect(gridState().open).toBe(true);
 });
 
 it("closes the grid when the last pane is removed", async () => {
   await setup({ members: ["a"] });
   const { navigate, router } = fakeRouter("a");
-  removeGridSession(router, key("a"));
+  removeGridSession(router, key("a"), PRESET);
   expect(navigate).not.toHaveBeenCalled();
-  expect(useSessionGridStore.getState()).toMatchObject({ members: [], open: false });
+  expect(gridState()).toMatchObject({ members: [], open: false });
 });
 
 it("hears scroll keys in the focused pane's timeline only", async () => {
@@ -362,10 +379,10 @@ it("picks a size from the hover popover, with local highlight state", async () =
   );
   await expect.element(page.getByText("3 × 2", { exact: true })).toBeInTheDocument();
   // Moving over cells stays inside the picker and writes nothing until a click.
-  expect(useSessionGridStore.getState()).toMatchObject({ rows: 2, cols: 2, open: false });
+  expect(gridState()).toMatchObject({ rows: 2, cols: 2, open: false });
 
   await userEvent.click(page.getByRole("button", { name: "3 × 2" }));
-  expect(useSessionGridStore.getState()).toMatchObject({ rows: 2, cols: 3, open: true });
+  expect(gridState()).toMatchObject({ rows: 2, cols: 3, open: true });
 });
 
 it("drives the picker cells with arrow keys and Enter", async () => {
@@ -376,7 +393,7 @@ it("drives the picker cells with arrow keys and Enter", async () => {
   await expect.element(picker).toBeInTheDocument();
   await act(() => (picker.element() as HTMLElement).focus());
   await userEvent.keyboard("{ArrowRight}{ArrowDown}{ArrowDown}{Enter}");
-  expect(useSessionGridStore.getState()).toMatchObject({ rows: 4, cols: 3, open: true });
+  expect(gridState()).toMatchObject({ rows: 4, cols: 3, open: true });
 });
 
 it("toggles the grid from the button and shows the active state", async () => {
@@ -384,7 +401,7 @@ it("toggles the grid from the button and shows the active state", async () => {
   await using screen = await render(<SessionGridButton />, { router: "/env/a" });
   const toggle = screen.getByRole("button", { name: "Toggle session grid" });
   await userEvent.click(toggle);
-  expect(useSessionGridStore.getState().open).toBe(true);
+  expect(gridState().open).toBe(true);
 });
 
 const header = (container: HTMLElement, thread: string) =>
