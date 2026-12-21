@@ -14,6 +14,7 @@ import { activatePreset, toggleSessionGrid } from "../../sessionGridActions";
 import { useSessionGridStore } from "../../sessionGridStore";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useGridPresetChips } from "../../sidebarOrderStore";
+import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -44,27 +45,23 @@ function PresetIcons({ groups }: { groups: readonly SidebarProjectSnapshot[] }) 
           />
         </span>
       ))}
-      {extra > 0 ? (
-        <span className="ms-1 tabular-nums text-sidebar-muted-foreground">+{extra}</span>
-      ) : null}
+      {extra > 0 ? <span className="ms-1 tabular-nums text-muted-foreground">+{extra}</span> : null}
     </span>
   );
 }
 
 const CHIP_CLASS_NAME =
-  "flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
+  "flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
 
-/** Named session grids above Threads | Inbox: a click opens one, a second click closes it. */
-export function SidebarGridPresetBar(props: {
-  projectGroups: readonly SidebarProjectSnapshot[];
-  gridActive: boolean;
-}) {
+/** Named session grids in the grid's top bar: a click switches to one, a click on the open one closes the grid. */
+export function GridPresetBar() {
   const chips = useGridPresetChips();
+  const projectGroups = useSidebarProjectGroups();
   const router = useRouter();
   const gt = useGT();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   if (chips.length === 0) return null;
-  const groupByKey = new Map(props.projectGroups.map((group) => [group.projectKey, group]));
+  const groupByKey = new Map(projectGroups.map((group) => [group.projectKey, group]));
 
   const commitRename = (chip: GridPresetChip, value: string) => {
     setRenamingId(null);
@@ -100,18 +97,19 @@ export function SidebarGridPresetBar(props: {
   };
 
   return (
-    <div role="toolbar" aria-label={gt`Grid presets`} className="mb-1 flex items-start gap-1">
-      <div className="flex min-w-0 flex-1 flex-wrap gap-1">
+    <div
+      role="toolbar"
+      aria-label={gt`Grid presets`}
+      className="flex min-w-0 items-center gap-1 [-webkit-app-region:no-drag]"
+    >
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
         {chips.map((chip) => {
           const icons = (
             <PresetIcons groups={chip.projectKeys.flatMap((key) => groupByKey.get(key) ?? [])} />
           );
           if (chip.id === renamingId) {
             return (
-              <span
-                key={chip.id}
-                className={cn(CHIP_CLASS_NAME, "bg-sidebar-row-active text-sidebar-foreground")}
-              >
+              <span key={chip.id} className={cn(CHIP_CLASS_NAME, "bg-accent text-foreground")}>
                 {icons}
                 <input
                   aria-label={gt`Grid preset name`}
@@ -136,7 +134,6 @@ export function SidebarGridPresetBar(props: {
               </span>
             );
           }
-          const open = chip.isActive && props.gridActive;
           return (
             <SharedTooltipTrigger
               key={chip.id}
@@ -144,7 +141,7 @@ export function SidebarGridPresetBar(props: {
               render={
                 <button
                   type="button"
-                  aria-pressed={open}
+                  aria-pressed={chip.isActive}
                   onClick={(event) => {
                     // The second click of a double-click renames, so it must not close the grid again.
                     if (event.detail > 1) return;
@@ -156,11 +153,9 @@ export function SidebarGridPresetBar(props: {
                   className={cn(
                     CHIP_CLASS_NAME,
                     "cursor-pointer outline-none transition-transform duration-150 ease-out active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    open
-                      ? "bg-sidebar-row-active text-sidebar-foreground"
-                      : chip.isActive
-                        ? "text-sidebar-foreground ring-1 ring-inset ring-sidebar-border hover:bg-sidebar-row-hover"
-                        : "text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                    chip.isActive
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                   )}
                 />
               }
