@@ -6,6 +6,7 @@ const tones = {
   muted: { label: "text-sidebar-muted-foreground", line: "bg-sidebar-border/50" },
   emphasized: { label: "text-sidebar-foreground/80", line: "bg-sidebar-foreground/25" },
   accent: { label: "text-primary", line: "bg-primary/50" },
+  current: { label: "text-current", line: "bg-current/25" },
 } as const;
 
 export function CollapsibleSectionHeader({

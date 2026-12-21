@@ -110,6 +110,23 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+/**
+ * Snoozed and Settled run edge to edge on a tinted band, with no gaps, so each shelf reads apart
+ * from the threads above it and from the other shelf. The tint mixes with whatever the sidebar
+ * shows through, so it holds on glass and on any theme.
+ */
+export function shelfBandClassName(shelf: "snoozed" | "settled") {
+  return cn(
+    "-mx-(--sidebar-content-inset) -mt-px px-(--sidebar-content-inset) pt-px",
+    shelf === "snoozed" ? "bg-sidebar-snoozed/11" : "bg-sidebar-settled/9",
+  );
+}
+
+const SHELF_LABEL_CLASS_NAME = {
+  snoozed: "text-sidebar-snoozed-foreground",
+  settled: "text-sidebar-settled-foreground",
+} as const;
+
 export function SidebarSectionHeader(props: {
   marker: "working-header" | "snoozed-header" | "settled-header";
   label: string;
@@ -130,13 +147,27 @@ export function SidebarSectionHeader(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5 h-8", props.className)}
+      className={cn(
+        "relative",
+        shelf === "working"
+          ? "mx-0.5 h-8"
+          : cn(shelfBandClassName(shelf), SHELF_LABEL_CLASS_NAME[shelf]),
+        props.className,
+      )}
     >
       <CollapsibleSectionHeader
         data-sidebar-row={`shelf:${shelf}`}
         onClick={props.toggle.onToggle}
         expanded={props.toggle.expanded}
-        tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
+        tone={
+          props.isDropTarget
+            ? "accent"
+            : props.dragging
+              ? "emphasized"
+              : shelf === "working"
+                ? "muted"
+                : "current"
+        }
         data-testid={`sidebar-${shelf}-shelf-toggle`}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >

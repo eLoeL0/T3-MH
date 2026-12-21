@@ -6,6 +6,7 @@ import {
   moveSidebarRowToken,
   newestAgentSidebarRowLayout,
   resolveSidebarRowLayout,
+  resolveSidebarRowLines,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   SIDEBAR_ROW_ITEMS,
@@ -105,4 +106,34 @@ it("takes the newest agent set across servers, and none older than a local edit"
   });
   expect(newestAgentSidebarRowLayout(configs, "2026-11-29")).toBeNull();
   expect(newestAgentSidebarRowLayout([config("")], "")).toBeNull();
+});
+
+it("keeps cards to two lines: a line of icons joins the title's line, a line with names stays", () => {
+  const resolve = (bottom: ReadonlyArray<string>, keep: ReadonlyArray<"bottom"> = []) => {
+    const layout = resolveSidebarRowLayout({
+      top: ["projectIcon", "projectName", "spacer", "time"],
+      middle: ["title"],
+      bottom,
+      keepLines: [...keep],
+    });
+    return resolveSidebarRowLines({
+      lines: layout,
+      titleLine: "middle",
+      keepLines: layout.keepLines,
+      hasContent: () => true,
+    });
+  };
+  const icons = resolve(["environment:compact", "spacer", "terminals", "subagents", "agents"]);
+  expect(icons.bottom).toBeNull();
+  expect(ids(icons.middle)).toEqual([
+    "title",
+    "environment",
+    "terminals",
+    "subagents",
+    "agents",
+    "pullRequest",
+    "issues",
+  ]);
+  expect(ids(resolve(["environment:wide", "spacer", "agents"]).middle)).toEqual(["title"]);
+  expect(resolve(["subagents", "agents"], ["bottom"]).bottom).not.toBeNull();
 });

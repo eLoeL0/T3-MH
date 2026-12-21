@@ -1315,7 +1315,8 @@ describe("sidebar thread card layout", () => {
         middle: ["title", "environment:compact"],
         bottom: ["terminals", "pullRequest", "issues", "spacer", "agents"],
       },
-      heights: [64, 64, 82, 64, 64],
+      // A line of icons joins the title's line, so even the linked thread stays two lines.
+      heights: [64, 64, 64, 64, 64],
     },
     {
       name: "empty middle, title on the bottom line",

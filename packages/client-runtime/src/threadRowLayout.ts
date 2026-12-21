@@ -265,11 +265,24 @@ export function withoutSidebarRowItem(
 
 export type SidebarRowVisibleLine = Exclude<SidebarRowLine, "hidden">;
 
+const ICON_ITEMS: ReadonlySet<SidebarRowItemId> = new Set([
+  "agents",
+  "issues",
+  "pullRequest",
+  "spacer",
+  "subagents",
+  "terminals",
+]);
+
+const isIconToken = (token: SidebarRowToken) =>
+  ICON_ITEMS.has(token.id) ||
+  ((token.id === "environment" || token.id === "branch") && token.form === "compact");
+
 /**
- * What each line of a thread row holds, or null when it folds away. A line with nothing but
- * agents and spacers folds, and its agents join the title's line. A kept line holds its place
- * unless it has no items at all, which would only add an empty row to every card. A spacer counts:
- * a line holding only a spacer is a blank line someone asked for.
+ * What each line of a thread row holds, or null when it folds away. A line of icons folds into the
+ * end of the title's line, so a card stays two lines; a line with a name on it stays. A kept line
+ * holds its place unless it has no items at all. A line holding only a spacer is a blank line
+ * someone asked for.
  */
 export function resolveSidebarRowLines(input: {
   readonly lines: Readonly<Record<SidebarRowVisibleLine, ReadonlyArray<SidebarRowToken>>>;
@@ -285,20 +298,18 @@ export function resolveSidebarRowLines(input: {
       line !== "top" &&
       line !== input.titleLine &&
       !kept &&
-      !tokens.some(
-        (token) => token.id !== "agents" && token.id !== "spacer" && input.hasContent(token),
-      )
+      !tokens.some((token) => !isIconToken(token) && input.hasContent(token))
     );
   };
   const folded = (["middle", "bottom"] as const).filter(folds);
-  const foldedAgents = folded.flatMap((line) =>
-    input.lines[line].filter((token) => token.id === "agents"),
+  const foldedIcons = folded.flatMap((line) =>
+    input.lines[line].filter((token) => token.id !== "spacer"),
   );
   const resolve = (line: SidebarRowVisibleLine) =>
     folded.includes(line as SidebarRowCollapsibleLine)
       ? null
       : line === input.titleLine
-        ? [...input.lines[line], ...foldedAgents]
+        ? [...input.lines[line], ...foldedIcons]
         : input.lines[line];
   return { top: resolve("top"), middle: resolve("middle"), bottom: resolve("bottom") };
 }
