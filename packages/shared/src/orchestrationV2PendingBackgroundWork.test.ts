@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ProviderInstanceId, ProviderThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import {
   backgroundWorkHoldsCompletion,
   derivePendingBackgroundWork,
@@ -308,6 +309,74 @@ describe("derivePendingBackgroundWork kinds", () => {
         childThreadId: "thread:other",
       },
       { taskId: "cmd", description: "npm test", kind: "command" },
+    ]);
+  });
+
+  it.each([
+    ["no step yet", undefined, false],
+    ["a Claude plain sleep", "Running sleep 590", true],
+    ["a Codex plain sleep", "/bin/zsh -lc 'sleep 590'", true],
+    ["a sleep loop", '/bin/zsh -lc "until [ -f done ]; do sleep 5; done"', true],
+    ["a sleep before work", "Running sleep 5 && pnpm test", false],
+    ["a sleep cut off by the report", "Running sleep 240; tail -c 1500 /private/tmp/…", false],
+    ["a described wait", "Running Wait for the whole test suite to finish", false],
+    ["a Claude monitor", "Monitoring: full vitest run end", false],
+    ["a Claude read", "Reading src/watcher.ts", false],
+  ] as const)("marks a subagent running %s idle: %s", (_case, progress, idle) => {
+    const updatedAt = DateTime.makeUnsafe("2026-12-21T14:18:37.818Z");
+    const item = { type: "subagent", status: "running", title: null, progress, updatedAt } as const;
+    const activity = {
+      lastActivityAt: "2026-12-21T14:18:00.000Z",
+      ...(idle ? { idleStep: true } : {}),
+    };
+    const tasks = derivePendingBackgroundWork({
+      latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
+      providerThreads: [
+        { id: "pt-1" as never, pendingBackgroundTasks: [{ taskId: "rostered", kind: "subagent" }] },
+      ],
+      turnItems: [
+        { ...item, id: "item-rostered", nativeItemRef: { nativeId: "rostered" } },
+        { ...item, id: "item-only" },
+      ],
+    });
+    expect(tasks).toEqual([
+      { taskId: "rostered", kind: "subagent", ...activity },
+      { taskId: "item-only", kind: "subagent", ...activity },
+    ]);
+  });
+
+  it.each([
+    ["sleep 590", "command", undefined, true],
+    ["Start-Sleep -Seconds 60", "command", undefined, true],
+    ["timeout /t 30 /nobreak", "command", undefined, true],
+    ["sleep 5 && pnpm test", "command", undefined, false],
+    ["pnpm test", "command", "Wait for the whole test suite to finish", false],
+    ["sleep 590", "monitor", "Watch for the deploy", false],
+  ] as const)("marks %s as a %s idle: %s", (command, kind, description, idle) => {
+    const sleeps = idle ? { idleStep: true } : {};
+    const named = description === undefined ? {} : { description };
+    const tasks = derivePendingBackgroundWork({
+      latestRun: { id: "run-1" as never, ordinal: 1, status: "completed" },
+      providerThreads: [
+        {
+          id: "pt-1" as never,
+          pendingBackgroundTasks: [{ taskId: "rostered", kind, command, ...named }],
+        },
+      ],
+      turnItems: [
+        {
+          id: "item-cmd",
+          type: "command_execution",
+          status: "running",
+          title: description ?? null,
+          input: command,
+          monitor: kind === "monitor",
+        },
+      ],
+    });
+    expect(tasks).toEqual([
+      { taskId: "rostered", kind, command, ...named, ...sleeps },
+      { taskId: "item-cmd", kind, description: description ?? command, ...sleeps },
     ]);
   });
 

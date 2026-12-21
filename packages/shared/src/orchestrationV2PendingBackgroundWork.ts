@@ -8,6 +8,8 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { isOrchestrationV2WorkActive, RunId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
@@ -175,6 +177,8 @@ type PendingBackgroundWorkTurnItem = {
   readonly input?: unknown;
   readonly monitor?: boolean | undefined;
   readonly prompt?: string | undefined;
+  readonly progress?: string | undefined;
+  readonly updatedAt?: OrchestrationV2TurnItem["updatedAt"] | string;
   readonly childThreadId?: ThreadId | null;
   readonly remoteChild?: { readonly environmentId: string; readonly threadId: string } | undefined;
   readonly origin?: string;
@@ -225,6 +229,37 @@ function descriptionFromTurnItem(item: PendingBackgroundWorkTurnItem): string | 
   return undefined;
 }
 
+const SHELL_WRAPPER = /^(?:\/bin\/)?(?:ba|z)?sh\s+-l?c\s+(["'])([\s\S]*)\1$/;
+const SLEEP = String.raw`sleep(?:\s+\d+(?:\.\d+)?[smhd]?)+`;
+const LOOP_TEST = String.raw`(?:true|false|:|!?\s*\[\[?[^;\]]*\]\]?)`;
+// Only a command that does nothing but wait, never one that also runs work (`sleep 5 && pnpm test`).
+const PLAIN_SLEEP = new RegExp(
+  String.raw`^(?:${SLEEP}|start-sleep(?:\s+-(?:seconds|milliseconds|s|ms))?\s+\d+(?:\.\d+)?|timeout(?:\s+\/t)?\s+\d+(?:\s+\/nobreak)?|(?:while|until)\s+${LOOP_TEST}\s*;\s*do\s+${SLEEP}\s*;?\s*done)\s*;?$`,
+  "i",
+);
+
+function isPlainSleep(command: string | undefined): boolean {
+  const trimmed = command?.trim();
+  if (trimmed === undefined) return false;
+  return PLAIN_SLEEP.test(SHELL_WRAPPER.exec(trimmed)?.[2]?.trim() ?? trimmed);
+}
+
+/** Minute precision, so a busy child does not resend its parent's shell row on every tool call. */
+function subagentActivity(item: PendingBackgroundWorkTurnItem): {
+  readonly lastActivityAt?: string;
+  readonly idleStep?: true;
+} {
+  const at = item.updatedAt === undefined ? Option.none() : DateTime.make(item.updatedAt);
+  // Claude reports "Running <command, or its description when it has one>"; Codex the command.
+  const step = item.progress?.trim().replace(/^Running\s+/, "");
+  return {
+    ...(Option.isSome(at)
+      ? { lastActivityAt: DateTime.formatIso(DateTime.startOf(at.value, "minute")) }
+      : {}),
+    ...(isPlainSleep(step) ? { idleStep: true as const } : {}),
+  };
+}
+
 function pendingTaskFromTurnItem(
   taskId: string,
   item: PendingBackgroundWorkTurnItem,
@@ -248,9 +283,18 @@ function pendingTaskFromTurnItem(
           ? {}
           : { providerInstanceId: item.owningProviderInstanceId }),
         ...(item.childThreadId == null ? {} : { childThreadId: item.childThreadId }),
+        ...subagentActivity(item),
       };
     case "command_execution":
-      return { ...named, kind: item.monitor === true ? "monitor" : "command" };
+      return item.monitor === true
+        ? { ...named, kind: "monitor" }
+        : {
+            ...named,
+            kind: "command",
+            ...(typeof item.input === "string" && isPlainSleep(item.input)
+              ? { idleStep: true as const }
+              : {}),
+          };
     default:
       return { ...named, kind: "background_task" };
   }
@@ -346,6 +390,9 @@ export function derivePendingBackgroundWork(input: {
           ? { providerInstanceId: providerThread.providerInstanceId }
           : {}),
         ...(description === undefined || description.length === 0 ? {} : { description }),
+        ...(task.kind === "command" && isPlainSleep(task.command)
+          ? { idleStep: true as const }
+          : {}),
       });
     }
   }
@@ -353,8 +400,14 @@ export function derivePendingBackgroundWork(input: {
   const remoteChildKeyByTaskId = new Map<string, string>();
   for (const item of pendingBackgroundTurnItems(input)) {
     const taskId = nativeTaskIdFromTurnItem(item);
-    const existing = byTaskId.get(taskId);
-    if (existing !== undefined) {
+    const rostered = byTaskId.get(taskId);
+    if (rostered !== undefined) {
+      // A roster subagent learns how its work moves only from its turn item.
+      const existing =
+        rostered.kind === "subagent" && item.type === "subagent"
+          ? { ...rostered, ...subagentActivity(item) }
+          : rostered;
+      byTaskId.set(taskId, existing);
       if (
         existing.kind === "subagent" &&
         item.type === "subagent" &&

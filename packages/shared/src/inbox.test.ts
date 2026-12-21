@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  agentReportAsksUser,
   compareInboxList,
   compareInboxQueue,
   INBOX_AGENT_BRIEF,
@@ -246,6 +247,29 @@ describe("summarizeAgentReport", () => {
 
   it("returns an empty line for an empty body", () => {
     expect(summarizeAgentReport("")).toEqual({ headline: null, line: "" });
+  });
+});
+
+describe("agentReportAsksUser", () => {
+  it.each([
+    [
+      "an options list",
+      "**Decide: push now?**\n\nTests pass.\n\n## Options\n1. Push (recommended)\n2. Wait",
+      true,
+    ],
+    ["a last line that asks", "I fixed the parser.\n\nShould I also update the docs?", true],
+    ["a bold question in a list", "Two ways:\n\n- **Run the backfill tonight?**", true],
+    ["a question in parentheses", "Ready to merge (want me to land it?)", true],
+    ["a question before a pill", "Done.\n\nShall I ship it? <sure proven>tests pass</sure>", true],
+    ["a question only inside a pill", "Fixed it. <sure proven>was it the cache?</sure>", false],
+    ["a statement after a question", "Was it the cache? Yes, it was.\n\nFixed and tested.", false],
+    ["a question inside a trailing code block", "Run this:\n\n```sh\necho 'ok?'\n```", false],
+    ["a question above a trailing code block", "Run this one?\n\n```sh\npnpm test\n```", true],
+    ["a trailing heading after the question", "Merge it?\n\n## Notes", true],
+    ["a tail cut mid-sentence", "ate the rows.\n\nAll 200 rows match. Done.", false],
+    ["an empty reply", "", false],
+  ])("reads %s", (_name, markdown, expected) => {
+    expect(agentReportAsksUser(markdown)).toBe(expected);
   });
 });
 

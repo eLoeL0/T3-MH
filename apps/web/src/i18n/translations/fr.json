@@ -8066,6 +8066,9 @@
       "v": "v"
     }
   ],
+  "3b71cf77e85f6c96": "Unable to start thread",
+  "5af4230878dbf1a5": "New thread in",
+  "9c9acca28d90618a": "Search projects…",
   "4f55be1fe16f685e": "Sur une autre machine, l’agent de cette machine ne peut donc pas le lire. Retirez-le ou revenez en arrière pour envoyer.",
   "5bbac0e5afeec779": "Fil actuel",
   "1f5e04895bb5ed00": ["Fil, ", ["title"]],
@@ -9275,7 +9278,6 @@
   ],
   "f05a9b33e32f87be": "No thread open",
   "a9c81d172259bb60": "Pick a project to start a new thread.",
-  "aed763efb0a6d555": "New thread",
   "886648d451e3a22e": "L’aperçu est réservé à l’app desktop",
   "5941315e5a7107f4": "Ouvrez T3 Code dans l’app desktop pour utiliser l’aperçu intégré.",
   "ea57f4b5a0a6b25f": [

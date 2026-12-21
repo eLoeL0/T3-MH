@@ -7531,6 +7531,9 @@
     },
     "에 설치"
   ],
+  "3b71cf77e85f6c96": "Unable to start thread",
+  "5af4230878dbf1a5": "New thread in",
+  "9c9acca28d90618a": "Search projects…",
   "4f55be1fe16f685e": "다른 머신에 있어 이 머신의 에이전트가 읽을 수 없습니다. 제거하거나 원래대로 전환한 후 보내세요.",
   "5bbac0e5afeec779": "현재 스레드",
   "1f5e04895bb5ed00": ["스레드, ", ["title"]],
@@ -8616,7 +8619,6 @@
   ],
   "f05a9b33e32f87be": "No thread open",
   "a9c81d172259bb60": "Pick a project to start a new thread.",
-  "aed763efb0a6d555": "New thread",
   "886648d451e3a22e": "미리 보기는 데스크톱 전용입니다",
   "5941315e5a7107f4": "앱 내 미리 보기를 사용하려면 데스크톱 앱에서 T3 Code를 여세요.",
   "ea57f4b5a0a6b25f": [

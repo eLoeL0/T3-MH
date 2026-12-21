@@ -43,12 +43,13 @@ import {
   filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
-  resolveThreadListStatus,
+  smartFolderShowsThread,
   resolveOlderSettledScopes,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@t3tools/client-runtime/state/thread-list";
+import { minuteTick } from "@t3tools/client-runtime/clock";
 import { activeSortKeys, sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import {
   pinnedThreadsByGroup,
@@ -539,6 +540,8 @@ function scrollSidebarToTop(content: HTMLElement | null) {
 }
 
 /** Sidebar space with no row or control under it, like a file manager's empty area. */
+const subscribeNever = () => () => {};
+
 function isSidebarEmptySpace(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
@@ -590,7 +593,7 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // Martin's sidebar grouping: folders keep the saved order, as the grid freezes them.
   readonly manualFolderOrder: boolean;
-  // Martin's smart grouping: a closed folder hides only its working threads.
+  // Martin's smart grouping: a closed folder hides threads that do not need the user.
   readonly smartFolders: boolean;
 }) {
   const {
@@ -607,6 +610,11 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
     smartFolders,
   } = input;
+  // Silent subagents surface after a while, so smart folders re-check each minute.
+  const smartFolderNow = useSyncExternalStore(
+    smartFolders ? minuteTick.subscribe : subscribeNever,
+    minuteTick.getSnapshot,
+  );
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
   const inboxTrackingEnabled =
@@ -714,15 +722,12 @@ function useSidebarThreads(input: {
             sidebarFolderExpansionKeys(folder.group),
           );
           if (collapsed && smartFolders) {
-            // Only threads whose own turn runs hide. Waiting on a subagent or background job is
-            // not working: the user may be the one who must act next.
-            const shown = folder.threads.filter((thread) => {
-              const status = resolveThreadListStatus(thread);
-              return (
+            const nowMs = Date.parse(`${smartFolderNow}Z`);
+            const shown = folder.threads.filter(
+              (thread) =>
                 threadShellKey(thread) === routeRowThreadKey ||
-                (status !== "working" && status !== "preparing")
-              );
-            });
+                smartFolderShowsThread(thread, nowMs),
+            );
             return {
               group: folder.group,
               collapsed,
@@ -4136,9 +4141,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (!emptySpacePressRef.current || !isSidebarEmptySpace(event.target)) return;
           clearSelection();
           if (isMobile) setOpenMobile(false);
-          void router
-            .navigate({ to: "/start" })
-            .then(() => openCommandPalette({ open: "new-thread-in" }));
+          void router.navigate({ to: "/start" });
         }}
         className={cn(
           "min-h-full",

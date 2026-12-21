@@ -224,6 +224,7 @@ export interface EnvironmentThreadShell {
   readonly latestReport?: {
     readonly headline: string | null;
     readonly line: string;
+    readonly asksUser?: true;
     readonly at: string;
   } | null;
   readonly hasPendingApprovals: boolean;
@@ -420,6 +421,7 @@ export function presentThreadShell(
         : {
             headline: thread.latestReport.headline,
             line: thread.latestReport.line,
+            ...(thread.latestReport.asksUser === true ? { asksUser: true as const } : {}),
             at: iso(thread.latestReport.at),
           },
     hasPendingApprovals:

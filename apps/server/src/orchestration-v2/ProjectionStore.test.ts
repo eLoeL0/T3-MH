@@ -8938,6 +8938,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* message("streaming", { text: "**Half a thought", minute: 5, streaming: true });
       assert.deepStrictEqual(yield* reports, [second, second, second]);
 
+      // The question ends a reply longer than the head the summary reads.
+      yield* message("question", {
+        text: `${"Long body. ".repeat(150)}\n\nShould I push it?`,
+        minute: 7,
+      });
+      const question = {
+        headline: null,
+        line: "Long body.",
+        asksUser: true as const,
+        at: "2026-10-30T08:08:00.000Z",
+      };
+      assert.deepStrictEqual(yield* reports, [question, question, question]);
+
       const { statements, tracer } = traceSqlStatements();
       yield* projectionStore.getShellSnapshot().pipe(Effect.withTracer(tracer));
       const threadQuery = statements.find((statement) =>

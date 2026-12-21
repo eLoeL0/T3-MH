@@ -897,7 +897,7 @@ describe("sidebar Martin's grouping", () => {
 });
 
 describe("sidebar Martin's smart grouping", () => {
-  it("hides only working threads in a closed folder and counts them", async () => {
+  it("hides threads that do not need the user in a closed folder and counts them", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
