@@ -94,7 +94,7 @@ To show a whole project as a grid, hover its folder header and click the grid bu
 The grid then holds the project's active threads in sidebar order. While it is on, clicking the
 header opens the grid, and the chevron folds the project.
 
-Each grid is a preset with its own size. Presets sit at the top of the sidebar: click one to open it,
+Each grid is a preset with its own size. Presets sit in the grid's top bar: click one to switch to it,
 and click it again to close it. `mod+g` opens or closes the preset you used last. Double-click a
 preset to rename it; an empty name brings back the project names. Right-click it to rename or delete
 it. **+** starts an empty preset, which **Add to grid** then fills. A thread's grid mark is bright when

@@ -22,7 +22,8 @@ import {
   presetGridThreads,
 } from "../../sessionGrid.logic";
 import { selectActiveGridPreset, useSessionGridStore } from "../../sessionGridStore";
-import { useGridPresetChips, useSidebarOrderStore } from "../../sidebarOrderStore";
+import { useSidebarOrderStore } from "../../sidebarOrderStore";
+import { GridPresetBar } from "./GridPresetBar";
 import { useQuietThreadShell } from "../../state/entities";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
@@ -86,7 +87,6 @@ export function SessionGridView({
 }) {
   const gt = useGT();
   const preset = useSessionGridStore(selectActiveGridPreset);
-  const presetName = useGridPresetChips().find((chip) => chip.isActive)?.name;
   const { canDrag, ...order } = useSidebarOrderStore(
     useShallow(({ orderKeys, existingKeys, locations, projectKeys, canDrag }) => ({
       orderKeys,
@@ -137,9 +137,7 @@ export function SessionGridView({
         )}
         data-session-grid-topbar
       >
-        {presetName === undefined ? null : (
-          <span className="truncate font-medium text-xs">{presetName}</span>
-        )}
+        <GridPresetBar />
         {layout.overflow > 0 ? (
           <span className="truncate text-muted-foreground text-xs">
             {gt`+${{ count: layout.overflow }} outside the grid`}

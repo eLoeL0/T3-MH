@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { useSessionGridStore } from "../../sessionGridStore";
 import { clearSidebarOrder } from "../../sidebarOrderStore";
-import { SidebarGridPresetBar } from "./SidebarGridPresetBar";
+import { GridPresetBar } from "./GridPresetBar";
 
 function setup(name: string | null) {
   useSessionGridStore.setState({
@@ -14,13 +14,13 @@ function setup(name: string | null) {
     open: false,
   });
   clearSidebarOrder();
-  return <SidebarGridPresetBar projectGroups={[]} gridActive={false} />;
+  return <GridPresetBar />;
 }
 
 const presetName = () => useSessionGridStore.getState().presets[0]!.name;
 const nameInput = () => page.getByRole("textbox", { name: "Grid preset name" });
 
-describe("SidebarGridPresetBar rename", () => {
+describe("GridPresetBar rename", () => {
   it("commits a new name on Enter after a double click", async () => {
     await using _screen = await render(setup(null));
     await userEvent.dblClick(page.getByRole("button", { name: "Grid", exact: true }));
