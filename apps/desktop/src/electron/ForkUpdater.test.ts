@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The swap fixture runs the real script and fakes its detached spawn.
+// oxlint-disable effecttsgo/node-builtin-import -- The swap fixture runs the real script and fakes its detached spawn.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
@@ -82,7 +82,7 @@ const layerElectronApp = (onQuit: () => void) =>
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady: Effect.void,
-    requestSingleInstanceLock: Effect.succeed(true),
+    requestSingleInstanceLock: () => Effect.succeed(true),
     quit: Effect.sync(onQuit),
     exit: () => Effect.void,
     relaunch: () => Effect.void,
@@ -285,7 +285,7 @@ describe("ForkUpdater", () => {
     it.effect("offers a newer release with its notes", () =>
       withFixture({}, ({ updater, events }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           assert.deepEqual(events, [
             [
               "update-available",
@@ -303,7 +303,7 @@ describe("ForkUpdater", () => {
     it.effect("reports no update for an equal version", () =>
       withFixture({ appVersion: "0.1.6-martin.42" }, ({ updater, events }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           assert.deepEqual(eventNames(events), ["update-not-available"]);
         }),
       ),
@@ -312,7 +312,7 @@ describe("ForkUpdater", () => {
     it.effect("sends the token to GitHub and never to the storage host", () =>
       withFixture({}, ({ updater, requests, shellEnvironmentInstalls }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           // A GUI app's PATH lacks Homebrew, so `gh` needs the login shell's PATH first.
           assert.isAbove(shellEnvironmentInstalls(), 0);
           for (const request of requests) {
@@ -337,7 +337,7 @@ describe("ForkUpdater", () => {
       ([, options]) =>
         withFixture(options, ({ updater }) =>
           Effect.gen(function* () {
-            const error = yield* Effect.flip(updater.checkForUpdates);
+            const error = yield* Effect.flip(updater.checkForUpdates(false));
             assert.equal(error.message, "Run `gh auth login` with the account Martin invited");
             assert.notInclude(String(error.message), TOKEN);
           }),
@@ -347,7 +347,7 @@ describe("ForkUpdater", () => {
     it.effect("fails on a malformed manifest without an offer", () =>
       withFixture({ manifest: { version: "nonsense" } }, ({ updater, events }) =>
         Effect.gen(function* () {
-          const error = yield* Effect.flip(updater.checkForUpdates);
+          const error = yield* Effect.flip(updater.checkForUpdates(false));
           assert.equal(error.message, "The latest release is not valid. Try again later.");
           assert.deepEqual(events, []);
         }),
@@ -360,7 +360,7 @@ describe("ForkUpdater", () => {
       withFixture({}, ({ updater, events, stagedDirectory, stateDir, requests }) =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           yield* updater.downloadUpdate;
 
           const names = eventNames(events);
@@ -383,7 +383,7 @@ describe("ForkUpdater", () => {
         ({ updater, events, bundlePath, stagedDirectory, stateDir }) =>
           Effect.gen(function* () {
             const fileSystem = yield* FileSystem.FileSystem;
-            yield* updater.checkForUpdates;
+            yield* updater.checkForUpdates(false);
             const error = yield* Effect.flip(updater.downloadUpdate);
 
             assert.instanceOf(error, ElectronUpdater.ElectronUpdaterDownloadUpdateError);
@@ -399,7 +399,7 @@ describe("ForkUpdater", () => {
     it.effect("refuses a translocated app before any download", () =>
       withFixture({ bundleFolder: "AppTranslocation/ABC/d" }, ({ updater, requests }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           const before = requests.length;
           const error = yield* Effect.flip(updater.downloadUpdate);
           assert.equal(error.message, "Move T3 Code to Applications first");
@@ -411,7 +411,7 @@ describe("ForkUpdater", () => {
     it.effect("refuses a folder it cannot write to before any download", () =>
       withFixture({ bundleParentMode: 0o555 }, ({ updater, requests }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           const before = requests.length;
           const error = yield* Effect.flip(updater.downloadUpdate);
           assert.include(error.message, "Move T3 Code to Applications first");
@@ -438,7 +438,7 @@ describe("ForkUpdater", () => {
     it.effect("starts a detached script that outlives the app, then quits", () =>
       withFixture({}, ({ updater, bundlePath, stagedDirectory, quits }) =>
         Effect.gen(function* () {
-          yield* updater.checkForUpdates;
+          yield* updater.checkForUpdates(false);
           yield* updater.downloadUpdate;
 
           const child = Object.assign(new NodeEvents.EventEmitter(), { unref: vi.fn() });

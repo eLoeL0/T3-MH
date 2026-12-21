@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The swap script must outlive this process, and the Effect spawner kills its children on exit. Hashing needs an incremental digest.
+// oxlint-disable effecttsgo/node-builtin-import -- The swap script must outlive this process, and the Effect spawner kills its children on exit. Hashing needs an incremental digest.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 
@@ -85,7 +85,7 @@ rm -rf "$backup" "$(dirname "$staged")"
 
 class ForkUpdaterAccessError extends Schema.TaggedError<ForkUpdaterAccessError>()(
   "ForkUpdaterAccessError",
-  { stage: Schema.Literals(["token", "github"]) },
+  { stage: Schema.Literals(["token", "github"]), cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
     return `The GitHub account has no access to the fork release (${this.stage}).`;
@@ -121,7 +121,7 @@ class ForkUpdaterVerificationError extends Schema.TaggedError<ForkUpdaterVerific
 
 class ForkUpdaterLocationError extends Schema.TaggedError<ForkUpdaterLocationError>()(
   "ForkUpdaterLocationError",
-  { userMessage: Schema.String },
+  { userMessage: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
     return this.userMessage;
@@ -283,7 +283,7 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
       }),
     ).pipe(
       Effect.timeoutOption(GH_TOKEN_TIMEOUT),
-      Effect.mapError(() => new ForkUpdaterAccessError({ stage: "token" })),
+      Effect.mapError((cause) => new ForkUpdaterAccessError({ stage: "token", cause })),
     );
     if (Option.isNone(output)) return yield* new ForkUpdaterAccessError({ stage: "token" });
     const [stdout, exitCode] = output.value;
@@ -367,7 +367,8 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
       .access(bundleParent, { writable: true })
       .pipe(
         Effect.mapError(
-          () => new ForkUpdaterLocationError({ userMessage: FORK_NOT_WRITABLE_MESSAGE }),
+          (cause) =>
+            new ForkUpdaterLocationError({ userMessage: FORK_NOT_WRITABLE_MESSAGE, cause }),
         ),
       );
   });
@@ -427,23 +428,24 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
     setAllowDowngrade: ignoreSetting,
     setFullChangelog: ignoreSetting,
     setDisableDifferentialDownload: ignoreSetting,
-    checkForUpdates: Effect.gen(function* () {
-      emit("checking-for-update");
-      // A staged app that lost its session, such as after a quit without install, is stale.
-      if (Option.isNone(yield* Ref.get(stagedAppRef))) yield* removeStaged;
-      const offer = yield* fetchOffer;
-      if (decideForkOffer(environment.appVersion, offer.manifest) === "none") {
-        yield* Ref.set(offerRef, Option.none());
-        emit("update-not-available");
-        return;
-      }
-      yield* Ref.set(offerRef, Option.some(offer));
-      emit("update-available", {
-        version: offer.manifest.version,
-        releaseNotes: offer.manifest.notes,
-        releaseDate: offer.manifest.publishedAt,
-      });
-    }).pipe(
+    checkForUpdates: Effect.fn("ForkUpdater.checkForUpdates")(
+      function* () {
+        emit("checking-for-update");
+        // A staged app that lost its session, such as after a quit without install, is stale.
+        if (Option.isNone(yield* Ref.get(stagedAppRef))) yield* removeStaged;
+        const offer = yield* fetchOffer;
+        if (decideForkOffer(environment.appVersion, offer.manifest) === "none") {
+          yield* Ref.set(offerRef, Option.none());
+          emit("update-not-available");
+          return;
+        }
+        yield* Ref.set(offerRef, Option.some(offer));
+        emit("update-available", {
+          version: offer.manifest.version,
+          releaseNotes: offer.manifest.notes,
+          releaseDate: offer.manifest.publishedAt,
+        });
+      },
       Effect.mapError(
         (cause) =>
           new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
@@ -452,7 +454,6 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
             userMessage: describeCheckFailure(cause),
           }),
       ),
-      Effect.withSpan("ForkUpdater.checkForUpdates"),
     ),
     downloadUpdate: Effect.gen(function* () {
       yield* assertSwappableLocation;
@@ -483,6 +484,8 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
       ),
       Effect.withSpan("ForkUpdater.downloadUpdate"),
     ),
+    // downloadUpdate already extracted the app, so the swap needs no native staging.
+    prepareInstall: Effect.void,
     quitAndInstall: Effect.fn("ForkUpdater.quitAndInstall")(function* ({
       isSilent,
       isForceRunAfter,

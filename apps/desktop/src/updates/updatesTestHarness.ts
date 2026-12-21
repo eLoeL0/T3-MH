@@ -287,6 +287,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let previousInstallRecord = options.installRecord;
   const isInstallRecord = (path: string) =>
     path.endsWith(DesktopUpdates.DESKTOP_UPDATE_INSTALL_RECORD_FILE);
+  const forkUpdateConfigJson = options.forkUpdateConfig
+    ? JSON.stringify(options.forkUpdateConfig)
+    : undefined;
   const layerFileSystem = FileSystem.layerNoop({
     stat: (path) =>
       path === "/missing/AppRun"
@@ -302,27 +305,26 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
               pathOrDescriptor: path,
             }),
           ),
-    readFileString: (path) => {
+    readFileString: Effect.fn("readFileString")(function* (path) {
       const marker = updateMarkerContents.get(path);
-      if (marker !== undefined) return Effect.succeed(marker);
+      if (marker !== undefined) return marker;
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
-      if (installRecord !== undefined) return Effect.succeed(installRecord);
-      if (path === "/missing/resources/fork-update.json" && options.forkUpdateConfig) {
-        return Effect.succeed(JSON.stringify(options.forkUpdateConfig));
+      if (installRecord !== undefined) return installRecord;
+      if (path === "/missing/resources/fork-update.json" && forkUpdateConfigJson !== undefined) {
+        return forkUpdateConfigJson;
       }
-      return path === "/missing/resources/package-type" && options.packageType !== undefined
-        ? Effect.succeed(options.packageType)
-        : Effect.fail(
-            PlatformError.systemError({
-              module: "FileSystem",
-              method: "readFileString",
-              _tag: "NotFound",
-              pathOrDescriptor: path,
-            }),
-          );
-    },
+      if (path === "/missing/resources/package-type" && options.packageType !== undefined) {
+        return options.packageType;
+      }
+      return yield* PlatformError.systemError({
+        module: "FileSystem",
+        method: "readFileString",
+        _tag: "NotFound",
+        pathOrDescriptor: path,
+      });
+    }),
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>

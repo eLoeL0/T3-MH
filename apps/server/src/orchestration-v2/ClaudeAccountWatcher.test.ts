@@ -30,6 +30,7 @@ const resetAt = "1970-01-01T05:00:00.000Z";
 
 const limitedThread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
   id: threadId,
+  providerInstanceId: instanceId,
   status: "failed",
   lastErrorClass: "usage_limit",
   latestRunId: runId,
@@ -135,7 +136,7 @@ it.effect("acts only when the signed-in account changes", () =>
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getLimitRecoveryCandidates: (options) =>
               options.autoResume
-                ? Effect.succeed([limitedThread])
+                ? Effect.succeed([{ ...limitedThread, latestRunModel: "claude-opus-4-5" }])
                 : Effect.die("account-switch resume must list unarmed threads"),
             getThreadRecords: () =>
               Effect.succeed({

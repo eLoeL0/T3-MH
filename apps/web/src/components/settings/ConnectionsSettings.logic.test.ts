@@ -116,6 +116,11 @@ describe("resolveLocalVersionStatusLabel", () => {
     canRetry: false,
     releaseNotes: [],
     omittedReleaseCount: 0,
+    releasedBy: null,
+    automaticChecksEnabled: true,
+    upstreamNoticeEnabled: false,
+    upstreamRelease: null,
+    isForkBuild: false,
   };
 
   it.each([

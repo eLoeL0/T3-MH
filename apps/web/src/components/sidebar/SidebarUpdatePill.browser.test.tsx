@@ -223,6 +223,7 @@ describe("SidebarUpdatePill fork builds", () => {
     await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
     expect(mocks.confirm).toHaveBeenCalledWith(
       expect.stringContaining("Any running tasks will be interrupted."),
+      { initialFocus: "confirm" },
     );
   });
 

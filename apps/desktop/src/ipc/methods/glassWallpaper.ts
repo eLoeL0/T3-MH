@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Asks System Events for the desktop picture and decodes it with short-lived osascripts.
+// oxlint-disable effecttsgo/node-builtin-import -- Asks System Events for the desktop picture and decodes it with short-lived osascripts.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";

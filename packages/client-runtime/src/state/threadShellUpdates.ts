@@ -14,6 +14,7 @@ import type { ThreadShellUpdate } from "./threadCommandQueue.ts";
 /** What each thread command does to the thread's shell row, shown before the server answers. */
 
 // Until accepted, a thread with work or a question in progress stays: the server may refuse it.
+// Settling or snoozing also ends an ignore, as on the server.
 export const settle: ThreadShellUpdate = (thread, now, accepted) =>
   !accepted &&
   (thread.pendingRuntimeRequest !== null ||
@@ -31,6 +32,8 @@ export const settle: ThreadShellUpdate = (thread, now, accepted) =>
         pinOrderKey: null,
         snoozedAt: null,
         snoozedUntil: null,
+        snoozeWakeMessage: null,
+        ignoredAt: null,
       };
 
 export const unsettle =
@@ -50,7 +53,7 @@ export const unsettle =
   });
 
 export const snooze =
-  (input: Pick<SnoozeThreadInput, "snoozedUntil">): ThreadShellUpdate =>
+  (input: Pick<SnoozeThreadInput, "snoozedUntil" | "wakeMessage">): ThreadShellUpdate =>
   (thread, now, accepted) =>
     (!accepted &&
       ((thread.pendingRuntimeRequest !== null &&
@@ -62,6 +65,8 @@ export const snooze =
           ...thread,
           snoozedUntil: DateTime.makeUnsafe(input.snoozedUntil),
           snoozedAt: now,
+          snoozeWakeMessage: input.wakeMessage ?? null,
+          ignoredAt: null,
         };
 
 export const unsnooze: ThreadShellUpdate = (thread) => ({

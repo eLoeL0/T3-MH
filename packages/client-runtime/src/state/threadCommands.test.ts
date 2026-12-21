@@ -568,11 +568,15 @@ describe("settle and snooze while the environment is offline", () => {
   });
 
   it.effect.each([
-    ["settle", { settledOverride: "settled" }],
-    ["snooze", { snoozedUntil: FUTURE }],
+    ["settle", { settledOverride: "settled", ignoredAt: null }],
+    ["snooze", { snoozedUntil: FUTURE, ignoredAt: null }],
   ] as const)("shows a %s at once and sends it once the shell is live", ([action, shown]) =>
     Effect.gen(function* () {
       const h = yield* makeHarness({ connected: false });
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [{ ...SNAPSHOT.threads[0]!, ignoredAt: NOW }],
+      });
       const run =
         action === "settle"
           ? h.commands.settle.run(h.registry, target)

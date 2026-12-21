@@ -461,18 +461,11 @@ export const layerProduction = Layer.mergeAll(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   SnoozeAlarmWorker.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerOrchestratorProvided,
-      ),
-    ),
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
   NetworkRecoveryWorker.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        ProjectionStore.layer,
         layerThreadManagementProvided,
         layerOrchestratorProvided,
         ConnectivityProbe.layer,
@@ -480,13 +473,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   ClaudeAccountWatcher.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerProviderSessionManagerProvided,
-      ),
-    ),
+    Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
   ),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
