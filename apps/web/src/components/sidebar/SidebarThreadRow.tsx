@@ -470,7 +470,10 @@ function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
     <LayoutGridIcon
       aria-label={status === "shown" ? gt`In session grid` : gt`In grid preset, outside the grid`}
       role="img"
-      className={cn("size-4 shrink-0 text-foreground/90", status === "overflow" && "opacity-40")}
+      className={cn(
+        "size-4 shrink-0 text-foreground/90 transition-opacity duration-150 ease-out",
+        status === "overflow" && "opacity-40",
+      )}
     />
   );
 }
