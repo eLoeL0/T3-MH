@@ -18441,7 +18441,7 @@
   "d0f59e3bd18a620a": "200,000 토큰이 넘는 유휴 Claude 스레드를 압축할 시점입니다. 돌아온 뒤, 프롬프트 캐시가 만료되기 직전, 또는 압축 안 함 중에서 선택합니다. 각 Claude 제공자에서 재정의할 수 있습니다.",
   "c4187917b1a58a7f": "유휴 스레드 압축 기본값으로 재설정",
   "887ffe64a7bc7631": "사이드바 그룹화",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "사이드바 그룹화 기본값으로 재설정",
   "e4ca6af30278cfd4": "새 프로젝트",
   "684552d8719c3a60": "프로젝트 추가 탐색기가 열릴 때 \"~/\"를 사용하려면 비워 두세요.",

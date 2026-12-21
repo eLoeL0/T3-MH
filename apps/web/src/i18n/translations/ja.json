@@ -18562,7 +18562,7 @@
   "d0f59e3bd18a620a": "200,000 トークンを超えるアイドル状態の Claude スレッドを圧縮するタイミングです。戻ってきた後、プロンプトキャッシュの有効期限の直前、またはしない、から選びます。Claude プロバイダーごとに上書きできます。",
   "c4187917b1a58a7f": "「アイドル状態のスレッドを圧縮」をデフォルトにリセット",
   "887ffe64a7bc7631": "サイドバーのグループ化",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "サイドバーのグループ化をデフォルトにリセット",
   "e4ca6af30278cfd4": "新しいプロジェクト",
   "684552d8719c3a60": "空のままにすると、「プロジェクトを追加」のブラウザーを開いたときに \"~/\" を使用します。",

@@ -19339,7 +19339,7 @@
   "d0f59e3bd18a620a": "När en inaktiv Claude-tråd på över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Varje Claude-leverantör kan åsidosätta detta.",
   "c4187917b1a58a7f": "Återställ komprimering av inaktiva trådar till standard",
   "887ffe64a7bc7631": "Sidofältsgruppering",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "Återställ sidofältsgruppering till standard",
   "e4ca6af30278cfd4": "Nya projekt",
   "684552d8719c3a60": "Lämna tomt för att använda ”~/” när bläddraren Lägg till projekt öppnas.",

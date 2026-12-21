@@ -94,7 +94,7 @@ export type SidebarProjectSortOrder = typeof SidebarProjectSortOrder.Type;
 export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "updated_at";
 
 // "martin": project folders of full thread cards in manual order. Wins over the boring sidebar.
-// "martinSmart": the same, but a closed folder still lists the threads that need the user.
+// "martinSmart": the same, but a closed folder hides only its working threads.
 export const SidebarGroupingStyle = Schema.Literals(["default", "martin", "martinSmart"]);
 export type SidebarGroupingStyle = typeof SidebarGroupingStyle.Type;
 
