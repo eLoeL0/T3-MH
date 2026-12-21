@@ -79,3 +79,36 @@ export function restoreTab(state: NotesState, tab: NoteTab, index: number): Note
   if (state.tabs.some((candidate) => candidate.id === tab.id)) return state;
   return { tabs: state.tabs.toSpliced(index, 0, tab), activeTabId: tab.id };
 }
+
+export const NOTES_SIZE_STORAGE_KEY = "t3code.sidebarNotes.size";
+export const NotesSize = Schema.NullOr(
+  Schema.Struct({ width: Schema.Number, height: Schema.Number }),
+);
+export type NotesSize = NonNullable<typeof NotesSize.Type>;
+export type NotesResizeEdge = { readonly x: -1 | 0 | 1; readonly y: -1 | 0 | 1 };
+
+const MIN_NOTES_SIZE: NotesSize = { width: 360, height: 240 };
+const VIEWPORT_MARGIN = 48;
+
+/** The window stays centred, so an edge dragged by d moves both sides and the size changes by 2d. */
+export function resizeNotes(
+  start: NotesSize,
+  edge: NotesResizeEdge,
+  delta: { readonly x: number; readonly y: number },
+  viewport: NotesSize,
+): NotesSize {
+  const clamp = (value: number, min: number, max: number) =>
+    Math.round(Math.min(Math.max(value, min), Math.max(min, max)));
+  return {
+    width: clamp(
+      start.width + 2 * edge.x * delta.x,
+      MIN_NOTES_SIZE.width,
+      viewport.width - VIEWPORT_MARGIN,
+    ),
+    height: clamp(
+      start.height + 2 * edge.y * delta.y,
+      MIN_NOTES_SIZE.height,
+      viewport.height - VIEWPORT_MARGIN,
+    ),
+  };
+}
