@@ -1734,6 +1734,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         color={props.railColor}
         above={props.railColorAbove ?? null}
         below={props.railColorBelow ?? null}
+        onFolderRail={variant === "card" && props.folderRail === true}
       />
     );
 
