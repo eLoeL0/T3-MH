@@ -143,36 +143,49 @@ export function SidebarSectionHeader(props: {
       : props.marker === "snoozed-header"
         ? "snoozed"
         : "settled";
+  const header = (
+    <CollapsibleSectionHeader
+      data-sidebar-row={`shelf:${shelf}`}
+      onClick={props.toggle.onToggle}
+      expanded={props.toggle.expanded}
+      tone={
+        props.isDropTarget
+          ? "accent"
+          : props.dragging
+            ? "emphasized"
+            : shelf === "working"
+              ? "muted"
+              : "current"
+      }
+      data-testid={`sidebar-${shelf}-shelf-toggle`}
+      accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+    >
+      {props.label}
+    </CollapsibleSectionHeader>
+  );
   return (
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn(
-        "relative",
-        shelf === "working"
-          ? "mx-0.5 h-8"
-          : cn(shelfBandClassName(shelf), SHELF_LABEL_CLASS_NAME[shelf]),
-        props.className,
-      )}
+      className={cn("relative", shelf === "working" && "mx-0.5 h-8", props.className)}
     >
-      <CollapsibleSectionHeader
-        data-sidebar-row={`shelf:${shelf}`}
-        onClick={props.toggle.onToggle}
-        expanded={props.toggle.expanded}
-        tone={
-          props.isDropTarget
-            ? "accent"
-            : props.dragging
-              ? "emphasized"
-              : shelf === "working"
-                ? "muted"
-                : "current"
-        }
-        data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
-      >
-        {props.label}
-      </CollapsibleSectionHeader>
+      {shelf === "working" ? (
+        header
+      ) : (
+        // The marker's inline drag transition would override a colour transition set on it.
+        <div
+          className={cn(
+            shelfBandClassName(shelf),
+            "transition-[background-color,color] duration-200",
+            // A closed shelf reads like any other header; its colour fades in as it opens.
+            props.toggle.expanded
+              ? SHELF_LABEL_CLASS_NAME[shelf]
+              : "bg-transparent text-sidebar-muted-foreground",
+          )}
+        >
+          {header}
+        </div>
+      )}
     </SortableSidebarMarker>
   );
 }

@@ -335,7 +335,9 @@ import {
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
+  shelfBandClassName,
 } from "./sidebar/SidebarListMarkers";
+import { toggleShelfWithMotion } from "./sidebar/sidebarShelfMotion";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -4828,7 +4830,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               count={snoozedThreads.length}
                               toggle={{
                                 expanded: snoozedShelfExpanded,
-                                onToggle: toggleSnoozedShelf,
+                                onToggle: () =>
+                                  toggleShelfWithMotion({
+                                    list: threadListRef.current,
+                                    shelf: "snoozed",
+                                    expanded: snoozedShelfExpanded,
+                                    toggle: toggleSnoozedShelf,
+                                  }),
                               }}
                             />,
                           );
@@ -4847,7 +4855,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               isDropTarget={dragTargetSection === "settled"}
                               toggle={{
                                 expanded: settledShelfExpanded,
-                                onToggle: toggleSettledShelf,
+                                onToggle: () =>
+                                  toggleShelfWithMotion({
+                                    list: threadListRef.current,
+                                    shelf: "settled",
+                                    expanded: settledShelfExpanded,
+                                    toggle: toggleSettledShelf,
+                                  }),
                               }}
                             />,
                           );
@@ -4876,7 +4890,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     return items;
                   })()}
                   {settledShelfExpanded && hiddenSettledCount > 0 ? (
-                    <li className="list-none">
+                    <li
+                      data-sidebar-section="settled"
+                      className={cn("list-none", shelfBandClassName("settled"))}
+                    >
                       <button
                         type="button"
                         data-sidebar-row="settled:more"
