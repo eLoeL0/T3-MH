@@ -465,13 +465,14 @@ function SessionAlarmMarker({ threadKey }: { threadKey: string }) {
 function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
   const status = useGridMarkerStatus(threadKey);
   const gt = useGT();
-  return status === "shown" ? (
+  if (status === null) return null;
+  return (
     <LayoutGridIcon
-      aria-label={gt`In session grid`}
+      aria-label={status === "shown" ? gt`In session grid` : gt`In grid preset, outside the grid`}
       role="img"
-      className="size-4 shrink-0 text-foreground/90"
+      className={cn("size-4 shrink-0 text-foreground/90", status === "overflow" && "opacity-40")}
     />
-  ) : null;
+  );
 }
 
 function SidebarThreadTooltip({
