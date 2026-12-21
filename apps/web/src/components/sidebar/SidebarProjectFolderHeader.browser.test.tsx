@@ -69,6 +69,7 @@ async function setup(input: { gridOn: boolean }) {
         collapsed={false}
         gridAvailable
         hiddenThreads={[]}
+        hiddenWorkingCount={null}
         onDragProject={undefined}
         draggedProject={undefined}
         onDropProject={() => {}}
