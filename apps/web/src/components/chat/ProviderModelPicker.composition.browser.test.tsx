@@ -4,11 +4,14 @@ import {
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { use, useState } from "react";
+import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { PortalContainerContext } from "../ui/portal-container";
 import { ModelEffortGrid, ModelEffortGridSlotContext } from "./ModelEffortGrid";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 
@@ -187,4 +190,52 @@ it("picks a model and its effort together from the grid, and typing returns to t
   await expect
     .element(page.getByRole("grid", { name: "Model and effort" }))
     .not.toBeInTheDocument();
+});
+
+it("locks background scroll on the owning pop-out window instead of the main window", async () => {
+  const popout = window.open("about:blank", "", "popup,width=640,height=480");
+  if (popout === null) throw new Error("expected pop-out window to open");
+  using _popout = { [Symbol.dispose]: () => popout.close() };
+
+  await using _screen = await render(
+    createPortal(
+      <OwnerWindowContext value={popout}>
+        <PortalContainerContext value={popout.document.body}>
+          <Picker />
+        </PortalContainerContext>
+      </OwnerWindowContext>,
+      popout.document.body,
+    ),
+  );
+
+  const trigger = popout.document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Choose model"]',
+  );
+  if (trigger === null) throw new Error("expected model picker trigger in pop-out");
+  await act(() => trigger.click());
+  const pickerContent = await vi.waitFor(() => {
+    const node = popout.document.querySelector<HTMLElement>("[data-model-picker-content]");
+    expect(node).not.toBeNull();
+    return node!;
+  });
+
+  const PopoutWheelEvent = (popout as typeof window).WheelEvent;
+  const wheel = (target: EventTarget, Wheel: typeof WheelEvent = PopoutWheelEvent) => {
+    const event = new Wheel("wheel", { bubbles: true, cancelable: true, deltaY: 120 });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  expect(wheel(popout.document.body)).toBe(true);
+  expect(popout.document.body.style.overflow).toBe("hidden");
+  expect(wheel(pickerContent)).toBe(false);
+  expect(wheel(document.body, WheelEvent)).toBe(false);
+  expect(document.body.style.overflow).not.toBe("hidden");
+
+  await act(() => trigger.click());
+  await vi.waitFor(() =>
+    expect(popout.document.querySelector("[data-model-picker-content]")).toBeNull(),
+  );
+  expect(wheel(popout.document.body)).toBe(false);
+  expect(popout.document.body.style.overflow).toBe("");
 });
