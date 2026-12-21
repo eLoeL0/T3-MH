@@ -206,10 +206,7 @@ import { popOutThread } from "../threadPopoutActions";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
-  isThreadWoke,
-  resolveThreadLastVisitedAt,
   sidebarFolderExpansionKeys,
-  splitSmartClosedFolder,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
@@ -585,7 +582,7 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // Martin's sidebar grouping: folders keep the saved order, as the grid freezes them.
   readonly manualFolderOrder: boolean;
-  // Martin's smart grouping: a closed folder still lists the threads that need the user.
+  // Martin's smart grouping: a closed folder hides only its working threads.
   readonly smartFolders: boolean;
 }) {
   const {
@@ -635,7 +632,6 @@ function useSidebarThreads(input: {
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
-  const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
@@ -710,28 +706,18 @@ function useSidebarThreads(input: {
             sidebarFolderExpansionKeys(folder.group),
           );
           if (collapsed && smartFolders) {
-            const now = new Date(snoozeWakeClock).toISOString();
-            const { shown, hiddenWorkingCount } = splitSmartClosedFolder(
-              folder.threads,
-              (thread) => {
-                const lastVisitedAt = resolveThreadLastVisitedAt(
-                  thread.lastVisitedAt,
-                  localLastVisitedAtById[threadShellKey(thread)],
-                );
-                return {
-                  dot: projectFolderThreadDot({ ...thread, lastVisitedAt }),
-                  keep:
-                    threadShellKey(thread) === routeRowThreadKey ||
-                    isThreadWoke(thread, lastVisitedAt, threadWokeAt(thread, { now })),
-                };
-              },
+            // Only working threads hide; the rest stay listed until they start working again.
+            const shown = folder.threads.filter(
+              (thread) =>
+                threadShellKey(thread) === routeRowThreadKey ||
+                projectFolderThreadDot(thread) !== "working",
             );
             return {
               group: folder.group,
               collapsed,
               threads: shown,
               hiddenThreads: EMPTY_THREADS,
-              hiddenWorkingCount,
+              hiddenWorkingCount: folder.threads.length - shown.length,
               canShowLess: false,
             };
           }

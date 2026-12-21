@@ -19478,7 +19478,7 @@
   "d0f59e3bd18a620a": "Quando compactar uma thread do Claude ociosa com mais de 200.000 tokens: depois que você voltar, logo antes de o cache do prompt expirar ou nunca. Cada provedor Claude pode substituir isso.",
   "c4187917b1a58a7f": "Redefinir a compactação de threads ociosas para o padrão",
   "887ffe64a7bc7631": "Agrupamento da barra lateral",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "Redefinir o agrupamento da barra lateral para o padrão",
   "e4ca6af30278cfd4": "Novos projetos",
   "684552d8719c3a60": "Deixe vazio para usar \"~/\" quando o navegador de Adicionar projeto abrir.",

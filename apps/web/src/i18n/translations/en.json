@@ -19225,7 +19225,7 @@
   "d0f59e3bd18a620a": "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "c4187917b1a58a7f": "Reset compact idle threads to default",
   "887ffe64a7bc7631": "Sidebar grouping",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "Reset sidebar grouping to default",
   "e4ca6af30278cfd4": "New projects",
   "684552d8719c3a60": "Leave empty to use \"~/\" when the Add Project browser opens.",

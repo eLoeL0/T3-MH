@@ -20761,7 +20761,7 @@
   "d0f59e3bd18a620a": "Когда сжимать неактивный тред Claude больше 200 000 токенов: после вашего возвращения, перед самым истечением его кеша промптов или никогда. Каждый провайдер Claude может это переопределить.",
   "c4187917b1a58a7f": "Сбросить сжатие простаивающих тредов к значению по умолчанию",
   "887ffe64a7bc7631": "Группировка боковой панели",
-  "de0d7432c5b94734": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.",
+  "3126a9383a30da7d": "Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.",
   "b483eb7dbeb97ce8": "Сбросить группировку боковой панели к значению по умолчанию",
   "e4ca6af30278cfd4": "Новые проекты",
   "684552d8719c3a60": "Оставьте пустым, чтобы при открытии «Добавить проект» использовался «~/».",

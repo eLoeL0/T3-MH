@@ -12,7 +12,6 @@ import {
   resolveThreadListStatus,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
-import { projectFolderThreadDot } from "@t3tools/client-runtime/state/thread-list";
 import {
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
@@ -38,7 +37,6 @@ import {
   flattenActiveThreadsByFolder,
   fullSidebarThreadOrder,
   groupSidebarThreadsByProject,
-  splitSmartClosedFolder,
   threadGroupDestinations,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
@@ -1162,41 +1160,6 @@ describe("groupSidebarThreadsByProject", () => {
       { projectKey: "t3code", threads: ["a", "b"] },
       { projectKey: "fleet", threads: [] },
     ]);
-  });
-});
-
-describe("splitSmartClosedFolder", () => {
-  it("lists threads that need the user and counts the working ones it hides", () => {
-    const run = makeLatestRun({ completedAt: "2026-03-09T10:05:00.000Z" });
-    const running = {
-      status: "running" as const,
-      providerName: "Codex",
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      activeRunId: "turn-1" as never,
-      lastError: null,
-      updatedAt: "2026-03-09T10:00:00.000Z",
-    };
-    const threads = {
-      working: makeThread({ id: ThreadId.make("working"), runtime: running }),
-      question: makeThread({ id: ThreadId.make("question"), hasPendingUserInput: true }),
-      unread: makeThread({
-        id: ThreadId.make("unread"),
-        latestRun: run,
-        lastVisitedAt: "2026-03-09T10:01:00.000Z",
-      }),
-      read: makeThread({
-        id: ThreadId.make("read"),
-        latestRun: run,
-        lastVisitedAt: "2026-03-09T10:06:00.000Z",
-      }),
-      open: makeThread({ id: ThreadId.make("open"), runtime: running }),
-    };
-    const { shown, hiddenWorkingCount } = splitSmartClosedFolder(
-      Object.values(threads),
-      (thread) => ({ dot: projectFolderThreadDot(thread), keep: thread === threads.open }),
-    );
-    expect(shown.map((thread) => thread.id)).toEqual(["question", "unread", "open"]);
-    expect(hiddenWorkingCount).toBe(1);
   });
 });
 

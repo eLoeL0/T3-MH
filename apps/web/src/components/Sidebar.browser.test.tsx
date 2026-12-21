@@ -897,7 +897,7 @@ describe("sidebar Martin's grouping", () => {
 });
 
 describe("sidebar Martin's smart grouping", () => {
-  it("keeps threads that need the user in a closed folder and counts the working ones", async () => {
+  it("hides only working threads in a closed folder and counts them", async () => {
     using stack = new DisposableStack();
     const style = document.createElement("style");
     style.textContent = appCss;
@@ -955,8 +955,8 @@ describe("sidebar Martin's smart grouping", () => {
     await vi.waitFor(() => expect(listedCards()).toStrictEqual(keys));
 
     await folder.click();
-    await vi.waitFor(() => expect(listedCards()).toStrictEqual([keys[1]]));
-    // The folder's count is the one working thread it hides, not all three hidden threads.
+    await vi.waitFor(() => expect(listedCards()).toStrictEqual([keys[1], keys[2]]));
+    // The folder's count is the one working thread it hides.
     expect(screen.container.querySelector("[data-project-folder] .tabular-nums")?.textContent).toBe(
       "1",
     );

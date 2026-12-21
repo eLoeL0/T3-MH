@@ -2255,7 +2255,7 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           {...setting("sidebar-grouping")}
           devicePreference
-          description={gt`Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.`}
+          description={gt`Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version hides only working threads when a folder is closed.`}
           resetAction={
             settings.sidebarGroupingStyle !== DEFAULT_UNIFIED_SETTINGS.sidebarGroupingStyle ? (
               <SettingResetButton
