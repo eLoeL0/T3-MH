@@ -30,6 +30,7 @@ import {
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   type ResponseStreamingMode,
   type QuitConfirmationMode,
+  SidebarGroupingStyle,
   SidebarProjectSortOrder,
   ScreenReaderAnnouncements,
   ToolCallVisibility,
@@ -171,6 +172,12 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
   manual: msg("Manual"),
 };
 const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
+
+const SIDEBAR_GROUPING_STYLE_LABELS = {
+  default: msg({ context: "sidebar grouping option" })`Default`,
+  martin: msg("Martin's sidebar grouping"),
+};
+const isSidebarGroupingStyle = Schema.is(SidebarGroupingStyle);
 
 const TIMESTAMP_FORMAT_LABELS = {
   locale: msg("System default"),
@@ -2243,6 +2250,57 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="sidebar-grouping" title={gt`Sidebar grouping`}>
+        <SettingsRow
+          {...setting("sidebar-grouping")}
+          devicePreference
+          description={gt`Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder.`}
+          resetAction={
+            settings.sidebarGroupingStyle !== DEFAULT_UNIFIED_SETTINGS.sidebarGroupingStyle ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset sidebar grouping to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarGroupingStyle: DEFAULT_UNIFIED_SETTINGS.sidebarGroupingStyle,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.sidebarGroupingStyle}
+              onValueChange={(value) => {
+                if (!isSidebarGroupingStyle(value)) return;
+                // Martin's grouping replaces the Labs boring sidebar, so the two are never on together.
+                updateSettings(
+                  value === "martin"
+                    ? { sidebarGroupingStyle: value, boringSidebarEnabled: false }
+                    : { sidebarGroupingStyle: value },
+                );
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-auto sm:min-w-44!"
+                aria-label={gt`Sidebar grouping`}
+              >
+                <SelectValue>
+                  {messages(SIDEBAR_GROUPING_STYLE_LABELS[settings.sidebarGroupingStyle])}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {SidebarGroupingStyle.literals.map((style) => (
+                  <SelectItem hideIndicator key={style} value={style}>
+                    {messages(SIDEBAR_GROUPING_STYLE_LABELS[style])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      </SettingsSection>
+
       <SettingsSection id="new-projects" title={gt`New projects`}>
         <SettingsRow
           serverScoped

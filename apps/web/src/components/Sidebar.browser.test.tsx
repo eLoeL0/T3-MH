@@ -50,7 +50,12 @@ import {
   useServerConfigEnvironmentIds,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -772,6 +777,122 @@ describe("sidebar settle sweep", () => {
     });
 
     expect(settle).not.toHaveBeenCalled();
+  });
+});
+
+describe("sidebar Martin's grouping", () => {
+  it("lists folder cards in saved order and reorders them only inside their folder", async () => {
+    using stack = new DisposableStack();
+    // Real row heights keep the drag path inside the list; unstyled rows run off the viewport.
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarGroupingStyle: "martin" });
+
+    const [alpha, beta] = [project("alpha"), project("beta")];
+    // By latest send, thread-1 would lead its folder; the saved order puts thread-0 first.
+    const threads = [
+      {
+        ...threadShell(alpha.id, 0),
+        activeOrderKey: "aa",
+        latestUserAuthoredMessageAt: "2026-01-01T01:00:00.000Z",
+      },
+      {
+        ...threadShell(alpha.id, 1),
+        activeOrderKey: "ba",
+        latestUserAuthoredMessageAt: "2026-01-01T02:00:00.000Z",
+      },
+      { ...threadShell(beta.id, 2), activeOrderKey: "ca" },
+    ];
+    const keys = threads.map((thread) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    );
+    const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    // Rows drag only on a connected environment this client may operate.
+    using _connected = vi.mocked(useConnectedEnvironmentIds).mockReturnValue([alpha.environmentId]);
+    using _rowScope = vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    using _listScope = vi
+      .mocked(useEnvironmentsWithScope)
+      .mockReturnValue(new Set([alpha.environmentId]));
+    using _dropScope = vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useProjects).mockReturnValue([alpha, beta]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([alpha.environmentId]));
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(command);
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+    const cardAt = (index: number) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-testid="sidebar-row-card"][data-sidebar-row="${keys[index]}"]`,
+      )!;
+    await expect.element(page.elementLocator(cardAt(2))).toBeInTheDocument();
+    expect(
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-card"]'),
+        (card) => card.dataset.sidebarRow,
+      ),
+    ).toStrictEqual(keys);
+
+    // Measured before any drag: a cancelled drag leaves rows mid-transition for a while.
+    const rects = keys.map((_, index) => cardAt(index).getBoundingClientRect());
+    const drag = async (from: number, to: number) => {
+      const start = rects[from]!;
+      const end = rects[to]!;
+      const pointer = (type: string, y: number, buttons: number) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          isPrimary: true,
+          pointerId: 1,
+          pointerType: "mouse",
+          button: 0,
+          buttons,
+          clientX: start.x + 20,
+          clientY: y,
+        });
+      const startY = start.y + start.height / 2;
+      const endY = end.y + end.height * 0.75;
+      await act(() => cardAt(from).dispatchEvent(pointer("pointerdown", startY, 1)));
+      for (let step = 1; step <= 8; step++) {
+        const y = startY + ((endY - startY) * step) / 8;
+        await act(() => document.dispatchEvent(pointer("pointermove", y, 1)));
+      }
+      await act(() => document.dispatchEvent(pointer("pointerup", endY, 0)));
+    };
+
+    await drag(1, 2);
+    expect(command, "a drop into another folder").not.toHaveBeenCalled();
+
+    await drag(0, 1);
+    // The drop may rewrite neighbours' keys too; the saved keys must list thread-0 after thread-1.
+    const savedOrder = () => {
+      const written = new Map<string, string>(
+        command.mock.calls.map(([call]) => [call.input.threadId, call.input.orderKey]),
+      );
+      return threads
+        .map((thread) => ({ id: thread.id, key: written.get(thread.id) ?? thread.activeOrderKey }))
+        .toSorted((a, b) => (a.key < b.key ? -1 : 1))
+        .map((thread) => thread.id);
+    };
+    await vi.waitFor(() =>
+      expect(savedOrder()).toStrictEqual(["thread-1", "thread-0", "thread-2"]),
+    );
   });
 });
 

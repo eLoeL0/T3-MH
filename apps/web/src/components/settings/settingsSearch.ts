@@ -588,6 +588,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "sidebar-grouping",
+    title: msg("Sidebar grouping"),
+    to: "/settings/threads",
+    searchTerms: [msg("Martin's project folders thread cards drag reorder manual order")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

@@ -327,6 +327,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
+  ProjectFolderRail,
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
@@ -575,6 +576,8 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  // Martin's sidebar grouping: folders keep the saved order, as the grid freezes them.
+  readonly manualFolderOrder: boolean;
 }) {
   const {
     projectScopeKey,
@@ -598,6 +601,7 @@ function useSidebarThreads(input: {
     isSidebarFrozenForGrid({ open: state.open, memberCount: state.members.length }),
   );
   const workingShelfEnabled = inboxTrackingEnabled && !sidebarFrozen;
+  const manualFolderOrder = folderGroups !== null && (sidebarFrozen || input.manualFolderOrder);
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -644,13 +648,13 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     inboxTrackingEnabled,
-    sortActiveBySend: folderGroups !== null && !sidebarFrozen,
+    sortActiveBySend: folderGroups !== null && !manualFolderOrder,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
   const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
   const activeThreads =
-    sidebarFrozen && folderGroups !== null
+    manualFolderOrder && folderGroups !== null
       ? flattenActiveThreadsByFolder(folderGroups, partition.activeThreads)
       : partition.activeThreads;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -738,6 +742,7 @@ function useSidebarThreads(input: {
     workingShelfEnabled,
     threads,
     sidebarFrozen,
+    manualFolderOrder,
     gridOrder: fullSidebarThreadOrder({
       pinned: pinnedThreads,
       active: activeThreads,
@@ -1154,7 +1159,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const martinGrouping = useClientSettings(
+    (settings) => settings.sidebarGroupingStyle === "martin",
+  );
+  const folderSidebar =
+    useClientSettings((settings) => settings.boringSidebarEnabled) || martinGrouping;
   const manualProjectOrder = useClientSettings(
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
@@ -1518,6 +1527,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     sidebarFrozen,
+    manualFolderOrder,
     gridOrder,
     pinnedThreads,
     draggableThreadKeys,
@@ -1565,7 +1575,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
+    folderGroups: folderSidebar
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
@@ -1573,6 +1583,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    manualFolderOrder: martinGrouping,
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -2118,10 +2129,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list. The session grid freezes folders, and then rows
-  // reorder within their folder.
+  // order, so nothing sorts in the list. With a saved folder order (the session grid's freeze, or
+  // Martin's grouping), rows reorder within their folder.
   const isContextDrag =
-    (projectFolders !== null && !sidebarFrozen) ||
+    (projectFolders !== null && !manualFolderOrder) ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
   const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
@@ -2830,15 +2841,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragState === null
       ? NO_DRAGGED_ORDER
       : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
-  const frozenFolderDrag = sidebarFrozen && projectFolders !== null;
-  const isFrozenFolderDropBlocked = (activeKey: string, overKey: string) => {
-    if (!frozenFolderDrag) return false;
+  const manualFolderDrag = manualFolderOrder && projectFolders !== null;
+  const isFolderDropBlocked = (activeKey: string, overKey: string) => {
+    if (!manualFolderDrag) return false;
     const from = gridOrder.locations.get(activeKey);
     const to = gridOrder.locations.get(overKey);
     return from === undefined || to === undefined || !isPaneMoveAllowed(from, to);
   };
   // A closed folder lists no rows, but its threads can hold grid panes that move in the grid.
-  const dropThreadByKey = frozenFolderDrag
+  const dropThreadByKey = manualFolderDrag
     ? new Map(threads.map((thread) => [threadShellKey(thread), thread] as const))
     : threadByKey;
   const operableEnvironments = useEnvironmentsWithScope(
@@ -2952,7 +2963,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draggedKey === undefined
       ? createSidebarCollisionDetection(() => true)
       : createSidebarCollisionDetection(
-          (id) => !isFrozenFolderDropBlocked(draggedKey, id) && planDrop(draggedKey, id) !== null,
+          (id) => !isFolderDropBlocked(draggedKey, id) && planDrop(draggedKey, id) !== null,
           {
             items: sidebarListItems,
             activationY: dragActivationY ?? null,
@@ -2972,7 +2983,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setDividers((current) => applySidebarDividerOrder(current, units));
   };
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    if (projectFolders !== null && !sidebarFrozen) return;
+    if (projectFolders !== null && !manualFolderOrder) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
     if (overId === undefined) return;
@@ -2991,7 +3002,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return;
     }
-    if (isFrozenFolderDropBlocked(draggedKey, overKey)) return;
+    if (isFolderDropBlocked(draggedKey, overKey)) return;
     applyThreadDrop(draggedKey, overKey);
   };
   const applyThreadDrop = (draggedKey: string, overKey: string) => {
@@ -4025,7 +4036,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       scopedProjectGroups:
         hasEnvironmentFilter && scopeGroups.length === 1
           ? scopeGroups
-          : boringSidebarEnabled
+          : folderSidebar
             ? []
             : scopedProjectGroups,
       viewed,
@@ -4363,7 +4374,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 settledVisibleCount={settledVisibleCount}
                 routeThreadKey={routeRowThreadKey}
                 snoozedThreadCount={snoozedThreads.length}
-                flat={frozenFolderDrag}
+                flat={manualFolderDrag}
               >
                 <ul
                   ref={attachTreeRef}
@@ -4405,9 +4416,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const folderCard = folderRow !== undefined && martinGrouping;
                       const rowVariant = outline
                         ? "outline"
-                        : folderRow
+                        : folderRow && !folderCard
                           ? folderRowsMultiline
                             ? "folder-multiline"
                             : "folder"
@@ -4426,6 +4438,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           thread={thread}
                           variant={rowVariant}
+                          folderRail={folderCard}
                           lastInGroup={
                             outline?.collapsed === true || outline?.members.at(-1) === thread
                           }
@@ -4709,8 +4722,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             items.push(
                               <li
                                 key={`project-folder-more:${folder.group.projectKey}`}
-                                className="list-none"
+                                className={cn(
+                                  "list-none",
+                                  martinGrouping && "relative -mt-px ps-5.5 pt-px",
+                                )}
                               >
+                                {martinGrouping ? <ProjectFolderRail /> : null}
                                 <button
                                   type="button"
                                   data-sidebar-row={`${folderRow}:more`}
