@@ -298,13 +298,14 @@ import {
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
 import {
+  isCustomGridPreset,
   isGridActive,
   isPaneMoveAllowed,
   isSidebarFrozenForGrid,
   newlyShelvedGridMembers,
 } from "../sessionGrid.logic";
 import { readRouteThreadKey, removeGridSession } from "../sessionGridActions";
-import { useSessionGridStore } from "../sessionGridStore";
+import { selectActiveGridPreset, useSessionGridStore } from "../sessionGridStore";
 import {
   clearSidebarOrder,
   publishSidebarOrder,
@@ -600,7 +601,7 @@ function useSidebarThreads(input: {
     useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
   // Saved order while the grid is open, so a row and its pane move only when the user moves them.
   const sidebarFrozen = useSessionGridStore((state) =>
-    isSidebarFrozenForGrid({ open: state.open, memberCount: state.members.length }),
+    isSidebarFrozenForGrid({ open: state.open, preset: selectActiveGridPreset(state) }),
   );
   const workingShelfEnabled = inboxTrackingEnabled && !sidebarFrozen;
   const manualFolderOrder = folderGroups !== null && (sidebarFrozen || input.manualFolderOrder);
@@ -3187,8 +3188,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const movePane = useStableCallback((activeKey: string, overKey: string) => {
     if (planPaneMove(activeKey, overKey) !== null) applyThreadDrop(activeKey, overKey);
   });
-  const gridExistingKeys = new Set(
-    filterVisibleThreadListThreads(threads, { delegatedUnderParent }).map(threadShellKey),
+  const gridThreads = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
+  const gridExistingKeys = new Set(gridThreads.map(threadShellKey));
+  const projectKeyByProjectRef = new Map(
+    projectGroups.flatMap((group) =>
+      group.memberProjectRefs.map(
+        (ref) => [`${ref.environmentId}:${ref.projectId}`, group.projectKey] as const,
+      ),
+    ),
+  );
+  const gridProjectKeys = new Map(
+    gridThreads.flatMap((thread) => {
+      const projectKey = projectKeyByProjectRef.get(`${thread.environmentId}:${thread.projectId}`);
+      return projectKey === undefined ? [] : [[threadShellKey(thread), projectKey] as const];
+    }),
   );
   // Layout phase: toggleSessionGrid reads the frozen order right after its synchronous commit.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes sidebar order to the grid outside this tree
@@ -3197,6 +3210,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       orderKeys: gridOrder.orderKeys,
       existingKeys: gridExistingKeys,
       locations: gridOrder.locations,
+      projectKeys: gridProjectKeys,
+      projectNames: new Map(projectGroups.map((group) => [group.projectKey, group.displayName])),
       canDrag: sidebarFrozen
         ? new Set(
             shownGridKeys.filter((key) =>
@@ -3211,15 +3226,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settling and snoozing can come from any device or agent, so the grid store follows the thread list it reads here
   useEffect(() => {
     const shelved = new Set([...settledThreadKeys, ...snoozedThreadKeys]);
-    const removed = newlyShelvedGridMembers({
-      members: useSessionGridStore.getState().members,
-      previousActive: previousActiveKeysRef.current,
-      shelved,
-    });
+    const removed = useSessionGridStore
+      .getState()
+      .presets.filter(isCustomGridPreset)
+      .flatMap((preset) =>
+        newlyShelvedGridMembers({
+          members: preset.source.members,
+          previousActive: previousActiveKeysRef.current,
+          shelved,
+        }).map((key) => [key, preset.id] as const),
+      );
     previousActiveKeysRef.current = new Set(
       [...threadByKey.keys()].filter((key) => !shelved.has(key)),
     );
-    for (const key of removed) removeGridSession(router, key);
+    for (const [key, presetId] of removed) removeGridSession(router, key, presetId);
   }, [router, settledThreadKeys, snoozedThreadKeys, threadByKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- without a mounted sidebar the grid has no order, so it must not paint
   useEffect(() => clearSidebarOrder, []);

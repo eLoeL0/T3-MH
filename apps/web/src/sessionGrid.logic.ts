@@ -1,8 +1,50 @@
+import { msg, mSource } from "gt-react";
+
 import type { SidebarSection } from "./components/Sidebar.logic";
+import type { MessageResolver } from "./i18n/messages";
 
 export interface PaneLocation {
   readonly section: SidebarSection;
   readonly folderKey: string | null;
+}
+
+export type GridPresetSource =
+  | { readonly kind: "project"; readonly projectKey: string }
+  | { readonly kind: "custom"; readonly members: readonly string[] };
+
+export interface GridPreset {
+  readonly id: string;
+  readonly name: string | null;
+  readonly rows: number;
+  readonly cols: number;
+  readonly source: GridPresetSource;
+}
+
+export type CustomGridPreset = GridPreset & {
+  readonly source: Extract<GridPresetSource, { kind: "custom" }>;
+};
+
+export function isCustomGridPreset(preset: GridPreset): preset is CustomGridPreset {
+  return preset.source.kind === "custom";
+}
+
+/** What the sidebar publishes for the grid; `projectKeys` maps a thread to its project's `projectKey`. */
+export interface GridSidebarOrder {
+  readonly orderKeys: readonly string[];
+  readonly existingKeys: ReadonlySet<string>;
+  readonly locations: ReadonlyMap<string, PaneLocation>;
+  readonly projectKeys: ReadonlyMap<string, string>;
+}
+
+export type GridMarkerStatus = "shown" | "overflow";
+
+export interface GridPresetChip {
+  readonly id: string;
+  readonly name: string;
+  readonly hasCustomName: boolean;
+  readonly projectKeys: readonly string[];
+  readonly isActive: boolean;
+  readonly kind: GridPresetSource["kind"];
 }
 
 export function computeGridLayout(count: number, pickedRows: number, pickedCols: number) {
@@ -28,15 +70,116 @@ export function orderGridThreads(
   ];
 }
 
-export function shownGridThreads(
-  sidebarOrder: readonly string[],
-  members: readonly string[],
-  existing: ReadonlySet<string>,
-  rows: number,
-  cols: number,
-): string[] {
-  const ordered = orderGridThreads(sidebarOrder, members, existing);
-  return ordered.slice(0, computeGridLayout(ordered.length, rows, cols).shown);
+/** A project preset holds its project's threads that are not snoozed or settled, so it never stores members. */
+export function presetGridThreads(preset: GridPreset, order: GridSidebarOrder): string[] {
+  const { source } = preset;
+  if (source.kind === "custom") {
+    return orderGridThreads(order.orderKeys, source.members, order.existingKeys);
+  }
+  return order.orderKeys.filter((key) => {
+    const section = order.locations.get(key)?.section;
+    return (
+      order.existingKeys.has(key) &&
+      order.projectKeys.get(key) === source.projectKey &&
+      section !== undefined &&
+      section !== "snoozed" &&
+      section !== "settled"
+    );
+  });
+}
+
+export function shownGridThreads(preset: GridPreset, order: GridSidebarOrder): string[] {
+  const ordered = presetGridThreads(preset, order);
+  return ordered.slice(0, computeGridLayout(ordered.length, preset.rows, preset.cols).shown);
+}
+
+export function gridMarkerStatuses(
+  presets: readonly GridPreset[],
+  order: GridSidebarOrder,
+): ReadonlyMap<string, GridMarkerStatus> {
+  const statuses = new Map<string, GridMarkerStatus>();
+  for (const preset of presets) {
+    const ordered = presetGridThreads(preset, order);
+    const shown = computeGridLayout(ordered.length, preset.rows, preset.cols).shown;
+    ordered.forEach((key, index) => {
+      if (index < shown) statuses.set(key, "shown");
+      else if (!statuses.has(key)) statuses.set(key, "overflow");
+    });
+  }
+  return statuses;
+}
+
+function deriveGridPresetName(
+  projectNames: readonly string[],
+  resolve: MessageResolver = mSource,
+): string {
+  return projectNames.length === 0
+    ? resolve(msg({ context: "name of a session grid preset that holds no project yet" })`Grid`)
+    : projectNames.join(" + ");
+}
+
+export function gridPresetChips(input: {
+  readonly presets: readonly GridPreset[];
+  readonly activePresetId: string | null;
+  readonly projectKeys: ReadonlyMap<string, string>;
+  readonly projectNames: ReadonlyMap<string, string>;
+  readonly resolve?: MessageResolver;
+}): GridPresetChip[] {
+  return input.presets.map((preset) => {
+    const { source } = preset;
+    const projectKeys =
+      source.kind === "project"
+        ? [source.projectKey]
+        : [
+            ...new Set(
+              source.members.flatMap((key) => {
+                const projectKey = input.projectKeys.get(key);
+                return projectKey === undefined ? [] : [projectKey];
+              }),
+            ),
+          ];
+    return {
+      id: preset.id,
+      name:
+        preset.name ??
+        deriveGridPresetName(
+          projectKeys.flatMap((key) => {
+            const name = input.projectNames.get(key);
+            return name === undefined ? [] : [name];
+          }),
+          input.resolve,
+        ),
+      hasCustomName: preset.name !== null,
+      projectKeys,
+      isActive: preset.id === input.activePresetId,
+      kind: source.kind,
+    };
+  });
+}
+
+/** Cmd+G and the size picker act on the active preset, else the first one. */
+export function gridTogglePreset(input: {
+  readonly presets: readonly GridPreset[];
+  readonly activePresetId: string | null;
+}): GridPreset | null {
+  return (
+    input.presets.find((preset) => preset.id === input.activePresetId) ?? input.presets[0] ?? null
+  );
+}
+
+/** Add to grid edits the active preset if it is custom, else the custom one used last. */
+export function gridMemberTarget(input: {
+  readonly presets: readonly GridPreset[];
+  readonly activePresetId: string | null;
+  readonly lastCustomPresetId: string | null;
+}): CustomGridPreset | null {
+  const custom = input.presets.filter(isCustomGridPreset);
+  return (
+    custom.find((preset) => preset.id === input.activePresetId) ??
+    custom.find((preset) => preset.id === input.lastCustomPresetId) ??
+    custom.at(-1) ??
+    null
+  );
 }
 
 export function isPaneMoveAllowed(a: PaneLocation, b: PaneLocation): boolean {
@@ -54,9 +197,11 @@ export function isGridActive(input: {
 /** Depends only on the store, because the frozen sidebar is what publishes the order. */
 export function isSidebarFrozenForGrid(input: {
   readonly open: boolean;
-  readonly memberCount: number;
+  readonly preset: GridPreset | null;
 }): boolean {
-  return input.open && input.memberCount > 0;
+  const { open, preset } = input;
+  if (!open || preset === null) return false;
+  return preset.source.kind === "project" || preset.source.members.length > 0;
 }
 
 /** The route must leave a removed pane first, or the grid drops out with panes left. */

@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useRouter } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { LayoutGridIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
@@ -8,9 +9,9 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { isGridActive } from "../../sessionGrid.logic";
+import { gridTogglePreset, isGridActive } from "../../sessionGrid.logic";
 import { pickGridSize, toggleSessionGrid } from "../../sessionGridActions";
-import { useSessionGridStore } from "../../sessionGridStore";
+import { DEFAULT_GRID_SIZE, useSessionGridStore } from "../../sessionGridStore";
 import { useShownGridKeys } from "../../sidebarOrderStore";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { resolveActiveThreadRouteRef } from "../../threadRoutes";
@@ -44,6 +45,7 @@ function GridSizePicker({
   focusRef: RefObject<HTMLDivElement | null>;
   onPick: (rows: number, cols: number) => void;
 }) {
+  const gt = useGT();
   const [highlight, setHighlight] = useState({ rows, cols });
   const onKeyDown = (event: KeyboardEvent) => {
     const step = ARROW_STEPS[event.key];
@@ -62,7 +64,7 @@ function GridSizePicker({
     <div className="flex flex-col items-center gap-2">
       <div
         ref={focusRef}
-        aria-label="Grid size"
+        aria-label={gt`Grid size`}
         role="group"
         tabIndex={0}
         className="grid grid-cols-5 gap-0.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -99,9 +101,10 @@ export function SessionGridButton() {
     target?.kind === "draft" ? store.getDraftSession(target.draftId) : null,
   );
   const routeRef = resolveActiveThreadRouteRef(target, draft);
+  const gt = useGT();
   const open = useSessionGridStore((store) => store.open);
-  const rows = useSessionGridStore((store) => store.rows);
-  const cols = useSessionGridStore((store) => store.cols);
+  const rows = useSessionGridStore((store) => gridTogglePreset(store)?.rows ?? DEFAULT_GRID_SIZE);
+  const cols = useSessionGridStore((store) => gridTogglePreset(store)?.cols ?? DEFAULT_GRID_SIZE);
   const shownKeys = useShownGridKeys();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -137,7 +140,7 @@ export function SessionGridButton() {
                 setPickerOpen(true);
               }
             }}
-            aria-label="Toggle session grid"
+            aria-label={gt`Toggle session grid`}
             variant="ghost"
             size="sm"
           />
@@ -147,7 +150,8 @@ export function SessionGridButton() {
       </PopoverTrigger>
       <PopoverPopup side="bottom" align="end" padding="compact" initialFocus={pickerRef}>
         <div className="mb-2 text-center text-muted-foreground text-xs">
-          Session grid{shortcut ? ` (${shortcut})` : ""}
+          {gt`Session grid`}
+          {shortcut ? ` (${shortcut})` : ""}
         </div>
         <GridSizePicker
           rows={rows}

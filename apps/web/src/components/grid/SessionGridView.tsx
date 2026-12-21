@@ -9,14 +9,20 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
-import { computeGridLayout, isPaneMoveAllowed, orderGridThreads } from "../../sessionGrid.logic";
-import { useSessionGridStore } from "../../sessionGridStore";
-import { useSidebarOrderStore } from "../../sidebarOrderStore";
+import {
+  computeGridLayout,
+  isCustomGridPreset,
+  isPaneMoveAllowed,
+  presetGridThreads,
+} from "../../sessionGrid.logic";
+import { selectActiveGridPreset, useSessionGridStore } from "../../sessionGridStore";
+import { useGridPresetChips, useSidebarOrderStore } from "../../sidebarOrderStore";
 import { useQuietThreadShell } from "../../state/entities";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
@@ -78,15 +84,22 @@ export function SessionGridView({
   focusedKey: string;
   background: boolean;
 }) {
-  const { members, rows, cols } = useSessionGridStore(
-    useShallow(({ members, rows, cols }) => ({ members, rows, cols })),
-  );
-  const { orderKeys, existingKeys, canDrag } = useSidebarOrderStore(
-    useShallow(({ orderKeys, existingKeys, canDrag }) => ({ orderKeys, existingKeys, canDrag })),
+  const gt = useGT();
+  const preset = useSessionGridStore(selectActiveGridPreset);
+  const presetName = useGridPresetChips().find((chip) => chip.isActive)?.name;
+  const { canDrag, ...order } = useSidebarOrderStore(
+    useShallow(({ orderKeys, existingKeys, locations, projectKeys, canDrag }) => ({
+      orderKeys,
+      existingKeys,
+      locations,
+      projectKeys,
+      canDrag,
+    })),
   );
   const paneDragSensors = useSensors(useSensor(SidebarPointerSensor, PANE_SENSOR_OPTIONS));
-  const ordered = orderGridThreads(orderKeys, members, existingKeys);
-  const layout = computeGridLayout(ordered.length, rows, cols);
+  const ordered = preset === null ? [] : presetGridThreads(preset, order);
+  const layout = computeGridLayout(ordered.length, preset?.rows ?? 0, preset?.cols ?? 0);
+  const removablePresetId = preset !== null && isCustomGridPreset(preset) ? preset.id : null;
   const shown = ordered.slice(0, layout.shown);
   const placements = gridPlacements(layout.spans, layout.tracks);
   const narrowestSpan = Math.min(...layout.spans);
@@ -124,9 +137,12 @@ export function SessionGridView({
         )}
         data-session-grid-topbar
       >
+        {presetName === undefined ? null : (
+          <span className="truncate font-medium text-xs">{presetName}</span>
+        )}
         {layout.overflow > 0 ? (
           <span className="truncate text-muted-foreground text-xs">
-            +{layout.overflow} outside the grid
+            {gt`+${{ count: layout.overflow }} outside the grid`}
           </span>
         ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
@@ -156,6 +172,7 @@ export function SessionGridView({
                 focused={threadKey === focusedKey}
                 background={background}
                 canDrag={canDrag.has(threadKey)}
+                removablePresetId={removablePresetId}
                 gridRow={placement.gridRow}
                 gridColumn={placement.gridColumn}
                 controlsSlot={controlsSlot}

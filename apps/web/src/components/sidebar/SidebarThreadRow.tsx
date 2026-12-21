@@ -88,7 +88,9 @@ import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useRouter } from "@tanstack/react-router";
 import { removeGridSession } from "../../sessionGridActions";
-import { useSessionGridStore } from "../../sessionGridStore";
+import { gridMemberTarget } from "../../sessionGrid.logic";
+import { useIsGridMemberTarget, useSessionGridStore } from "../../sessionGridStore";
+import { useGridMarkerStatus } from "../../sidebarOrderStore";
 import { useSessionAlarmStore } from "../../sessionAlarmStore";
 import { unlockNotificationAudio } from "../../threadNotifications";
 import { useThreadColorStore } from "../../threadColorStore";
@@ -371,7 +373,7 @@ function ThreadColorSwatches({ threadKey }: { threadKey: string }) {
 }
 
 function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
-  const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
+  const isMember = useIsGridMemberTarget(threadKey);
   const router = useRouter();
   const gt = useGT();
   const label = isMember ? gt`Remove from grid` : gt`Add to grid`;
@@ -388,8 +390,10 @@ function SessionGridMemberButton({ threadKey }: { threadKey: string }) {
           onDoubleClick={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            if (isMember) removeGridSession(router, threadKey);
-            else useSessionGridStore.getState().toggleMember(threadKey);
+            const grid = useSessionGridStore.getState();
+            const target = gridMemberTarget(grid);
+            if (isMember && target !== null) removeGridSession(router, threadKey, target.id);
+            else grid.toggleMember(threadKey);
           }}
           className={cn(
             "inline-flex h-full cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs hover:text-foreground",
@@ -459,9 +463,9 @@ function SessionAlarmMarker({ threadKey }: { threadKey: string }) {
 }
 
 function SessionGridMemberMarker({ threadKey }: { threadKey: string }) {
-  const isMember = useSessionGridStore((store) => store.members.includes(threadKey));
+  const status = useGridMarkerStatus(threadKey);
   const gt = useGT();
-  return isMember ? (
+  return status === "shown" ? (
     <LayoutGridIcon
       aria-label={gt`In session grid`}
       role="img"
