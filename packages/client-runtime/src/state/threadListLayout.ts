@@ -19,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -522,6 +523,31 @@ export function resolveProjectFolderDot(
     else if (dot === "working") hasWorking = true;
   }
   return hasFailed ? "failed" : hasWorking ? "working" : hasUnread ? "unread" : null;
+}
+
+const SMART_FOLDER_SILENT_SUBAGENT_MS = 30 * 60_000;
+
+/**
+ * Whether a closed smart folder still lists this thread. Busy threads hide. A thread held by
+ * background work shows only when its last reply asks the user, or when none of that work is real:
+ * a plain sleep, or a subagent silent for 30 minutes.
+ */
+export function smartFolderShowsThread(thread: EnvironmentThreadShell, nowMs: number): boolean {
+  const status = resolveThreadListStatus(thread);
+  if (status === "working" || status === "preparing") return false;
+  if (status !== "waiting" || thread.latestReport?.asksUser === true) return true;
+  const holding = thread.pendingBackgroundTasks.filter((task) =>
+    backgroundWorkHoldsCompletion([task]),
+  );
+  // Waiting on another thread is real work; an idle run with nothing held is not.
+  if (holding.length === 0) return thread.blockedOnThreadWait !== true;
+  return holding.every(
+    (task) =>
+      task.idleStep === true ||
+      (task.kind === "subagent" &&
+        task.lastActivityAt !== undefined &&
+        nowMs - Date.parse(task.lastActivityAt) >= SMART_FOLDER_SILENT_SUBAGENT_MS),
+  );
 }
 
 /** Group active threads into boring-mode project folders and slice each folder's preview. */

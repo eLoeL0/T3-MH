@@ -1,16 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { SquarePenIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
-import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
+import { StartProjectPicker } from "../components/StartProjectPicker";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 
-/** No thread open: the sidebar's empty space lands here, with the project picker on top. */
+/** No thread open: the sidebar's empty space lands here, with the project picker inline. */
 function StartRouteView() {
   const gt = useGT();
   const contentArea = workspaceAreaProps("home", 1, gt({ context: "the home screen" })`Home`);
@@ -29,13 +27,8 @@ function StartRouteView() {
           <EmptyDescription>
             <T>Pick a project to start a new thread.</T>
           </EmptyDescription>
-          <div className="mt-5 flex justify-center">
-            <Button size="sm" onClick={() => openCommandPalette({ open: "new-thread-in" })}>
-              <SquarePenIcon />
-              <T>New thread</T>
-            </Button>
-          </div>
         </EmptyHeader>
+        <StartProjectPicker />
       </Empty>
     </SidebarInset>
   );

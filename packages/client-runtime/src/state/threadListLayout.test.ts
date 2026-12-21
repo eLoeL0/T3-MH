@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
 import {
   buildThreadListItems,
@@ -14,6 +16,7 @@ import {
   partitionThreadList,
   resolveThreadGroupHeadingAction,
   resolveThreadSwipeButtons,
+  smartFolderShowsThread,
   threadGroupHeadingsEqual,
   threadTitleActions,
   type ThreadListItem,
@@ -344,5 +347,75 @@ describe("buildThreadListRowItems time labels", () => {
     expect(labels([row(thread)])).toEqual(["6m"]);
     expect(labels([row(thread)], ((message) => `x${mSource(message)}`) as M)).toEqual(["x6m"]);
     expect(labels([row({ ...thread, hasPendingApprovals: true })])).toEqual([""]);
+  });
+});
+
+describe("smartFolderShowsThread", () => {
+  const now = Date.parse(NOW);
+  const sample = (status: ThreadListStatus) =>
+    previewThreads({
+      environmentId: EnvironmentId.make("environment-1"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      now,
+      random: null,
+    }).find((preview) => resolveThreadListStatus(preview.thread) === status)!.thread;
+  const busy = sample("working");
+  const done = sample("ready");
+  const minutesAgo = (minutes: number) =>
+    `2026-06-01T23:${String(60 - minutes).padStart(2, "0")}:00.000Z`;
+  const idle = {
+    status: "idle" as const,
+    activeRunId: null,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    providerName: null,
+    lastError: null,
+    updatedAt: NOW,
+  };
+  type Task = EnvironmentThreadShell["pendingBackgroundTasks"][number];
+  const waiting = (tasks: ReadonlyArray<Task>, asksUser = false) => ({
+    ...done,
+    runtime: idle,
+    pendingBackgroundTasks: tasks,
+    latestReport: {
+      headline: null,
+      line: "",
+      at: NOW,
+      ...(asksUser ? { asksUser: true as const } : {}),
+    },
+  });
+  const subagent = (extra: Partial<Task> = {}) =>
+    ({ taskId: "agent", kind: "subagent", ...extra }) as Task;
+  const command = (extra: Partial<Task> = {}) =>
+    ({ taskId: "shell", kind: "command", awaited: true, ...extra }) as Task;
+
+  it.each([
+    ["a working thread", busy, false],
+    ["a finished thread", done, true],
+    ["a subagent doing real work", waiting([subagent({ lastActivityAt: minutesAgo(5) })]), false],
+    ["the same, when the reply asks the user", waiting([subagent()], true), true],
+    ["an awaited plain sleep", waiting([command({ idleStep: true })]), true],
+    ["a sleep beside real work", waiting([command({ idleStep: true }), subagent()]), false],
+    [
+      "a subagent silent for 30 minutes",
+      waiting([subagent({ lastActivityAt: minutesAgo(30) })]),
+      true,
+    ],
+    [
+      "a subagent silent for 29 minutes",
+      waiting([subagent({ lastActivityAt: minutesAgo(29) })]),
+      false,
+    ],
+    ["an idle run holding nothing", waiting([]), true],
+    [
+      "a wait on another thread",
+      {
+        ...waiting([]),
+        runtime: { ...idle, status: "running" as const },
+        blockedOnThreadWait: true,
+      },
+      false,
+    ],
+  ])("%s → %s", (_name, thread, shows) => {
+    expect(smartFolderShowsThread(thread, now)).toBe(shows);
   });
 });

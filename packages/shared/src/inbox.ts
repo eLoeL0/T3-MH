@@ -398,6 +398,35 @@ function firstPlainParagraph(body: string): string {
   return paragraph.join(" ");
 }
 
+const QUESTION_END = /\?[)\]"'”’»]*$/;
+
+/**
+ * Whether a reply ends by asking the user: an options list, or a last line of prose that ends
+ * with a question mark. Pass the end of a long reply; the start can be cut anywhere.
+ */
+export function agentReportAsksUser(markdown: string): boolean {
+  if (parseAgentReport(stripReplyTags(markdown)).options.length > 0) return true;
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  let inFence = false;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const line = lines[index]!;
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || DROPPED_LINE.test(line)) continue;
+    const pill = TRAILING_PILL.exec(line);
+    const unpilled = pill === null ? line : `${line.slice(0, pill.index)}${pill[2] ?? ""}`;
+    const text = stripInlineMarkdown(
+      stripReplyTags(unpilled)
+        .replace(LIST_MARK, "")
+        .replace(/^\s*>\s?/, ""),
+    );
+    if (text.length > 0) return QUESTION_END.test(text);
+  }
+  return false;
+}
+
 /**
  * The headline and one plain line for a list row, each at most 112 characters. The stored headline
  * keeps its status word, because the list reads it with `splitReportStatus`.

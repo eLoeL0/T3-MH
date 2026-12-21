@@ -1461,6 +1461,8 @@ const PendingBackgroundTaskFields = {
   needsUserAction: Schema.optional(Schema.Literal(true)),
   /** When `needsUserAction` was last turned on, stamped by the projection. */
   needsUserActionAt: Schema.optional(IsoDateTime),
+  /** The command running now only sleeps, judged from its text, never its description. */
+  idleStep: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
@@ -1471,6 +1473,8 @@ export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
       /** The owning provider thread's instance, populated in derived pending work. */
       providerInstanceId: Schema.optional(ProviderInstanceId),
       childThreadId: Schema.optional(ThreadId),
+      /** When the subagent last moved, to the minute, from its turn item. */
+      lastActivityAt: Schema.optional(IsoDateTime),
     }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("command") }),
     Schema.Struct({ ...PendingBackgroundTaskFields, kind: Schema.Literal("monitor") }),
@@ -2832,6 +2836,8 @@ export type OrchestrationV2LatestVisibleMessageSummary =
 export const OrchestrationV2ThreadReport = Schema.Struct({
   headline: Schema.NullOr(Schema.String),
   line: Schema.String,
+  /** The message ends with options or a question, so the agent waits for the user. */
+  asksUser: Schema.optional(Schema.Literal(true)),
   at: Schema.DateTimeUtc,
 });
 export type OrchestrationV2ThreadReport = typeof OrchestrationV2ThreadReport.Type;

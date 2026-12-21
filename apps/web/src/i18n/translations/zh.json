@@ -7357,6 +7357,9 @@
       "v": "v"
     }
   ],
+  "3b71cf77e85f6c96": "Unable to start thread",
+  "5af4230878dbf1a5": "New thread in",
+  "9c9acca28d90618a": "Search projects…",
   "4f55be1fe16f685e": "它在另一台机器上，本机的智能体读不到它。请移除它，或切回那台机器再发送。",
   "5bbac0e5afeec779": "当前会话",
   "1f5e04895bb5ed00": ["会话，", ["title"]],
@@ -8419,7 +8422,6 @@
   ],
   "f05a9b33e32f87be": "No thread open",
   "a9c81d172259bb60": "Pick a project to start a new thread.",
-  "aed763efb0a6d555": "New thread",
   "886648d451e3a22e": "预览仅在桌面应用中可用",
   "5941315e5a7107f4": "请在桌面应用中打开 T3 Code 以使用内置预览。",
   "ea57f4b5a0a6b25f": [

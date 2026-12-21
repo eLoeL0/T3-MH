@@ -126,7 +126,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { summarizeAgentReport } from "@t3tools/shared/inbox";
+import { agentReportAsksUser, summarizeAgentReport } from "@t3tools/shared/inbox";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import {
   homeWidgetIdFromToolItem,
@@ -1878,19 +1878,36 @@ const PROVIDER_TURN_USAGE_UPDATED_AT = `(CASE
   ELSE julianday(json_extract(payload_json, '$.tokenUsage.updatedAt'))
 END)`;
 
-/** The shell report reads only the start of a message; the SQL path cuts it with `substr`. */
+/**
+ * The shell report reads only the start of a message, and its end for a closing question. The
+ * SQL path cuts both with `substr`.
+ */
 const REPORT_SOURCE_MAX_CHARS = 1200;
+const REPORT_TAIL_MAX_CHARS = 600;
 // A report is a hint on the row, so a row it cannot read shows none instead of failing the list.
 const decodeLatestAssistant = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ text: Schema.String, at: Schema.DateTimeUtcFromString })),
+  Schema.fromJsonString(
+    Schema.Struct({
+      text: Schema.String,
+      tail: Schema.String,
+      at: Schema.DateTimeUtcFromString,
+    }),
+  ),
 );
 
 function threadReportOf(
-  message: { readonly text: string; readonly at: DateTime.Utc } | null,
+  message: {
+    readonly text: string;
+    readonly tail?: string;
+    readonly at: DateTime.Utc;
+  } | null,
 ): OrchestrationV2ThreadReport | null {
   if (message === null) return null;
   return {
     ...summarizeAgentReport(message.text.slice(0, REPORT_SOURCE_MAX_CHARS)),
+    ...(agentReportAsksUser(message.tail ?? message.text.slice(-REPORT_TAIL_MAX_CHARS))
+      ? { asksUser: true as const }
+      : {}),
     at: message.at,
   };
 }
@@ -12715,6 +12732,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   : sql`(
                       SELECT json_object(
                         'text', substr(json_extract(report.payload_json, '$.text'), 1, ${REPORT_SOURCE_MAX_CHARS}),
+                        'tail', substr(json_extract(report.payload_json, '$.text'), ${-REPORT_TAIL_MAX_CHARS}),
                         'at', report.updated_at
                       )
                       FROM orchestration_v2_projection_messages report
@@ -12821,9 +12839,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                     )`
                 : sql``
-            }${
-              groupId === undefined ? sql`` : sql` AND ${indexedField("$.group.id")} = ${groupId}`
-            }
+            }${groupId === undefined ? sql`` : sql` AND ${indexedField("$.group.id")} = ${groupId}`}
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 
