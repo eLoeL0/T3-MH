@@ -6,7 +6,11 @@ import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupE
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
-import { resolveThreadListStatus, type ThreadListStatus } from "./threadStatus.ts";
+import {
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "./threadStatus.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
 import {
   buildThreadListItems,
@@ -383,6 +387,16 @@ describe("smartFolderShowsThread", () => {
       ...(asksUser ? { asksUser: true as const } : {}),
     },
   });
+  const saysBusy = <T extends ReturnType<typeof waiting> | typeof done>(thread: T, at: string) => ({
+    ...thread,
+    latestReport: {
+      headline: null,
+      line: "",
+      ...thread.latestReport,
+      waitsOnWork: true as const,
+      at,
+    },
+  });
   const subagent = (extra: Partial<Task> = {}) =>
     ({ taskId: "agent", kind: "subagent", ...extra }) as Task;
   const command = (extra: Partial<Task> = {}) =>
@@ -393,6 +407,12 @@ describe("smartFolderShowsThread", () => {
     ["a finished thread", done, true],
     ["a subagent doing real work", waiting([subagent({ lastActivityAt: minutesAgo(5) })]), false],
     ["the same, when the reply asks the user", waiting([subagent()], true), true],
+    [
+      "the same, when the agent says it waits on the user",
+      { ...waiting([subagent({ lastActivityAt: minutesAgo(5) })]), awaitsUser: true as const },
+      true,
+    ],
+    ["a working thread whose agent said so earlier", { ...busy, awaitsUser: true as const }, false],
     ["an awaited plain sleep", waiting([command({ idleStep: true })]), true],
     ["a sleep beside real work", waiting([command({ idleStep: true }), subagent()]), false],
     [
@@ -406,6 +426,18 @@ describe("smartFolderShowsThread", () => {
       false,
     ],
     ["an idle run holding nothing", waiting([]), true],
+    ["a finished thread whose reply ends on a wait line", saysBusy(done, NOW), false],
+    ["the same, 30 minutes after that reply", saysBusy(done, minutesAgo(30)), true],
+    [
+      "a delegated child with no activity time",
+      saysBusy(waiting([subagent()]), minutesAgo(45)),
+      false,
+    ],
+    [
+      "a wait line under a question",
+      saysBusy({ ...done, latestReport: { ...waiting([], true).latestReport } }, NOW),
+      true,
+    ],
     [
       "a wait on another thread",
       {
@@ -417,5 +449,13 @@ describe("smartFolderShowsThread", () => {
     ],
   ])("%s → %s", (_name, thread, shows) => {
     expect(smartFolderShowsThread(thread, now)).toBe(shows);
+  });
+
+  it("leaves the thread's status alone when its agent says it waits on the user", () => {
+    for (const thread of [busy, done, waiting([subagent()])]) {
+      const marked = { ...thread, awaitsUser: true as const };
+      expect(resolveThreadListStatus(marked)).toBe(resolveThreadListStatus(thread));
+      expect(resolveThreadListRowStatus(marked)).toBe(resolveThreadListRowStatus(thread));
+    }
   });
 });

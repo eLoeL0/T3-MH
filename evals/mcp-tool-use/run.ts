@@ -342,6 +342,8 @@ const McpToolUseWorld = Schema.StructWithRest(
     browserAgentAccess: Schema.optional(Schema.Boolean),
     /** Override the server default for Agent feedback. */
     agentFeedback: Schema.optional(Contracts.AgentFeedbackMode),
+    /** true: Martin's smart sidebar grouping is on, so T3 lists `t3_awaiting_user`. */
+    smartSidebarSignal: Schema.optional(Schema.Boolean),
     /** Every capture reaches T3 with adb screencap's warning ahead of the PNG: T3 reports 0×0. */
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
@@ -623,6 +625,9 @@ const defaultAgentFeedback = Contracts.DEFAULT_SERVER_SETTINGS.agentFeedback.mod
 const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedbackOff);
 // T3 lists PR and CI tools only to a thread whose project is on a forge it reads.
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
+const hiddenWithoutSmartSidebarSignal = enabledWhen(
+  McpInvocationContext.hiddenWithoutSmartSidebarSignal,
+);
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -641,11 +646,13 @@ const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly forge?: boolean;
   readonly agentFeedback?: Contracts.AgentFeedbackMode;
+  readonly smartSidebarSignal?: boolean;
   readonly arm?: Arm;
 }) =>
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
+      (options.smartSidebarSignal === true || !hiddenWithoutSmartSidebarSignal.has(tool.name)) &&
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
@@ -780,6 +787,8 @@ export const buildBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    /** Martin's smart sidebar is on, so T3 lists `t3_awaiting_user`. */
+    readonly smartSidebarSignal?: boolean;
     readonly arm?: Arm;
   },
 ) => {
@@ -880,6 +889,8 @@ const buildCodexBase = (
     readonly browserAccess?: boolean;
     /** The Agent feedback mode: on, T3 lists its tools and its text includes the mode's line. */
     readonly agentFeedback?: Contracts.AgentFeedbackMode;
+    /** Martin's smart sidebar is on, so T3 lists `t3_awaiting_user`. */
+    readonly smartSidebarSignal?: boolean;
     readonly arm?: Arm;
   },
 ): Base => {
@@ -3624,6 +3635,7 @@ const main = Effect.gen(function* () {
     browserAccess: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = defaultAgentFeedback,
+    smartSidebarSignal = false,
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
@@ -3637,6 +3649,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              smartSidebarSignal,
               arm: flags.arm,
             }),
           ),
@@ -3652,6 +3665,7 @@ const main = Effect.gen(function* () {
               deviceAccess,
               browserAccess,
               agentFeedback,
+              smartSidebarSignal,
               arm: flags.arm,
             });
             return role === "native-subagent"
@@ -3663,14 +3677,15 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}`;
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.forge !== false}:${setup.world?.agentFeedback ?? defaultAgentFeedback}:${setup.world?.smartSidebarSignal === true}`;
   const base = yield* buildFor("top", true, true, true);
-  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}`, base]]);
+  const bases = new Map<string, Base>([[`top:true:true:true:${defaultAgentFeedback}:false`, base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const [role, device, browser, forge, feedback] = key.split(":") as [
+    const [role, device, browser, forge, feedback, smartSidebarSignal] = key.split(":") as [
       McpToolUseCase["setup"]["role"],
+      string,
       string,
       string,
       string,
@@ -3684,6 +3699,7 @@ const main = Effect.gen(function* () {
         browser === "true",
         forge === "true",
         feedback as Contracts.AgentFeedbackMode,
+        smartSidebarSignal === "true",
       ),
     );
   }

@@ -400,12 +400,8 @@ function firstPlainParagraph(body: string): string {
 
 const QUESTION_END = /\?[)\]"'”’»]*$/;
 
-/**
- * Whether a reply ends by asking the user: an options list, or a last line of prose that ends
- * with a question mark. Pass the end of a long reply; the start can be cut anywhere.
- */
-export function agentReportAsksUser(markdown: string): boolean {
-  if (parseAgentReport(stripReplyTags(markdown)).options.length > 0) return true;
+/** The last line of prose, outside code fences, with its markdown removed. */
+function lastProseLine(markdown: string): string | undefined {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   let inFence = false;
   for (let index = lines.length - 1; index >= 0; index--) {
@@ -422,9 +418,26 @@ export function agentReportAsksUser(markdown: string): boolean {
         .replace(LIST_MARK, "")
         .replace(/^\s*>\s?/, ""),
     );
-    if (text.length > 0) return QUESTION_END.test(text);
+    if (text.length > 0) return text;
   }
-  return false;
+  return undefined;
+}
+
+/**
+ * Whether a reply ends by asking the user: an options list, or a last line of prose that ends
+ * with a question mark. Pass the end of a long reply; the start can be cut anywhere.
+ */
+export function agentReportAsksUser(markdown: string): boolean {
+  if (parseAgentReport(stripReplyTags(markdown)).options.length > 0) return true;
+  const last = lastProseLine(markdown);
+  return last !== undefined && QUESTION_END.test(last);
+}
+
+const WAIT_LINE_START = /^(?:⏳|🐚)/u;
+
+/** Whether a reply ends on a wait line (an hourglass or shell sign), so its agent is still busy. */
+export function agentReportWaitsOnWork(markdown: string): boolean {
+  return WAIT_LINE_START.test(lastProseLine(markdown) ?? "");
 }
 
 /**

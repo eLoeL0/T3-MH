@@ -529,13 +529,22 @@ const SMART_FOLDER_SILENT_SUBAGENT_MS = 30 * 60_000;
 
 /**
  * Whether a closed smart folder still lists this thread. Busy threads hide. A thread held by
- * background work shows only when its last reply asks the user, or when none of that work is real:
- * a plain sleep, or a subagent silent for 30 minutes.
+ * background work shows only when its agent or its last reply asks the user, or when none of that
+ * work is real: a plain sleep, or a subagent silent for 30 minutes.
  */
 export function smartFolderShowsThread(thread: EnvironmentThreadShell, nowMs: number): boolean {
   const status = resolveThreadListStatus(thread);
   if (status === "working" || status === "preparing") return false;
-  if (status !== "waiting" || thread.latestReport?.asksUser === true) return true;
+  const report = thread.latestReport;
+  if (thread.awaitsUser === true || report?.asksUser === true) return true;
+  // The agent's last word says work it started still runs, even when T3 cannot see that work.
+  if (
+    report?.waitsOnWork === true &&
+    nowMs - Date.parse(report.at) < SMART_FOLDER_SILENT_SUBAGENT_MS
+  ) {
+    return false;
+  }
+  if (status !== "waiting") return true;
   const holding = thread.pendingBackgroundTasks.filter((task) =>
     backgroundWorkHoldsCompletion([task]),
   );

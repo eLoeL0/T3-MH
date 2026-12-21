@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { CommandId, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -7,7 +7,7 @@ import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
-import { readCaller } from "../../threadAccess.ts";
+import { dispatchFailure, readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
@@ -106,6 +106,28 @@ const handlers = {
                 });
           }),
         );
+    }),
+  ),
+  t3_awaiting_user: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const { threads, caller } = yield* readCaller();
+      const runId = caller?.activeRunId ?? caller?.latestRunId ?? null;
+      if (caller === undefined || runId === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This thread has no turn to mark.",
+        });
+      }
+      yield* threads
+        .dispatch({
+          type: "thread.awaiting-user.mark",
+          // One command per run: a repeated mark replays its receipt.
+          commandId: CommandId.make(`mcp:awaiting-user:${runId}`),
+          threadId: caller.id,
+          runId,
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return {};
     }),
   ),
   schedule_task: McpToolAccess.either(

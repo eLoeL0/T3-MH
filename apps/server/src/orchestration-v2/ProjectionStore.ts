@@ -126,7 +126,11 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
-import { agentReportAsksUser, summarizeAgentReport } from "@t3tools/shared/inbox";
+import {
+  agentReportAsksUser,
+  agentReportWaitsOnWork,
+  summarizeAgentReport,
+} from "@t3tools/shared/inbox";
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import {
   homeWidgetIdFromToolItem,
@@ -1903,11 +1907,11 @@ function threadReportOf(
   } | null,
 ): OrchestrationV2ThreadReport | null {
   if (message === null) return null;
+  const tail = message.tail ?? message.text.slice(-REPORT_TAIL_MAX_CHARS);
   return {
     ...summarizeAgentReport(message.text.slice(0, REPORT_SOURCE_MAX_CHARS)),
-    ...(agentReportAsksUser(message.tail ?? message.text.slice(-REPORT_TAIL_MAX_CHARS))
-      ? { asksUser: true as const }
-      : {}),
+    ...(agentReportAsksUser(tail) ? { asksUser: true as const } : {}),
+    ...(agentReportWaitsOnWork(tail) ? { waitsOnWork: true as const } : {}),
     at: message.at,
   };
 }
@@ -2610,6 +2614,7 @@ export function threadShellFromProjection(
     latestRunQuiet: latestRun != null && isQuietRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
     blockedOnThreadWait: deriveBlockedOnThreadWait({ activeRun, turnItems: projection.turnItems }),
+    awaitsUser: latestRun != null && projection.thread.awaitingUserRunId === latestRun.id,
     // Every run, silent and held ones too, as ThreadHandoff.start checks them.
     ...(projection.runs.some((run) =>
       ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some((status) => status === run.status),
@@ -2921,6 +2926,9 @@ function shellFromState(input: {
     latestRunQuiet: input.state.latestRunQuiet,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
+    awaitsUser:
+      input.state.latestRunId !== null &&
+      input.state.thread.awaitingUserRunId === input.state.latestRunId,
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
     activityRunStatus: input.state.activityRunStatus,
     activityRunStartedAt: input.state.activityRunStartedAt,

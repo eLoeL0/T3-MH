@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   agentReportAsksUser,
+  agentReportWaitsOnWork,
   compareInboxList,
   compareInboxQueue,
   INBOX_AGENT_BRIEF,
@@ -270,6 +271,26 @@ describe("agentReportAsksUser", () => {
     ["an empty reply", "", false],
   ])("reads %s", (_name, markdown, expected) => {
     expect(agentReportAsksUser(markdown)).toBe(expected);
+  });
+});
+
+describe("agentReportWaitsOnWork", () => {
+  it.each([
+    [
+      "an agent wait line",
+      "Started the build.\n\n⏳ **WAITING ON 1 OF 1 AGENTS** ⬜⬜ 0% · ⏳ build",
+      true,
+    ],
+    [
+      "a shell wait line",
+      "⏳ **ALL 4 AGENTS BACK** 🟩 100%\n🐚 **1 SHELL RUNNING** ⬜ 0% · ⏳ check",
+      true,
+    ],
+    ["a wait line above the end", "⏳ **WAITING ON 1 AGENT**\n\nDone, all merged.", false],
+    ["an hourglass inside a line", "Built it ⏳ then merged.", false],
+    ["an empty reply", "", false],
+  ])("reads %s", (_name, markdown, expected) => {
+    expect(agentReportWaitsOnWork(markdown)).toBe(expected);
   });
 });
 

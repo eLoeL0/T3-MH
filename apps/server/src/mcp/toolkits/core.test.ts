@@ -1000,6 +1000,54 @@ it.effect(
     ),
 );
 
+it.effect(
+  "t3_awaiting_user exists for agents and marks the caller's run only while the smart sidebar is on",
+  () => {
+    let threads: ThreadManagement.ThreadManagementService["Service"] | undefined;
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const withScope = <A, E, R>(effect: Effect.Effect<A, E, R>, smartSidebarSignal: boolean) =>
+        effect.pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            smartSidebarSignal,
+          }),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      const offered = (smartSidebarSignal: boolean) =>
+        withScope(
+          Effect.sync(() => McpInvocationContext.hiddenWithoutSmartSidebarSignal()),
+          smartSidebarSignal,
+        );
+      const mark = (smartSidebarSignal: boolean) =>
+        withScope(server.callTool({ name: "t3_awaiting_user", arguments: {} }), smartSidebarSignal);
+      const awaitsUser = Effect.suspend(() => threads!.getThreadShell(threadId)).pipe(
+        Effect.map((shell) => shell?.awaitsUser),
+      );
+
+      expect(yield* offered(false)).toBe(false);
+      expect(yield* Effect.flip(mark(false))).toMatchObject({ _tag: "InvalidParams" });
+      expect(yield* awaitsUser).toBe(false);
+
+      expect(yield* offered(true)).toBe(true);
+      expect((yield* mark(true)).isError).not.toBe(true);
+      expect(yield* awaitsUser).toBe(true);
+      // A second mark of the same run changes nothing and still succeeds.
+      expect((yield* mark(true)).isError).not.toBe(true);
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorServer({
+          seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+          wrapThreads: (real) => {
+            threads = real;
+            return {};
+          },
+        }),
+      ),
+    );
+  },
+);
+
 it.effect("discovers workflow stop targets and requires orchestration capability", () => {
   const workflowThreadId = ThreadId.make("workflow-parent");
   const shell = McpToolAccessTestkit.liveThreadShell(workflowThreadId);
