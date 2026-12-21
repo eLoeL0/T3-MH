@@ -176,6 +176,7 @@ const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
 const SIDEBAR_GROUPING_STYLE_LABELS = {
   default: msg({ context: "sidebar grouping option" })`Default`,
   martin: msg("Martin's sidebar grouping"),
+  martinSmart: msg("Martin's smart sidebar grouping"),
 };
 const isSidebarGroupingStyle = Schema.is(SidebarGroupingStyle);
 
@@ -2254,7 +2255,7 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           {...setting("sidebar-grouping")}
           devicePreference
-          description={gt`Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder.`}
+          description={gt`Martin's grouping puts threads in project folders as full-size cards. Drag a card to reorder it inside its folder. The smart version keeps threads that need you visible in a closed folder.`}
           resetAction={
             settings.sidebarGroupingStyle !== DEFAULT_UNIFIED_SETTINGS.sidebarGroupingStyle ? (
               <SettingResetButton
@@ -2274,7 +2275,7 @@ export function ThreadsSettingsPanel() {
                 if (!isSidebarGroupingStyle(value)) return;
                 // Martin's grouping replaces the Labs boring sidebar, so the two are never on together.
                 updateSettings(
-                  value === "martin"
+                  value !== "default"
                     ? { sidebarGroupingStyle: value, boringSidebarEnabled: false }
                     : { sidebarGroupingStyle: value },
                 );

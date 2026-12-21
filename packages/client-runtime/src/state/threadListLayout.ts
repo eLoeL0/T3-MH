@@ -485,6 +485,29 @@ export interface ThreadListProjectFolder {
   readonly canShowLess: boolean;
 }
 
+/** What one thread lights on a closed folder's dot; null when it is quiet. */
+export function projectFolderThreadDot(thread: ThreadListRowStatusInput): ProjectFolderDot | null {
+  const status = resolveThreadListRowStatus(thread);
+  switch (status) {
+    case "input":
+    case "action":
+    case "approval":
+    case "request":
+    case "limited":
+      return "attention";
+    case "failed":
+      return "failed";
+    case "working":
+    case "preparing":
+    case "waiting":
+      return "working";
+    case "ready":
+      return hasUnseenCompletion(thread) ? "unread" : null;
+    default:
+      return null;
+  }
+}
+
 export function resolveProjectFolderDot(
   threads: ReadonlyArray<ThreadListRowStatusInput>,
 ): ProjectFolderDot | null {
@@ -492,19 +515,11 @@ export function resolveProjectFolderDot(
   let hasUnread = false;
   let hasWorking = false;
   for (const thread of threads) {
-    const status = resolveThreadListRowStatus(thread);
-    if (
-      status === "input" ||
-      status === "action" ||
-      status === "approval" ||
-      status === "request" ||
-      status === "limited"
-    )
-      return "attention";
-    if (status === "failed") hasFailed = true;
-    else if (status === "ready" && hasUnseenCompletion(thread)) hasUnread = true;
-    else if (status === "working" || status === "preparing" || status === "waiting")
-      hasWorking = true;
+    const dot = projectFolderThreadDot(thread);
+    if (dot === "attention") return "attention";
+    if (dot === "failed") hasFailed = true;
+    else if (dot === "unread") hasUnread = true;
+    else if (dot === "working") hasWorking = true;
   }
   return hasFailed ? "failed" : hasWorking ? "working" : hasUnread ? "unread" : null;
 }

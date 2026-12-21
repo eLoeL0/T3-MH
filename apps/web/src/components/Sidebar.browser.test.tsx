@@ -896,6 +896,73 @@ describe("sidebar Martin's grouping", () => {
   });
 });
 
+describe("sidebar Martin's smart grouping", () => {
+  it("keeps threads that need the user in a closed folder and counts the working ones", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarGroupingStyle: "martinSmart",
+    });
+
+    const alpha = project("alpha");
+    const running = {
+      status: "running" as const,
+      providerName: "Codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      activeRunId: "turn-1" as never,
+      lastError: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const threads = [
+      { ...threadShell(alpha.id, 0), runtime: running },
+      { ...threadShell(alpha.id, 1), hasPendingUserInput: true },
+      threadShell(alpha.id, 2),
+    ];
+    const keys = threads.map((thread) =>
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+    );
+    vi.mocked(useProjects).mockReturnValue([alpha]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([alpha.environmentId]));
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    stack.defer(() => {
+      vi.mocked(useProjects).mockReset();
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useServerConfigEnvironmentIds).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+    const listedCards = () =>
+      Array.from(
+        screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-row-card"]'),
+        (card) => card.dataset.sidebarRow,
+      );
+    const folder = page.elementLocator(
+      screen.container.querySelector<HTMLElement>("[data-project-folder]")!,
+    );
+    await vi.waitFor(() => expect(listedCards()).toStrictEqual(keys));
+
+    await folder.click();
+    await vi.waitFor(() => expect(listedCards()).toStrictEqual([keys[1]]));
+    // The folder's count is the one working thread it hides, not all three hidden threads.
+    expect(screen.container.querySelector("[data-project-folder] .tabular-nums")?.textContent).toBe(
+      "1",
+    );
+  });
+});
+
 describe("sidebar thread click", () => {
   // regression: #40715 macOS counts quick clicks on different rows, so the next row got detail 2 and was ignored
   it("opens another thread when the click arrives with a double-click count", async () => {

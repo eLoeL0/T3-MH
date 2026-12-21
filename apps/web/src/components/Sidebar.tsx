@@ -43,6 +43,7 @@ import {
   filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
+  projectFolderThreadDot,
   resolveOlderSettledScopes,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -205,7 +206,10 @@ import { popOutThread } from "../threadPopoutActions";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
+  isThreadWoke,
+  resolveThreadLastVisitedAt,
   sidebarFolderExpansionKeys,
+  splitSmartClosedFolder,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
@@ -581,6 +585,8 @@ function useSidebarThreads(input: {
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
   // Martin's sidebar grouping: folders keep the saved order, as the grid freezes them.
   readonly manualFolderOrder: boolean;
+  // Martin's smart grouping: a closed folder still lists the threads that need the user.
+  readonly smartFolders: boolean;
 }) {
   const {
     projectScopeKey,
@@ -594,6 +600,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    smartFolders,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -628,6 +635,7 @@ function useSidebarThreads(input: {
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
+  const localLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
@@ -701,6 +709,32 @@ function useSidebarThreads(input: {
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
           );
+          if (collapsed && smartFolders) {
+            const now = new Date(snoozeWakeClock).toISOString();
+            const { shown, hiddenWorkingCount } = splitSmartClosedFolder(
+              folder.threads,
+              (thread) => {
+                const lastVisitedAt = resolveThreadLastVisitedAt(
+                  thread.lastVisitedAt,
+                  localLastVisitedAtById[threadShellKey(thread)],
+                );
+                return {
+                  dot: projectFolderThreadDot({ ...thread, lastVisitedAt }),
+                  keep:
+                    threadShellKey(thread) === routeRowThreadKey ||
+                    isThreadWoke(thread, lastVisitedAt, threadWokeAt(thread, { now })),
+                };
+              },
+            );
+            return {
+              group: folder.group,
+              collapsed,
+              threads: shown,
+              hiddenThreads: EMPTY_THREADS,
+              hiddenWorkingCount,
+              canShowLess: false,
+            };
+          }
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
           const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
@@ -717,6 +751,7 @@ function useSidebarThreads(input: {
                   ...routeThreadOnly(tail, routeRowThreadKey),
                 ],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
+            hiddenWorkingCount: null,
             canShowLess: showAll && hidden.length > 0,
           };
         });
@@ -1162,9 +1197,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const martinGrouping = useClientSettings(
-    (settings) => settings.sidebarGroupingStyle === "martin",
-  );
+  const groupingStyle = useClientSettings((settings) => settings.sidebarGroupingStyle);
+  const martinGrouping = groupingStyle !== "default";
   const folderSidebar =
     useClientSettings((settings) => settings.boringSidebarEnabled) || martinGrouping;
   const manualProjectOrder = useClientSettings(
@@ -1587,6 +1621,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
     manualFolderOrder: martinGrouping,
+    smartFolders: groupingStyle === "martinSmart",
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -4734,6 +4769,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               collapsed={folder.collapsed}
                               gridAvailable={!isMobile}
                               hiddenThreads={folder.hiddenThreads}
+                              hiddenWorkingCount={folder.hiddenWorkingCount}
                               onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
                               draggedProject={draggedProject}
                               onDropProject={dropProject}

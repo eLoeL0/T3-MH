@@ -591,7 +591,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "sidebar-grouping",
     title: msg("Sidebar grouping"),
     to: "/settings/threads",
-    searchTerms: [msg("Martin's project folders thread cards drag reorder manual order")],
+    searchTerms: [
+      msg(
+        "Martin's smart project folders thread cards drag reorder manual order needs you working",
+      ),
+    ],
   },
   {
     id: "boring-sidebar",

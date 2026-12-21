@@ -72,6 +72,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   /** False on mobile, where the session grid is off. */
   gridAvailable: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  /** Martin's smart grouping: working threads a closed folder hides. Null in other groupings. */
+  hiddenWorkingCount: number | null;
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
   onDropProject: (group: SidebarProjectSnapshot) => void;
@@ -110,7 +112,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  const hasCount = collapsed && hiddenThreads.length > 0;
+  // Martin's smart grouping counts only the working threads a closed folder hides.
+  const count = props.hiddenWorkingCount ?? hiddenThreads.length;
+  const hasCount = collapsed && count > 0;
   const router = useRouter();
   const presetId = useProjectPresetId(group.projectKey);
   const gridPresetId = props.gridAvailable ? presetId : null;
@@ -219,7 +223,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {hasCount ? (
             <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-              {hiddenThreads.length}
+              {count}
             </span>
           ) : null}
         </span>
