@@ -43,7 +43,7 @@ import {
   filterVisibleThreadListThreads,
   partitionThreadList,
   PROJECT_FOLDER_PREVIEW_COUNT,
-  projectFolderThreadDot,
+  resolveThreadListStatus,
   resolveOlderSettledScopes,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -538,6 +538,14 @@ function scrollSidebarToTop(content: HTMLElement | null) {
   content?.closest("[data-slot=scroll-area-viewport]")?.scrollTo({ top: 0 });
 }
 
+/** Sidebar space with no row or control under it, like a file manager's empty area. */
+function isSidebarEmptySpace(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("li, button, a, input, textarea, [role='button'], [role='menuitem']") === null
+  );
+}
+
 function threadShellKey(thread: Pick<SidebarThreadSummary, "environmentId" | "id">): string {
   return scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 }
@@ -706,12 +714,15 @@ function useSidebarThreads(input: {
             sidebarFolderExpansionKeys(folder.group),
           );
           if (collapsed && smartFolders) {
-            // Only working threads hide; the rest stay listed until they start working again.
-            const shown = folder.threads.filter(
-              (thread) =>
+            // Only threads whose own turn runs hide. Waiting on a subagent or background job is
+            // not working: the user may be the one who must act next.
+            const shown = folder.threads.filter((thread) => {
+              const status = resolveThreadListStatus(thread);
+              return (
                 threadShellKey(thread) === routeRowThreadKey ||
-                projectFolderThreadDot(thread) !== "working",
-            );
+                (status !== "working" && status !== "preparing")
+              );
+            });
             return {
               group: folder.group,
               collapsed,
@@ -1254,6 +1265,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const threadListRef = useRef<HTMLUListElement | null>(null);
   const searchResultsListRef = useRef<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
+  const emptySpacePressRef = useRef(false);
   const dragLabelOffsetRef = useRef(0);
   const dragCarriedRef = useRef<{ height: number; contentHeight: number } | null>(null);
   const listMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
@@ -4116,6 +4128,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
+        onPointerDown={(event) => {
+          emptySpacePressRef.current = isSidebarEmptySpace(event.target);
+        }}
+        onClick={(event) => {
+          // A press that starts on a row and ends here, like a drag, is not an empty-space click.
+          if (!emptySpacePressRef.current || !isSidebarEmptySpace(event.target)) return;
+          clearSelection();
+          if (isMobile) setOpenMobile(false);
+          void router
+            .navigate({ to: "/start" })
+            .then(() => openCommandPalette({ open: "new-thread-in" }));
+        }}
         className={cn(
           "min-h-full",
           // dnd-kit scrolls by the labels that open above the lifted row; a short list must have that room.
