@@ -4,7 +4,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
-import type { SessionPhase } from "../../types";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, MessageId, ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
@@ -39,7 +38,7 @@ interface TimelineRewindInput {
   readonly serverProjection: Pick<ThreadStructure, "checkpoints" | "checkpointScopes"> | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly timelineMessages: ReadonlyArray<ChatMessage>;
-  readonly phase: SessionPhase;
+  readonly isWorking: boolean;
   readonly isSendBusy: boolean;
   readonly isRevertingCheckpoint: boolean;
   readonly supportsConversationRollback: boolean;
@@ -65,7 +64,7 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     serverProjection,
     activeThread,
     timelineMessages,
-    phase,
+    isWorking,
     isSendBusy,
     isRevertingCheckpoint,
     supportsConversationRollback,
@@ -84,6 +83,9 @@ export function useTimelineRewind(input: TimelineRewindInput) {
   });
 
   const revertThreadCheckpoint = useOrchestrationCommand(threadEnvironment.revertCheckpoint, {
+    reportFailure: false,
+  });
+  const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
   const forkThreadFromRun = useAtomCommand(threadEnvironment.forkFromRun, {
@@ -126,7 +128,12 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       );
       return;
     }
-    if (phase === "running" || isSendBusy) {
+    // A send stays busy until its run starts. Only one the server has not placed in a run yet
+    // could land after the rewind.
+    if (
+      isSendBusy &&
+      timelineMessages.findLast((candidate) => candidate.role === "user")?.runId == null
+    ) {
       setThreadError(
         activeThread.id,
         m(msg("Interrupt the current turn before reverting checkpoints.")),
@@ -154,6 +161,15 @@ export function useTimelineRewind(input: TimelineRewindInput) {
       draftTarget: composerDraftTarget,
       composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
       createAssetUrl: createAttachmentAssetUrl,
+      stopThread: isWorking
+        ? async () => {
+            const result = await interruptThreadTurn({
+              environmentId,
+              input: { threadId: activeThread.id },
+            });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+          }
+        : undefined,
       revertThreadCheckpoint,
     });
     useComposerDraftStore.setState((store) => {
@@ -227,8 +243,12 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     });
   };
   const onForkFromRunStable = useStableCallback(onForkFromRun);
-  const onRevertTimelineTurn = (targetTurnCount: number, messageId: MessageId) => {
-    void onRevertToTurnCountStable(targetTurnCount, messageId);
+  const onRevertTimelineTurn = (
+    targetTurnCount: number,
+    messageId: MessageId,
+    restoreFiles?: boolean,
+  ) => {
+    void onRevertToTurnCountStable(targetTurnCount, messageId, restoreFiles);
   };
   const onRevertTimelineTurnStable = useStableCallback(onRevertTimelineTurn);
   return {

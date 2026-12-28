@@ -77,6 +77,7 @@ import {
   createLocalDispatchSnapshot,
   deriveLockedProvider,
   hasServerAcknowledgedLocalDispatch,
+  stopThreadUntilSettled,
   waitForRevertedMessage,
 } from "./ChatView.logic";
 
@@ -462,13 +463,22 @@ describe("waitForRevertedMessage", () => {
     } as unknown as ReturnType<typeof makeThreadProjectionFixture>;
     const state = Atom.make({ data: Option.some(projection) });
     vi.spyOn(environmentThreadDetails, "stateAtom").mockReturnValue(state as never);
-    return { state, projection };
+    const setLatestRun = (status: "running" | "interrupted") => {
+      const next = {
+        ...projection,
+        runs: projection.runs.map((run) => (run.ordinal === 4 ? { ...run, status } : run)),
+      };
+      appAtomRegistry.set(state, { data: Option.some(next) });
+    };
+    return { state, projection, setLatestRun };
   }
 
   afterEach(() => vi.restoreAllMocks());
 
   it("restores the rewound message's context and reply beside the existing draft", async () => {
-    const { state, projection } = projectionAtom();
+    const { state, projection, setLatestRun } = projectionAtom();
+    setLatestRun("running");
+    const stopThread = vi.fn(async () => setLatestRun("interrupted"));
     vi.spyOn(session, "readPreparedConnection").mockReturnValue({
       httpBaseUrl: "http://localhost",
     } as never);
@@ -550,7 +560,7 @@ describe("waitForRevertedMessage", () => {
       previewAnnotationContextReference(previewAnnotationFromRecord(annotation)),
     ]).trim();
 
-    const result = await rewindToMessage({
+    const input: Parameters<typeof rewindToMessage>[0] = {
       message: {
         id: messageId,
         role: "user",
@@ -602,7 +612,29 @@ describe("waitForRevertedMessage", () => {
         });
         return AsyncResult.success(undefined);
       },
+      stopThread,
+    };
+    // A rewind that cannot start leaves the agent running.
+    const refused = await rewindToMessage({ ...input, composerHasPendingAttachments: true });
+    expect(refused.error).not.toBeNull();
+    expect(stopThread).not.toHaveBeenCalled();
+
+    // A queued message that starts while the stop is on its way is not discarded.
+    const overtaken = await rewindToMessage({
+      ...input,
+      message: { ...input.message, attachments: [] },
+      stopThread: async () => {
+        const run = { ...projection.runs[3]!, id: RunId.make("run-5"), ordinal: 5 };
+        appAtomRegistry.set(state, {
+          data: Option.some({ ...projection, runs: [...projection.runs, run] }),
+        });
+      },
     });
+    expect(overtaken.error).toBe("The thread has changed. Select a message to rewind again.");
+    setLatestRun("running");
+
+    const result = await rewindToMessage(input);
+    expect(stopThread).toHaveBeenCalledOnce();
 
     const prompt = `${draftPrompt}\n\n${sentPrompt}`;
     expect(result).toEqual({ error: null, prompt });
@@ -617,6 +649,41 @@ describe("waitForRevertedMessage", () => {
       images: [{ id: "button", name: "preview-annotation-button.png" }],
       replyTo: reply,
     });
+  });
+
+  it("waits for the stopped run to settle", async () => {
+    vi.useFakeTimers();
+    try {
+      const { setLatestRun } = projectionAtom();
+      setLatestRun("running");
+      const settled = vi.fn();
+      const waiting = stopThreadUntilSettled(threadRef, async () => {}).then(settled);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).not.toHaveBeenCalled();
+
+      setLatestRun("interrupted");
+      await waiting;
+
+      setLatestRun("running");
+      const stuck = expect(
+        stopThreadUntilSettled(threadRef, async () => {}, 1_000),
+      ).rejects.toThrow("Failed to interrupt the current turn.");
+      await vi.advanceTimersByTimeAsync(1_000);
+      await stuck;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails a refused stop only while a run is live", async () => {
+    const { setLatestRun } = projectionAtom();
+    const refuse = async () => {
+      throw new Error("Nothing to stop.");
+    };
+    await expect(stopThreadUntilSettled(threadRef, refuse)).resolves.toBeUndefined();
+
+    setLatestRun("running");
+    await expect(stopThreadUntilSettled(threadRef, refuse)).rejects.toThrow("Nothing to stop.");
   });
 
   it("rejects with the projected reason when the rollback fails for good", async () => {

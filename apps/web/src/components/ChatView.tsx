@@ -3628,7 +3628,7 @@ export default function ChatView(props: ChatViewProps) {
       serverProjection,
       activeThread,
       timelineMessages,
-      phase,
+      isWorking,
       isSendBusy,
       isRevertingCheckpoint,
       supportsConversationRollback,
@@ -4485,6 +4485,7 @@ export default function ChatView(props: ChatViewProps) {
                     threadStartCheckpointAvailable={threadStartCheckpointAvailable}
                     availableRevertTurnCounts={availableRevertTurnCounts}
                     onRevertToTurnCount={onRevertTimelineTurnStable}
+                    canRevertFiles={activeThreadWorktreePath !== null}
                     onUseArtifactTemplate={insertArtifactTemplateStable}
                     onSendAppMessage={sendAppMessageStable}
                     isRevertingCheckpoint={isRevertingCheckpoint}

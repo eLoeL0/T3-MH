@@ -39,6 +39,7 @@ import {
   resolveAssistantMessageCopyState,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
+  type MessagesTimelineRowsInput,
 } from "./MessagesTimeline.logic";
 
 describe("resolveAssistantMessageCopyState", () => {
@@ -435,7 +436,7 @@ describe("deriveMessagesTimelineRows", () => {
       files: [{ path: "src/index.ts", kind: "modified", additions: 3, deletions: 1 }],
     };
 
-    const rows = deriveMessagesTimelineRows({
+    const input: MessagesTimelineRowsInput = {
       timelineEntries: [
         {
           id: "user-entry",
@@ -472,13 +473,39 @@ describe("deriveMessagesTimelineRows", () => {
       turnDiffSummaries: [checkpoint],
       supportsConversationRollback: true,
       threadStartCheckpointAvailable: true,
+    };
+
+    const userRow = (timelineEntries: MessagesTimelineRowsInput["timelineEntries"]) =>
+      deriveMessagesTimelineRows({ ...input, timelineEntries }).find(
+        (row) => row.kind === "message" && row.message.role === "user",
+      );
+    expect(userRow(input.timelineEntries)).toMatchObject({
+      revertTurnCount: 0,
+      editsDirectly: true,
     });
 
-    const userRow = rows.find(
-      (row): row is Extract<(typeof rows)[number], { kind: "message" }> =>
-        row.kind === "message" && row.message.role === "user",
-    );
-    expect(userRow?.revertTurnCount).toBe(0);
+    // A rewind would also discard a steer sent since, so the prompt asks first.
+    const steered = userRow([
+      ...input.timelineEntries,
+      {
+        id: "steer-entry",
+        kind: "message",
+        createdAt: "2026-01-01T00:00:10Z",
+        optimistic: true,
+        message: {
+          id: "steer-1" as never,
+          role: "user",
+          text: "Also this",
+          runId: null,
+          inputIntent: "steer",
+          createdAt: "2026-01-01T00:00:10Z",
+          updatedAt: "2026-01-01T00:00:10Z",
+          streaming: false,
+        },
+      },
+    ]);
+    expect(steered).toMatchObject({ revertTurnCount: 0 });
+    expect(steered).not.toHaveProperty("editsDirectly");
   });
 
   it.each([1])("folds %i completed activities after the terminal response", (count) => {

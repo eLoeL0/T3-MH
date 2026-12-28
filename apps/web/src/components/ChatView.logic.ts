@@ -1030,6 +1030,61 @@ export function getStartedThreadModelChangeBlockReason(
   };
 }
 
+const UNSETTLED_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
+
+export function latestStartedRunId(threadRef: ScopedThreadRef): RunId | null {
+  const projection = Option.getOrNull(
+    appAtomRegistry.get(environmentThreadDetails.stateAtom(threadRef)).data,
+  );
+  return projection?.runs.findLast((run) => run.status !== "queued")?.id ?? null;
+}
+
+/** Stops the thread and resolves once no run is live, so a rewind has a settled run to discard. */
+export function stopThreadUntilSettled(
+  threadRef: ScopedThreadRef,
+  stop: () => Promise<void>,
+  timeoutMs = 30_000,
+): Promise<void> {
+  const threadAtom = environmentThreadDetails.stateAtom(threadRef);
+  const isSettled = () => {
+    const projection = Option.getOrNull(appAtomRegistry.get(threadAtom).data);
+    return (
+      projection !== null && !projection.runs.some((run) => UNSETTLED_RUN_STATUSES.has(run.status))
+    );
+  };
+  return new Promise<void>((resolve, reject) => {
+    let finished = false;
+    let accepted = false;
+    let unsubscribe = () => {};
+    let timeout: ReturnType<typeof globalThis.setTimeout> | undefined;
+    const finish = (error?: unknown) => {
+      if (finished) return;
+      finished = true;
+      if (timeout !== undefined) globalThis.clearTimeout(timeout);
+      unsubscribe();
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    const inspect = () => {
+      if (accepted && isSettled()) finish();
+    };
+    unsubscribe = appAtomRegistry.subscribe(threadAtom, inspect);
+    timeout = globalThis.setTimeout(() => {
+      finish(translatableError(msg("Failed to interrupt the current turn.")));
+    }, timeoutMs);
+    Promise.resolve()
+      .then(stop)
+      .then(
+        () => {
+          accepted = true;
+          inspect();
+        },
+        // The run can end by itself first, which leaves nothing to stop.
+        (error: unknown) => finish(isSettled() ? undefined : error),
+      );
+  });
+}
+
 export async function waitForRevertedMessage(
   threadRef: ScopedThreadRef,
   turnCount: number,

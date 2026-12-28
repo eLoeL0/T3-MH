@@ -720,6 +720,8 @@ type MessagesTimelineRowContent =
       showAssistantCopyButton: boolean;
       assistantCopyStreaming: boolean;
       revertTurnCount?: number | undefined;
+      /** The newest user message: editing it discards no later prompt, so it needs no dialog. */
+      editsDirectly?: true;
       /** Another of your messages follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
       /** Another of your messages sits directly above, so the joined corners tighten. */
@@ -2035,6 +2037,10 @@ export function deriveMessagesTimelineRows(
     (entry.optimistic === true ||
       (entry.projectedItem?.item.status === "pending" && entry.message.runId === unsettledRunId)) &&
     timelineEntryIsSteer(entry);
+  // Read before pending steers are taken out: a rewind would discard those too.
+  const lastUserEntryId = input.timelineEntries.findLast(
+    (entry) => entry.kind === "message" && entry.message.role === "user",
+  )?.id;
   const pendingSteers = input.timelineEntries.filter(isPendingSteer);
   if (pendingSteers.length) {
     input = {
@@ -2062,7 +2068,6 @@ export function deriveMessagesTimelineRows(
         checkpoints: input.turnDiffSummaries,
         historyGaps: input.historyGaps,
         threadStartCheckpointAvailable: input.threadStartCheckpointAvailable === true,
-        unsettledRunId,
         availableRevertTurnCounts: input.availableRevertTurnCounts,
       })
     : new Map<MessageId, number>();
@@ -2913,6 +2918,11 @@ export function deriveMessagesTimelineRows(
       terminalAssistantMessageIds.has(timelineEntry.message.id) &&
       !assistantResponseStillInProgress;
 
+    const revertTurnCount =
+      timelineEntry.message.role === "user"
+        ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
+        : undefined;
+
     nextRows.push({
       kind: "message",
       id: timelineEntry.id,
@@ -2928,10 +2938,10 @@ export function deriveMessagesTimelineRows(
         embeddedResultRunIds.has(timelineEntry.message.runId),
       showAssistantCopyButton: showAssistantMeta,
       assistantCopyStreaming: timelineEntry.message.streaming || assistantResponseStillInProgress,
-      revertTurnCount:
-        timelineEntry.message.role === "user"
-          ? revertTurnCountByUserMessageId.get(timelineEntry.message.id)
-          : undefined,
+      revertTurnCount,
+      ...(revertTurnCount !== undefined && timelineEntry.id === lastUserEntryId
+        ? { editsDirectly: true as const }
+        : {}),
     });
   }
 
@@ -3579,6 +3589,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
         a.revertTurnCount === bm.revertTurnCount &&
+        a.editsDirectly === bm.editsDirectly &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer

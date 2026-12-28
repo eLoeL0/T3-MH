@@ -54,6 +54,7 @@ import {
   Redo2Icon,
   PencilIcon,
   LinkIcon,
+  Undo2Icon,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -596,7 +597,11 @@ function AutomationMessageRow({
             />
             <div className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
-                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+                <RevertUserMessageButton
+                  turnCount={revertTurnCount}
+                  messageId={row.message.id}
+                  editsDirectly={row.editsDirectly === true}
+                />
               )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
@@ -1148,7 +1153,11 @@ function UserTimelineRow({
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+          <RevertUserMessageButton
+            turnCount={revertTurnCount}
+            messageId={row.message.id}
+            editsDirectly={row.editsDirectly === true}
+          />
         )}
         {copyText && (
           <MessageCopyButton
@@ -1489,34 +1498,61 @@ function UserMessageDeliveryMarker({ row }: { row: Extract<TimelineRow, { kind: 
 function RevertUserMessageButton({
   turnCount,
   messageId,
+  editsDirectly,
 }: {
   turnCount: number;
   messageId: MessageId;
+  editsDirectly: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
   const activity = use(TimelineRowActivityCtx);
   const gt = useGT();
 
   return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          disabled={activity.isRevertingCheckpoint || activity.isWorking}
-          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId)}
-          aria-label={gt`Edit from here`}
-        />
-      }
-      label={
-        <>
-          <T>Edit from here</T>
-        </>
-      }
-    >
-      <PencilIcon className="size-3" />
-    </SharedTooltipTrigger>
+    <>
+      {editsDirectly && ctx.canRevertFiles ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              disabled={activity.isRevertingCheckpoint}
+              onClick={() => ctx.onRevertToTurnCount(turnCount, messageId)}
+            />
+          }
+          label={<T>Revert files too</T>}
+        >
+          <Undo2Icon className="size-3" />
+          <span className="sr-only">
+            <T>Revert files too</T>
+          </span>
+        </SharedTooltipTrigger>
+      ) : null}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={activity.isRevertingCheckpoint}
+            onClick={() =>
+              editsDirectly
+                ? ctx.onRevertToTurnCount(turnCount, messageId, false)
+                : ctx.onRevertToTurnCount(turnCount, messageId)
+            }
+            aria-label={gt`Edit from here`}
+          />
+        }
+        label={
+          <>
+            <T>Edit from here</T>
+          </>
+        }
+      >
+        <PencilIcon className="size-3" />
+      </SharedTooltipTrigger>
+    </>
   );
 }
 
