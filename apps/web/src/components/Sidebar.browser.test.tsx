@@ -949,6 +949,15 @@ describe("sidebar Martin's grouping", () => {
 
     // Measured before any drag: a cancelled drag leaves rows mid-transition for a while.
     const rects = keys.map((_, index) => cardAt(index).getBoundingClientRect());
+
+    // A click in empty space closes the thread, so no pixel between two rows may miss them.
+    const missed: number[] = [];
+    for (let y = Math.ceil(rects[0]!.top) + 20; y < rects[2]!.bottom - 20; y++) {
+      const hit = document.elementFromPoint(rects[0]!.x + rects[0]!.width / 2, y + 0.5);
+      if (!hit?.closest("[data-sidebar-row]")) missed.push(y - rects[0]!.top);
+    }
+    expect(missed).toStrictEqual([]);
+
     const drag = async (from: number, to: number) => {
       const start = rects[from]!;
       const end = rects[to]!;

@@ -308,6 +308,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
+  isOnFolderGap,
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
   ProjectFolderRail,
@@ -458,7 +459,7 @@ const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
-  "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
+  "relative flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 before:absolute before:inset-x-0 before:-top-px before:h-px text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
@@ -2672,16 +2673,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return resolveSidebarDividerAnchor(rows, y);
   };
   const handleThreadListContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (
-      event.defaultPrevented ||
-      isSearchingThreads ||
-      (event.target instanceof Element &&
-        event.target.closest(
-          "a, button, input, textarea, li[data-thread-item], [data-sidebar-row]",
-        ))
-    ) {
-      return;
-    }
+    if (event.defaultPrevented || isSearchingThreads) return;
+    const row =
+      event.target instanceof Element
+        ? event.target.closest(
+            "a, button, input, textarea, li[data-thread-item], [data-sidebar-row]",
+          )
+        : null;
+    if (row && !isOnFolderGap(row, event.clientY)) return;
     const api = readLocalApi();
     if (!api) return;
     event.preventDefault();

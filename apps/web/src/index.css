@@ -461,6 +461,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Invisible borders over a sidebar card's padding and the list's 1px gap, so clicks between two cards
+   reach a card. In px, since borders round and the row must keep its height at any font size. The
+   radius grows by the border, which keeps the visible corners round. */
+@utility sidebar-card-hit-area {
+  margin-block: -4px;
+  border-block: 4px solid transparent;
+  border-radius: var(--radius-md) / calc(var(--radius-md) + 4px);
+  background-clip: padding-box;
+}
+
 /* The bright copy of a breathing count: a soft glow of its own colour. */
 @utility count-glow {
   text-shadow: 0 0 6px color-mix(in oklab, currentColor 55%, transparent);

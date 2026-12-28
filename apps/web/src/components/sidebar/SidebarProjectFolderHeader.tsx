@@ -45,6 +45,12 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
+/** Whether a pointer is on the invisible strip above a folder's row, not on the row itself. */
+export function isOnFolderGap(row: Element, clientY: number) {
+  const above = row.getBoundingClientRect().top - clientY;
+  return above > 0 && above <= 12;
+}
+
 /**
  * Martin's grouping: the line under the folder's icon, down the left of its rows. Each row draws
  * its own piece over its full height, so the row overlaps the 1px list gap above it.
@@ -163,6 +169,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           gridPresetId === null ? props.onToggle(group) : activatePreset(router, gridPresetId)
         }
         onContextMenu={(event) => {
+          // The strip above the row still opens the list's own menu, which adds a line there.
+          if (isOnFolderGap(event.currentTarget, event.clientY)) return;
           event.preventDefault();
           props.onContextMenu(
             group,
@@ -170,7 +178,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        // The strip covers the margin and the list gap above, so clicks between projects land here.
+        className="relative flex h-8 w-full cursor-pointer before:absolute before:inset-x-0 before:-top-2.25 before:h-2.25 group-first/project-folder:before:hidden [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
         <ProjectFavicon
           project={group}
