@@ -17,14 +17,19 @@ test(
 
     await t3.open(thread);
     const composer = screen.getByRole("textbox");
-    await composer.pressSequentially("Review the changes");
-    await browser.keyboard.press("Enter");
-
-    // The seeded message came from the CLI, so only the message sent here offers Edit from here.
+    // The seeded message came from the CLI, so only the messages sent here offer Edit from here.
     const editFromHere = screen.getByRole("button", "Editar a partir daqui");
-    await expect(editFromHere).toHaveCount(1, { timeout: 60_000 });
-    await expect(editFromHere).toBeEnabled({ timeout: 60_000 });
-    await editFromHere.tap();
+    // The newest message skips the dialog, so a second one makes the first ask.
+    for (const [index, text] of ["Review the changes", "Check the tests"].entries()) {
+      await composer.pressSequentially(text);
+      await browser.keyboard.press("Enter");
+      await expect(editFromHere).toHaveCount(index + 1, { timeout: 60_000 });
+      // Sent while the agent works, the second message would steer the first one's turn.
+      await expect(screen.getByRole("button", "Parar a geração")).toHaveCount(0, {
+        timeout: 60_000,
+      });
+    }
+    await editFromHere.first().tap();
     await screen.getByText("Editar a partir daqui?", { exact: true }).waitFor();
     // Measure and capture the settled dialog, not its entrance animation.
     await browser.evaluate(() => {

@@ -51,6 +51,7 @@ import {
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 
+import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
@@ -227,9 +228,9 @@ import {
   readClaudeInChromeDefaultEnabled,
 } from "../../provider/Drivers/ClaudeChrome.ts";
 import {
+  claudeSkillSteerText,
   hasClaudeSkillMention,
   planClaudeSkillDispatch,
-  steerInvokesClaudeSkill,
   type ClaudeSkillTarget,
 } from "../../provider/Drivers/ClaudeSkillDispatch.ts";
 import {
@@ -385,7 +386,7 @@ function claudePromptCacheTtlMs(
 // getContextUsage reports a 150,000 window as a 117,000 threshold, for every catalog model.
 const CLAUDE_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
 
-// A /compact of a large session takes minutes; one still running after this is stuck.
+// Copying or compacting a large session can take minutes; either one still running after this is stuck.
 const CLAUDE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
 // Claude Code's isEnvTruthy.
@@ -521,6 +522,14 @@ const CLAUDE_ROOT_REFUSAL =
   "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 // Claude Code's answer to a --resume whose session store is gone, as a result error and on stderr.
 const CLAUDE_CONVERSATION_NOT_FOUND = "No conversation found with session ID:";
+// A launch wrapper that rotates accounts refuses before Claude Code runs, so its stderr is the
+// only sign of the limit. Quota wording without a refusal can come from a hook or an MCP server.
+const CLAUDE_LAUNCH_QUOTA_REFUSAL =
+  /^(?=.*\brefus(?:ed|es|ing) to (?:launch|run|start)\b).*(?:\bno (?:other )?accounts? (?:has|have) room under\b.*\bthreshold\b|\b(?:quota|(?:usage|rate) limits?)\b.*\b(?:exhausted|exceeded|reached)\b)/im;
+const CLAUDE_LAUNCH_SIGN_IN_NEEDED =
+  /\bre-?login\b|\bno credentials\b|\bnot (?:logged|signed) in\b|\b(?:login|token) expired\b|\bunauthori[sz]ed\b/i;
+const CLAUDE_LAUNCH_QUOTA_RESET =
+  /\bresets (?:at )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))/gi;
 // Startup failures Claude Code always reports as a result, so they keep being handled as one. It
 // reports the others only when CLAUDE_CODE_STARTUP_FAILURE_RESULTS asks, and those stay process exits.
 const CLAUDE_UNREQUESTED_STARTUP_RESULTS: ReadonlySet<string> = new Set([
@@ -952,6 +961,19 @@ export class ClaudeCodeStartupExitError extends Schema.TaggedError<ClaudeCodeSta
   }
 }
 
+/** `failure.ts` reads `resetAt` and reports this error as a usage limit. */
+export class ClaudeCodeLaunchQuotaError extends Schema.TaggedError<ClaudeCodeLaunchQuotaError>()(
+  "ClaudeCodeLaunchQuotaError",
+  {
+    resetAt: Schema.NullOr(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Claude Code did not start because its launch command reported that no usage is left. Try again after the limit resets.";
+  }
+}
+
 class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegistrationTimeoutError>()(
   "ClaudeMcpRegistrationTimeoutError",
   { phase: Schema.Literals(["initialize", "setMcpServers"]) },
@@ -1052,6 +1074,22 @@ function claudeProcessExit(
     typeof telemetryMessage === "string"
     ? { status: telemetryMessage, code: errorClass }
     : undefined;
+}
+
+/** The quota refusal in a launch command's stderr, with the soonest reset still ahead of `now`. */
+function claudeLaunchQuotaRefusal(
+  stderr: string,
+  now: DateTime.Utc,
+): { readonly resetAt: string | null } | undefined {
+  if (!CLAUDE_LAUNCH_QUOTA_REFUSAL.test(stderr)) return undefined;
+  const resets = Array.from(stderr.matchAll(CLAUDE_LAUNCH_QUOTA_RESET), ([, reset]) =>
+    Date.parse(reset!),
+  ).filter((reset) => reset > DateTime.toEpochMillis(now));
+  if (resets.length > 0) {
+    return { resetAt: DateTime.formatIso(DateTime.makeUnsafe(Math.min(...resets))) };
+  }
+  // Waiting does not fix a login, so an undated refusal that asks for one stays a process exit.
+  return CLAUDE_LAUNCH_SIGN_IN_NEEDED.test(stderr) ? undefined : { resetAt: null };
 }
 
 function claudeProcessExitFailure(
@@ -1699,6 +1737,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
     | ForkSessionOptions
     | (GetSubagentMessagesOptions & { readonly agentId: string });
   readonly environment: NodeJS.ProcessEnv;
+  readonly timeout?: Duration.Input;
 }) {
   const path = yield* Path.Path;
   const fromSource = import.meta.url.endsWith(".ts");
@@ -1729,7 +1768,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
     ),
     // Complete session histories have no status-probe size limit; stderr stays bounded.
     input.method === "forkSession" ? undefined : { maxStdoutBytes: Number.POSITIVE_INFINITY },
-  ).pipe(Effect.timeout("30 seconds"));
+  ).pipe(Effect.timeout(input.timeout ?? "30 seconds"));
   if (result.code !== 0) {
     return yield* new ClaudeAgentSdkQueryRunnerError({
       method: input.method,
@@ -2055,7 +2094,7 @@ export const makeClaudeQueryRunner = (
               runFork(stopper.stop(sigkill, startedStdio ? "2 seconds" : undefined));
             };
       // Only a CLI that fails before its first message explains itself on
-      // stderr. The known root refusal becomes a curated failure; any other
+      // stderr. The root and quota refusals become curated failures; any other
       // stderr can hold private text, so it stays out of turn failures.
       let stderrTail = "";
       let stderrClosed: Promise<void> = Promise.resolve();
@@ -2384,22 +2423,30 @@ export const makeClaudeQueryRunner = (
                     stderr: stderrTail,
                   });
                 }
+                const quotaRefusal =
+                  startupFailure === undefined &&
+                  !answered &&
+                  claudeProcessExit(cause)?.code === "process_exited_nonzero"
+                    ? claudeLaunchQuotaRefusal(stderrTail, yield* DateTime.now)
+                    : undefined;
                 return yield* queryRunnerError(
                   refusedRoot
                     ? new ClaudeCodeRootRefusalError({ cause })
                     : conversationMissing ||
                         (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
                       ? new ClaudeConversationNotFoundError({ cause })
-                      : startupExit !== undefined
-                        ? new ClaudeCodeStartupExitError({
-                            status: startupExit.status,
-                            guidance: providerProcessExitGuidance(
-                              `${stderrTail}\n${startupFailure ?? ""}`,
-                              startupFailure,
-                            ),
-                            cause,
-                          })
-                        : cause,
+                      : quotaRefusal !== undefined
+                        ? new ClaudeCodeLaunchQuotaError({ ...quotaRefusal, cause })
+                        : startupExit !== undefined
+                          ? new ClaudeCodeStartupExitError({
+                              status: startupExit.status,
+                              guidance: providerProcessExitGuidance(
+                                `${stderrTail}\n${startupFailure ?? ""}`,
+                                startupFailure,
+                              ),
+                              cause,
+                            })
+                          : cause,
                   "fromAsyncIterable",
                 );
               }),
@@ -3355,6 +3402,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__orchestrator_capabilities",
   "mcp__t3-code__list_scheduled_tasks",
   "mcp__t3-code__t3_background_wait",
+  "mcp__t3-code__t3_awaiting_user",
   "mcp__t3-code__t3_thread_list",
   "mcp__t3-code__t3_thread_wait",
   "mcp__t3-code__t3_worktree_status",
@@ -7584,8 +7632,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     planSelectionTransition: Effect.fn("ClaudeAdapter.planSelectionTransition")(function () {
       return Effect.succeed(turnScopedSelectionTransition());
     }),
-    // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
-    // so a steer naming one would sit unread until the running turn ends.
     needsOwnTurn: Effect.fn("ClaudeAdapter.needsOwnTurn")(function ({
       text,
       providerThreadId,
@@ -7594,7 +7640,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       readonly providerThreadId: string;
     }) {
       const skills = runningTurnSkills.get(providerThreadId)?.skills;
-      return Effect.succeed(skills !== undefined && steerInvokesClaudeSkill(text, skills));
+      return Effect.succeed(
+        skills !== undefined && claudeSkillSteerText(text, skills) === undefined,
+      );
     }),
     openSession: Effect.fn("ClaudeAdapter.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterOpenSessionInput) {
@@ -18459,17 +18507,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 detail: `Claude provider turn ${turnInput.providerTurnId} is not the active turn.`,
               });
             }
-            // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
-            // so a steer naming one would sit unread until this turn ends. Declining runs it next.
-            if (hasClaudeSkillMention(turnInput.message.text)) {
-              const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
-              if (steerInvokesClaudeSkill(turnInput.message.text, skills)) {
-                return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
-                  driver: CLAUDE_PROVIDER,
-                  providerThreadId: turnInput.providerThread.id,
-                  providerTurnId: turnInput.providerTurnId,
-                });
-              }
+            // Read again rather than from `runningTurnSkills`: a skill can become user-only mid-turn.
+            const skills = hasClaudeSkillMention(
+              userTextOfExpandedCitations(turnInput.message.text),
+            )
+              ? yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd)
+              : undefined;
+            if (skills && claudeSkillSteerText(turnInput.message.text, skills) === undefined) {
+              return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
+                driver: CLAUDE_PROVIDER,
+                providerThreadId: turnInput.providerThread.id,
+                providerTurnId: turnInput.providerTurnId,
+              });
             }
             // Claude echoes this uuid once it accepts the steer.
             const steerUuid = yield* random.uuidV4().pipe(
@@ -18518,8 +18567,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 )
               ).promptEffort,
             );
+            const steerText = (skills && claudeSkillSteerText(promptText, skills)) ?? promptText;
             const prompt = yield* makeClaudeUserMessageWithAttachments({
-              text: promptText,
+              text: steerText,
               attachments: turnInput.message.attachments,
               // "now" can interrupt a reply or a tool that cannot move to the background.
               priority: "next",
@@ -18532,10 +18582,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               Effect.provideService(Path.Path, path),
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
-            // A second slash in the first word identifies a path, so send it literally.
-            const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
-              ? { ...prompt, client_composed: true }
-              : prompt;
+            // A path (a second slash in the first word) or an opening skill goes literally instead.
+            const opensWithSkill =
+              steerText.trimStart().startsWith("/") && !promptText.trimStart().startsWith("/");
+            const steerMessage: SDKUserMessage =
+              opensWithSkill || /^\/[^\s/]*\//u.test(promptText)
+                ? { ...prompt, client_composed: true }
+                : prompt;
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
             const appContext = turnInput.appContext ?? [];
             const seenAppContext =
@@ -19075,17 +19128,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               yield* fileSystem
                 .symlink(source.path, linkedSource)
                 .pipe(Effect.catch(() => fileSystem.link(source.path, linkedSource)));
-              const { sessionId } = yield* queryRunner.forkSession({
-                sessionId: sourceNativeThreadId,
-                options: {
-                  upToMessageId: cutPoint,
-                  title: CLAUDE_COMPACTION_TITLE,
-                  readHead: false,
-                },
-                environment: { ...adapterOptions.environment, CLAUDE_CONFIG_DIR: home },
-                threadId,
-                providerSessionId: input.providerSessionId,
-              });
+              const { sessionId } = yield* queryRunner
+                .forkSession({
+                  sessionId: sourceNativeThreadId,
+                  options: {
+                    upToMessageId: cutPoint,
+                    title: CLAUDE_COMPACTION_TITLE,
+                    readHead: false,
+                  },
+                  environment: { ...adapterOptions.environment, CLAUDE_CONFIG_DIR: home },
+                  timeout: CLAUDE_BACKGROUND_COMPACTION_TIMEOUT,
+                  threadId,
+                  providerSessionId: input.providerSessionId,
+                })
+                .pipe(Effect.forkScoped, Effect.flatMap(Fiber.join), scopedInSession);
               const copyName = `${sessionId}.jsonl`;
               // Unlike a rename, a link never replaces a file that is already there.
               return yield* Effect.acquireRelease(

@@ -40,7 +40,9 @@ import {
   cloneComposerImageForRetry,
   type ComposerSendSnapshot,
   readFileAsDataUrl,
+  latestStartedRunId,
   prepareRevertedMessageAttachments,
+  stopThreadUntilSettled,
   waitForRevertedMessage,
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
@@ -193,6 +195,8 @@ export async function rewindToMessage(input: {
   readonly createAssetUrl: Parameters<
     typeof prepareRevertedMessageAttachments
   >[0]["createAssetUrl"];
+  /** Set while the thread works. */
+  readonly stopThread?: (() => Promise<void>) | undefined;
   readonly revertThreadCheckpoint: (value: {
     environmentId: EnvironmentId;
     input: {
@@ -210,6 +214,7 @@ export async function rewindToMessage(input: {
 > {
   const m = await getMessages();
   const { message, environmentId, draftTarget } = input;
+  const latestRunId = latestStartedRunId(input.routeThreadRef);
   try {
     if (input.composerHasPendingAttachments) {
       throw new Error(m(msg("Wait for attachments to finish preparing before rewinding.")));
@@ -231,6 +236,12 @@ export async function rewindToMessage(input: {
       throw new Error(
         m(msg("Make room for this message's attachments in the composer before rewinding.")),
       );
+    }
+    // Last of the checks, so a rewind that cannot start leaves the agent running.
+    if (input.stopThread) await stopThreadUntilSettled(input.routeThreadRef, input.stopThread);
+    // The run can end before the stop lands, which starts the next queued message.
+    if (latestStartedRunId(input.routeThreadRef) !== latestRunId) {
+      throw new Error(m(msg("The thread has changed. Select a message to rewind again.")));
     }
     const commandId = CommandId.make(randomUUID());
     const unrestored = await waitForRevertedMessage(

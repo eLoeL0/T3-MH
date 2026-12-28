@@ -294,11 +294,12 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
 
-it("opens Edit on the first destination prompt and only offers a conversation rewind", async () => {
+it("edits the newest prompt at once and asks before an older one", async () => {
   const props = baseProps();
   const runs = ["failed", "destination", "later"].map((id) => RunId.make(id));
   const entries = runs.map((runId) => message(runId, { runId, inputIntent: "turn_start" }, runId));
   const onConfirm = vi.fn();
+  const onRevert = vi.fn();
   const capturedAt = DateTime.makeUnsafe(CREATED_AT);
   const projection = {
     checkpointScopes: [],
@@ -325,11 +326,17 @@ it("opens Edit on the first destination prompt and only offers a conversation re
       <MessagesTimeline
         {...props}
         timelineEntries={entries}
+        isWorking
+        runningRunId={runs[2]!}
         supportsConversationRollback
+        canRevertFiles
         availableRevertTurnCounts={new Map(runs.map((id, index) => [id, index + 1]))}
-        onRevertToTurnCount={(turnCount, messageId) =>
-          openRevertConfirm(props.routeThreadKey, { turnCount, messageId })
-        }
+        onRevertToTurnCount={(turnCount, messageId, restoreFiles) => {
+          onRevert(turnCount, messageId, restoreFiles);
+          if (restoreFiles === undefined) {
+            openRevertConfirm(props.routeThreadKey, { turnCount, messageId });
+          }
+        }}
       />
       <RevertConfirmHost
         threadKey={props.routeThreadKey}
@@ -342,10 +349,20 @@ it("opens Edit on the first destination prompt and only offers a conversation re
     </RegistryContext>,
   );
   const edits = screen.getByRole("button", { name: "Edit from here" });
-  await expect.element(edits.nth(1)).toBeEnabled();
+  const dialog = page.getByRole("alertdialog");
+  await edits.nth(1).click();
+  expect(onRevert).toHaveBeenLastCalledWith(2, MessageId.make("later"), false);
+  await expect.element(dialog).not.toBeInTheDocument();
+
+  // Only the newest prompt skips the dialog, so only it needs its own way there.
+  await screen.getByRole("button", { name: "Revert files too" }).click();
+  expect(onRevert).toHaveBeenLastCalledWith(2, MessageId.make("later"), undefined);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+
   await edits.first().click();
-  await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
-  await page.getByRole("button", { name: "Revert and keep changes" }).click();
+  await expect.element(dialog.getByRole("button", { name: "Revert files too" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Revert and keep changes" }).click();
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
 });
 

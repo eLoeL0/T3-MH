@@ -94,7 +94,9 @@ After a turn completes, the empty composer shows a predicted next message (tab c
 
 ## Edit an earlier prompt
 
-On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer:
+On web and desktop, select **Edit from here** under a sent message to rewind the conversation to before that message and return it to the composer. If the agent is still working, this stops it first.
+
+Your latest message returns at once and files stay as they are. In worktree threads, select **Revert files too** beside it to choose what happens to files. Earlier messages always ask:
 
 - **Revert and keep changes**: Rewinds the conversation only.
 - **Revert files too**: Restores workspace files to the checkpoint before that message (including your own edits). Only available for worktree threads when no other thread or active session shares that directory.

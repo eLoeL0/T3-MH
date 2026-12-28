@@ -3169,15 +3169,15 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
           : [expectedImage, expectedDoc, textBlock];
         assert.deepEqual(h.claude.offers()[0]?.message.content, expectedContent);
 
-        const steerResult = h.steerTurn(turn, prompt, { attachments: [image, document] });
-        if (prompt.includes("$implement")) {
-          assert.equal((yield* Effect.flip(steerResult))._tag, "ProviderAdapterSteerDeclinedError");
-          assert.lengthOf(h.claude.offers(), 1);
-          return;
-        }
-        yield* steerResult;
+        yield* h.steerTurn(turn, prompt, { attachments: [image, document] });
         assert.equal(h.claude.offers()[1]?.priority, "next");
-        assert.deepEqual(h.claude.offers()[1]?.message.content, expectedContent);
+        // A steered skill stays inline: a trailing command block would wait for the turn to end.
+        assert.deepEqual(h.claude.offers()[1]?.message.content, [
+          expectedImage,
+          expectedDoc,
+          textBlock,
+        ]);
+        if (prompt.includes("$implement")) return;
 
         // PDF validation & fallback matrix on steer
         for (const scenario of [
@@ -4549,25 +4549,29 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
-  // regression: #48542 #34393 installed skills decline steering and ignore handoff history
+  // regression: #48542 #34393 a steered skill is read mid-turn, and handoff history runs none
   it.effect(
-    "declines steering an installed skill and ignores skills inside inline handoff history",
+    "steers a skill Claude can load, declines a user-only one, and ignores skills inside inline handoff history",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const homePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-skill-steer-" });
-        for (const name of ["full-send", "review"]) {
+        const writeSkill = Effect.fnUntraced(function* (name: string, userOnly: boolean) {
           const dir = path.join(homePath, "skills", name);
           yield* fs.makeDirectory(dir, { recursive: true });
           yield* fs.writeFileString(
             path.join(dir, "SKILL.md"),
-            `---\nname: ${name}\n---\nShip it.\n`,
+            `---\nname: ${name}\ndisable-model-invocation: ${userOnly}\n---\nShip $ARGUMENTS at !\`git rev-parse HEAD\`.\n`,
           );
-        }
+        });
+        yield* writeSkill("full-send", false);
+        yield* writeSkill("review", false);
+        yield* writeSkill("deploy", true);
         const h = yield* makeClaudeHarness({
           settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
           runtimePolicy: { cwd: homePath },
+          modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION,
         });
         const history = "Context handoff:\n[Historical user; user_message]\n$review the diff";
         const text = withInlineContext(history, "Start the long task.");
@@ -4584,42 +4588,84 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
 
         const needsOwnTurn = (prompt: string) =>
           h.adapter.needsOwnTurn!({ text: prompt, providerThreadId: h.providerThread.id });
-        assert.isTrue(yield* needsOwnTurn("then fix it with $full-send . Ask it"));
+        for (const prompt of [
+          "$deploy staging",
+          "$full-send then $deploy staging",
+          "/compact then $full-send",
+        ]) {
+          assert.isTrue(yield* needsOwnTurn(prompt), prompt);
+          const declined = yield* h.steerTurn(turn, prompt).pipe(Effect.flip);
+          assert.equal(declined._tag, "ProviderAdapterSteerDeclinedError", prompt);
+        }
+        assert.lengthOf(h.claude.offers(), 1);
+        assert.isFalse(yield* needsOwnTurn("$full-send"));
         assert.isFalse(yield* needsOwnTurn("also check $HOME/cache and $unknown-skill"));
 
-        const declined = yield* h
-          .steerTurn(turn, "then fix it with $full-send . Ask it")
-          .pipe(Effect.flip);
-        assert.equal(declined._tag, "ProviderAdapterSteerDeclinedError");
-        assert.lengthOf(h.claude.offers(), 1);
+        // The declined message is requeued as its own turn, where Claude expands it natively.
+        yield* h.finishTurn();
+        const next = yield* h.startTurn("$deploy staging");
+        assert.deepEqual(h.claude.offers()[1]?.message.content, [
+          { type: "text", text: "/deploy staging" },
+        ]);
 
-        yield* h.steerTurn(turn, "also check $HOME/cache and $unknown-skill");
-        assert.equal(h.claude.offers()[1]?.priority, "next");
+        yield* h.steerTurn(next, "$full-send");
+        yield* h.steerTurn(next, "then fix it with $full-send . Ask it");
+        yield* h.steerTurn(next, "also check $HOME/cache and $unknown-skill");
+        // Claude Code holds an opening `/name` until the turn ends unless it is client composed.
+        assert.deepEqual(
+          h.claude
+            .offers()
+            .slice(2)
+            .map((offer) => [offer.message.content, offer.priority, offer.client_composed]),
+          [
+            ["/full-send", "next", true],
+            ["then fix it with /full-send . Ask it", "next", undefined],
+            ["also check $HOME/cache and $unknown-skill", "next", undefined],
+          ],
+        );
 
-        const cite = (comment: string) =>
+        const cite = (comment: string, quoted = "$deploy") =>
           expandAssistantCitationsForProvider(
             serializeAssistantCitation({
               version: 1,
               environmentId: EnvironmentId.make("environment-1"),
               threadId: ThreadId.make("thread-1"),
               messageId: MessageId.make("message-1"),
-              text: "My attempt to invoke $review was blocked.",
+              text: `My attempt to invoke ${quoted} was blocked.`,
               start: 0,
-              end: 41,
-              prefix: "Use $review now. ",
-              suffix: " Then $review again.",
+              end: 34 + quoted.length,
+              prefix: `Use ${quoted} now. `,
+              suffix: ` Then ${quoted} again.`,
               comment,
             }),
           );
-        const invoking = cite("then run $full-send on it");
-        assert.isTrue(yield* needsOwnTurn(invoking));
-        const declinedComment = yield* h.steerTurn(turn, invoking).pipe(Effect.flip);
-        assert.equal(declinedComment._tag, "ProviderAdapterSteerDeclinedError");
+        // Only the user's own words invoke a skill, whatever the quote names.
+        for (const prompt of [cite("then run $deploy on it"), cite("$deploy staging", "it")]) {
+          assert.isTrue(yield* needsOwnTurn(prompt), prompt);
+          const declined = yield* h.steerTurn(next, prompt).pipe(Effect.flip);
+          assert.equal(declined._tag, "ProviderAdapterSteerDeclinedError", prompt);
+        }
+        const quoting = cite("Why was it blocked?", "$full-send");
+        for (const [prompt, steered] of [
+          [cite("$full-send staging", "it"), cite("/full-send staging", "it")],
+          [
+            cite('Say "hi"\nif a < b && c > d \\ $full-send', "$full-send"),
+            cite('Say "hi"\nif a < b && c > d \\ /full-send', "$full-send"),
+          ],
+          [`$full-send on ${quoting}`, `/full-send on ${quoting}`],
+          [quoting, quoting],
+        ] as const) {
+          assert.isFalse(yield* needsOwnTurn(prompt));
+          yield* h.steerTurn(next, prompt);
+          assert.equal(h.claude.offers().at(-1)?.message.content, steered);
+        }
 
-        const quoting = cite("Why was it blocked?");
-        assert.isFalse(yield* needsOwnTurn(quoting));
-        yield* h.steerTurn(turn, quoting);
-        assert.lengthOf(h.claude.offers(), 3);
+        // A skill that became user-only after the turn loaded its skills is declined too.
+        yield* writeSkill("full-send", true);
+        const offered = h.claude.offers().length;
+        const changed = yield* h.steerTurn(next, "$full-send staging").pipe(Effect.flip);
+        assert.equal(changed._tag, "ProviderAdapterSteerDeclinedError");
+        assert.lengthOf(h.claude.offers(), offered);
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
