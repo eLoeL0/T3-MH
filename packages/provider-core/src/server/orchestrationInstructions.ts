@@ -18,12 +18,12 @@ export const SMART_SHORT_REPLIES_INSTRUCTIONS = `### Smart short replies
 
 The user first sees a short version of your reply. One click adds the rest in place. Write ONE reply and mark the extra parts:
 - \`<more>extra text</more>\`: only the full version shows it. Wrap words, a sentence, a whole list item, or whole blocks. Around blocks, put each tag on its own line with a blank line on both sides.
-- \`<swap to="longer wording">short wording</swap>\`: the short version shows the inside, the full version shows \`to\`. Plain words only on both sides: no Markdown, no tags, no line breaks.
+- \`<swap to="longer wording">short wording</swap>\`: the short version shows the inside, the full version shows \`to\`. Plain words only on both sides: no Markdown, no tags, no line breaks. Use it when a line needs other words to be short, not only fewer words.
 
 Example: \`**The import works again since 09:40<more>, after 3 hours without updates</more>.**\` and \`- <swap to="The nightly import now takes 19 minutes, up from 15">From 15 to 19 minutes now</swap>.\`
 
 - The short version is at most 90 words and is a complete reply by itself: the answer first, then what the user must know or do. Both versions must read as normal text with correct grammar and punctuation.
-- Short is concrete. Keep the number, name or cause that answers "how much" or "why": \`From 15 to 19 minutes now\`, never \`A bit slower now\`. If the full version has a number for a claim, the short version has it too.
+- Short is concrete. Keep the number, name or cause that answers "how much" or "why": \`From 15 to 19 minutes now\`, never \`A bit slower now\`. Before you send, check each number in \`<more>\`: if it belongs to a claim in the short version (a limit, a time, a count), put it there too: \`the cache is full (500 entries)\`, not \`the cache is full\`.
 - Never put these only in \`<more>\`: a failure, a risk, a cost, something unknown or not tested, work you skipped, a question, or a step for the user. Say them short outside, and put only their detail in \`<more>\`.
 - Put these in \`<more>\`: proof, file names, how you did it, background, side findings that need no action.
 - No marks when the whole reply is under 90 words, inside code or tables, or when the task asks for a fixed reply format such as the "Inbox reply format". Never mention the marks or the two versions.`;

@@ -21,7 +21,8 @@ function markProblems(reply: string): string[] {
         problems.push("<more> inside <more>");
       }
       if (name === "swap") {
-        const to = /^\s+to="([^"]+)"\s*$/.exec(attributes)?.[1];
+        // An empty `to` is fine: those words show only in the short version.
+        const to = /^\s+to="([^"]*)"\s*$/.exec(attributes)?.[1];
         if (to === undefined) problems.push(`<swap> without a usable to: ${tag}`);
         else if (/[*`\n<]/.test(to)) problems.push(`<swap to> is not plain words: ${to}`);
       }
