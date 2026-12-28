@@ -521,6 +521,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+/* A message in flight (sendFlight.ts): one sheet of glass stands in for the composer's own. */
+[data-slot="composer-shell"][data-send-goo]::before,
+[data-send-goo] [data-slot="composer-host"]::before {
+  visibility: hidden;
+}
+
+[data-send-flight] .composer-tiptap {
+  caret-color: transparent;
+}
+
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   @apply glass-backdrop;

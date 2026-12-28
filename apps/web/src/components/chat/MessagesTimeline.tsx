@@ -923,6 +923,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   if (nextOpening !== listOpening) setListOpening(nextOpening);
   const listOpenedOn = nextOpening.mounted ? nextOpening.identity : null;
   const viewportRef = useRef<TimelineViewport | null>(null);
+  const [endHeld, setEndHeld] = useState(false);
   // The list can attach twice on a cold open; a restore holding the first viewport would
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
@@ -1438,6 +1439,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (restoringThreadPosition && opensAwayFromEnd) ||
     anchoredEndSpace ||
     !liveFollowEnabled ||
+    endHeld ||
     fullscreenAppRowId !== null
       ? false
       : isWorking &&
@@ -1727,6 +1729,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
     const detachViewport = viewport ? onViewportAttach?.(viewport) : undefined;
     const stopRememberingRelease = viewport?.onFollowReleased(rememberReleasedPosition);
+    const stopHearingEndHeld = viewport?.onEndHeldChange(setEndHeld);
     let contentSizeFrame: number | null = null;
     // LegendList lays rows out from layout effects; the next frame sees them settled.
     let scheduledData: unknown = null;
@@ -1756,6 +1759,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       stopListeningToViewportNavigation?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
+      stopHearingEndHeld?.();
+      setEndHeld(false);
       cancelAutoLoadSettleFrame();
       headerSizeRef.current = 0;
       if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);

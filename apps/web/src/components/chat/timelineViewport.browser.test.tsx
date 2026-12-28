@@ -31,6 +31,21 @@ describe("attachTimelineViewport", () => {
     ]);
   });
 
+  it("keeps the end held until the last message in flight has landed", () => {
+    const viewport = attachTimelineViewport(document.createElement("div"));
+    using _viewport = { [Symbol.dispose]: viewport.dispose };
+    const changes: boolean[] = [];
+    viewport.onEndHeldChange((held) => changes.push(held));
+    const landFirst = viewport.holdEnd();
+    const landSecond = viewport.holdEnd();
+    landFirst();
+    landFirst();
+    expect(viewport.isEndHeld()).toBe(true);
+    landSecond();
+    expect(viewport.isEndHeld()).toBe(false);
+    expect(changes).toEqual([true, false]);
+  });
+
   it("reports a scrollbar press but not a click on the scroller's empty padding", async () => {
     await using screen = await render(
       <div

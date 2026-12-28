@@ -62,6 +62,13 @@ export interface TimelineViewport {
    * upward scroll it causes is not read as the user's. Returns the release.
    */
   readonly holdProgrammaticScroll: () => () => void;
+  /**
+   * Leaves the way to the live end to a message in flight, which scrolls the list on its own
+   * clock. Returns the release.
+   */
+  readonly holdEnd: () => () => void;
+  readonly isEndHeld: () => boolean;
+  readonly onEndHeldChange: (listener: (held: boolean) => void) => () => void;
   /** Follow announces letting go, so the list can remember it is reading history. */
   readonly followReleased: () => void;
   readonly onFollowReleased: (listener: () => void) => () => void;
@@ -104,7 +111,9 @@ export function attachTimelineViewport(
   const view = doc.defaultView ?? window;
   const listeners = new Set<(navigation: TimelineNavigation) => void>();
   const followReleasedListeners = new Set<() => void>();
+  const endHeldListeners = new Set<(held: boolean) => void>();
   let programmaticHolds = 0;
+  let endHolds = 0;
   const emit = (navigation: TimelineNavigation) => {
     for (const listener of listeners) listener(navigation);
   };
@@ -267,6 +276,26 @@ export function attachTimelineViewport(
         programmaticHolds -= 1;
       };
     },
+    holdEnd: () => {
+      const change = (by: 1 | -1) => {
+        const was = endHolds > 0;
+        endHolds += by;
+        const held = endHolds > 0;
+        if (held !== was) for (const listener of endHeldListeners) listener(held);
+      };
+      change(1);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        change(-1);
+      };
+    },
+    isEndHeld: () => endHolds > 0,
+    onEndHeldChange: (listener) => {
+      endHeldListeners.add(listener);
+      return () => endHeldListeners.delete(listener);
+    },
     followReleased: () => {
       for (const listener of followReleasedListeners) listener();
     },
@@ -278,6 +307,7 @@ export function attachTimelineViewport(
       view.removeEventListener("message", handleFrameResize, true);
       listeners.clear();
       followReleasedListeners.clear();
+      endHeldListeners.clear();
       scrollNode.removeEventListener("scroll", handleScroll);
       scrollNode.removeEventListener("wheel", handleWheel);
       scrollNode.removeEventListener("touchmove", handleTouchMove);

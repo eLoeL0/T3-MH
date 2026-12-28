@@ -366,7 +366,8 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       const list = legendListRef.current;
       const isCancelled = () =>
         readCurrentVisit() !== visit || readCurrentFollow().mode !== "following";
-      if (!list || isCancelled()) return;
+      // A message in flight takes the list to its end.
+      if (!list || isCancelled() || viewportRef.current?.isEndHeld()) return;
       void Promise.resolve(
         list.scrollToEnd?.({
           animated: animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -460,6 +461,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   const attachTimelineViewport = (viewport: TimelineViewport) => {
     viewportRef.current = viewport;
     const unsubscribe = viewport.subscribe(handleNavigationStable);
+    // The list can have grown between the last frame of a flight and its release.
+    const stopCatchingUp = viewport.onEndHeldChange((held) => {
+      const { scrollTop } = viewport.scrollNode;
+      if (held || readCurrentFollow().mode !== "following") return;
+      if (measuredEndOffset(viewport.scrollNode) - scrollTop <= 1) return;
+      void legendListRef.current?.scrollToEnd({ animated: false });
+    });
     const controller = createPageScrollController({
       getContainer: () => viewport.scrollNode,
       getScrollPaddingBottomPx: followStore.readComposerOverlayHeight,
@@ -468,6 +476,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     pageScrollControllerRef.current = controller;
     return () => {
       unsubscribe();
+      stopCatchingUp();
       controller.dispose();
       cancelBoundaryScroll();
       if (pageScrollControllerRef.current === controller) pageScrollControllerRef.current = null;
@@ -645,6 +654,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     onTimelineFooterGrowStable,
     onIsAtEndChangeStable,
     anchorNewTurn,
+    readTimelineViewport: () => viewportRef.current,
     attachTimelineViewport,
     attachComposerOverlay: followStore.attachComposerOverlay,
   };
