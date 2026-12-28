@@ -226,7 +226,10 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
   ...defaultSchema,
   attributes: {
     ...defaultSchema.attributes,
-    "*": (defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
+    "*": [
+      ...(defaultSchema.attributes?.["*"] ?? []).filter((attribute) => attribute !== "title"),
+      "dataReplyOnlyMore",
+    ],
     // Fence languages plus the two math classes the web chat's math plugin emits.
     code: [
       ["className", /^language-./, "math-inline", "math-display"],
@@ -243,6 +246,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "dataReplyStyles",
       "dataReplyLevel",
       "dataReplyMark",
+      "dataReplyPart",
       "title",
     ],
     div: [

@@ -155,6 +155,27 @@ describe("parseAgentReport", () => {
     expect(summarizeAgentReport(markdown).headline).toBe("Done: tests pass.");
   });
 
+  it("reads the short view", () => {
+    const report = parseAgentReport(
+      [
+        "**Done: the import works<more>, after 3 hours</more>.** <sure proven>vp test</sure>",
+        "",
+        "- <more>**Proof:** 12 files</more>",
+        '- **Time:** <swap to="19 minutes, up from 15">15 to 19 minutes</swap>',
+        "",
+        "## Options",
+        "1. Merge it<more> to main</more> (recommended)",
+        "2. <more>Hidden</more>",
+        "3. Wait",
+      ].join("\n"),
+    );
+    expect(report).toMatchObject({
+      headline: "The import works.",
+      body: "- **Time:** 15 to 19 minutes",
+    });
+    expect(report.options.map((option) => option.text)).toEqual(["Merge it", "Wait"]);
+  });
+
   it("gives a report without a status word today's result", () => {
     const body = "Did: a.\n\n---\n\nTail.";
     const report = parseAgentReport(
@@ -207,6 +228,12 @@ describe("summarizeAgentReport", () => {
       headline: "Snooze survives a restart now",
       line: "Snooze survives a restart now",
     });
+  });
+
+  it("leaves hidden text out, also when the source is cut inside it", () => {
+    expect(summarizeAgentReport("**Done: up<more>, x</more>.**").headline).toBe("Done: up.");
+    expect(summarizeAgentReport("<more>\n\nBackground text").line).toBe("");
+    expect(summarizeAgentReport("Up since 9 <more>after a long").line).toBe("Up since 9");
   });
 
   it("report without bold headline", () => {
@@ -268,6 +295,9 @@ describe("agentReportAsksUser", () => {
     ["a question above a trailing code block", "Run this one?\n\n```sh\npnpm test\n```", true],
     ["a trailing heading after the question", "Merge it?\n\n## Notes", true],
     ["a tail cut mid-sentence", "ate the rows.\n\nAll 200 rows match. Done.", false],
+    ["a question above hidden text", "Ship it?\n\n<more>\n\nAll green.\n\n</more>", true],
+    ["a tail cut inside hidden text", "was it the cache?\n\n</more>", false],
+    ["a visible question after a cut hidden text", "the cache.</more>\n\nShip it?", true],
     ["an empty reply", "", false],
   ])("reads %s", (_name, markdown, expected) => {
     expect(agentReportAsksUser(markdown)).toBe(expected);

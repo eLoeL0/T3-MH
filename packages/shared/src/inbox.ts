@@ -1,4 +1,4 @@
-import { RELIABILITY_LEVELS, stripReplyTags } from "./replyTags.ts";
+import { RELIABILITY_LEVELS, replyView, stripReplyTags } from "./replyTags.ts";
 import type {
   OrchestrationMessageContext,
   UnknownContextRecord,
@@ -278,8 +278,9 @@ function firstRuleOutsideFence(lines: ReadonlyArray<string>): number {
   });
 }
 
+/** Reads the short view, so the card never shows what the reply folds away. */
 export function parseAgentReport(markdown: string): AgentReport {
-  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const lines = replyView(markdown, "short").replace(/\r\n?/g, "\n").split("\n");
   const firstIndex = lines.findIndex((line) => line.trim().length > 0);
   const first = firstIndex === -1 ? null : readHeadlineLine(lines[firstIndex]!);
   const split = first?.headline == null ? null : splitReportStatus(first.headline);
@@ -400,6 +401,14 @@ function firstPlainParagraph(body: string): string {
 
 const QUESTION_END = /\?[)\]"'”’»]*$/;
 
+/** The short view of the end of a reply. A `</more>` without its start ends a hidden part. */
+function shortTail(markdown: string): string {
+  const close = markdown.search(/<\/more>/i);
+  const open = markdown.search(/<more>/i);
+  const isCut = close !== -1 && (open === -1 || close < open);
+  return replyView(isCut ? markdown.slice(close + "</more>".length) : markdown, "short");
+}
+
 /** The last line of prose, outside code fences, with its markdown removed. */
 function lastProseLine(markdown: string): string | undefined {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
@@ -428,8 +437,9 @@ function lastProseLine(markdown: string): string | undefined {
  * with a question mark. Pass the end of a long reply; the start can be cut anywhere.
  */
 export function agentReportAsksUser(markdown: string): boolean {
-  if (parseAgentReport(stripReplyTags(markdown)).options.length > 0) return true;
-  const last = lastProseLine(markdown);
+  const shown = shortTail(markdown);
+  if (parseAgentReport(stripReplyTags(shown)).options.length > 0) return true;
+  const last = lastProseLine(shown);
   return last !== undefined && QUESTION_END.test(last);
 }
 
@@ -437,19 +447,21 @@ const WAIT_LINE_START = /^(?:⏳|🐚)/u;
 
 /** Whether a reply ends on a wait line (an hourglass or shell sign), so its agent is still busy. */
 export function agentReportWaitsOnWork(markdown: string): boolean {
-  return WAIT_LINE_START.test(lastProseLine(markdown) ?? "");
+  return WAIT_LINE_START.test(lastProseLine(shortTail(markdown)) ?? "");
 }
 
 /**
  * The headline and one plain line for a list row, each at most 112 characters. The stored headline
- * keeps its status word, because the list reads it with `splitReportStatus`.
+ * keeps its status word, because the list reads it with `splitReportStatus`. Pass the start of a
+ * long reply; the end can be cut anywhere, also inside a `<more>`.
  */
 export function summarizeAgentReport(markdown: string): {
   readonly headline: string | null;
   readonly line: string;
 } {
-  const plain = stripReplyTags(markdown);
-  const rawHeadline = readHeadlineLine(markdown.trimStart().split(/\r\n?|\n/, 1)[0] ?? "").headline;
+  const shown = replyView(markdown, "short", { streaming: true });
+  const plain = stripReplyTags(shown);
+  const rawHeadline = readHeadlineLine(shown.trimStart().split(/\r\n?|\n/, 1)[0] ?? "").headline;
   const headline =
     rawHeadline === null ? null : cutInboxLine(stripInlineMarkdown(rawHeadline)) || null;
   if (headline !== null) return { headline, line: headline };
