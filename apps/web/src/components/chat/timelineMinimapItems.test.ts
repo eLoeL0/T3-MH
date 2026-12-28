@@ -25,7 +25,7 @@ describe("resolveTimelineMinimapPreview", () => {
       rowIndex: 0,
       userText: null,
       assistantText:
-        'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big.</more>',
+        'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big for the old reader, which stopped at 4 GB and then reported an empty list.</more>',
     });
     expect(preview?.assistantText).toBe("Fixed, works.");
   });

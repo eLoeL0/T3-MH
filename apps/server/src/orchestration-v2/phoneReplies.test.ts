@@ -22,7 +22,8 @@ import { foldStreamItemReplies, isPhoneApp, subscribeFoldedPeerThread } from "./
 const NOW = DateTime.makeUnsafe("2026-12-28T00:00:00.000Z");
 const THREAD_ID = ThreadId.make("thread:phone-replies");
 const MESSAGE_ID = MessageId.make("message:phone-replies");
-const REPLY = "**The import works again<more>, after 3 hours without updates</more>.**";
+const REPLY =
+  "**The import works again<more>, after 3 hours without updates, because the file grew over the limit of 4 GB</more>.**";
 const SESSION_ID = AuthSessionId.make("session:phone-replies");
 
 const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) AppleWebKit/605.1.15";

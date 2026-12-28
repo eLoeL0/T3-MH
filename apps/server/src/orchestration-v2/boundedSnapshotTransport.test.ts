@@ -94,7 +94,8 @@ const pagedRun = RunId.make("run:compact-transport:paged");
 
 const WEB_SESSION = AuthSessionId.make("compact-transport");
 const PHONE_SESSION = AuthSessionId.make("compact-transport:phone");
-const REPLY = "**Fixed the import<more> in src/index.ts, broken since the move</more>.**";
+const REPLY =
+  "**Fixed the import<more> in src/index.ts, broken since the move of the reader to its own package on Friday</more>.**";
 
 const databaseLayer = SqlitePersistence.layerMemory;
 const baseRuntime = ProviderReplayHarness.layerWithRegistry(

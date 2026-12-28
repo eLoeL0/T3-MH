@@ -36,9 +36,15 @@ Markdown. The preference is saved separately on each device.
 
 With **Settings → Appearance → Martin's smart short responses** on, agents write a short reply with
 the detail folded away. **Show more context** under the reply opens the full version in place, and
-**Show less** closes it. The phone app shows the short reply with a row that opens the full one.
-Copying a reply copies the full version; the Inbox and read-aloud use the short one. Turn it on
-before you start a chat. The setting is off by default and belongs to the environment.
+**Show less** closes it. A reply that would hide only a few words shows them instead. The phone app
+shows the short reply with a row that opens the full one. Copying a reply copies the full version;
+the Inbox and read-aloud use the short one. Turn it on before you start a chat. The setting is off
+by default and belongs to the environment.
+
+## Answer with a click
+
+When the last reply ends with a numbered list under an **Options** heading, click a row to answer
+with it. T3 Code sends the question and the option as your message, and keeps what you have typed.
 
 ## Motion
 

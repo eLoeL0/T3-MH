@@ -185,7 +185,7 @@ describe("nextTurnDetailAnnouncement", () => {
   it("reads a reply with hidden detail as the short text on screen", () => {
     const reply = {
       ...said("reply", true, true),
-      text: 'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big.</more>',
+      text: 'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big for the old reader, which stopped at 4 GB and then reported an empty list.</more>',
     };
     expect(speak("messages", [frame(null), frame(null, [reply])])).toEqual([
       "T3 Code: Fixed, works.",

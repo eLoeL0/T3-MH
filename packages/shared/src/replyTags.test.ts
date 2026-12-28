@@ -6,11 +6,11 @@ import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 import { CHAT_MARKDOWN_REHYPE_PLUGINS, CHAT_MARKDOWN_REMARK_PLUGINS } from "./markdownPipeline.ts";
 import {
+  cutReplyDetail,
   dropPartialReplyTag,
   foldReplyDetail,
   hasReplyDetail,
   normalizeReplyTags,
-  replyView,
   stripReplyTags,
 } from "./replyTags.ts";
 
@@ -162,10 +162,10 @@ const DETAIL_CASES: ReadonlyArray<readonly [source: string, short: string, long:
   ["<more>x</more>", "x", "x"],
 ];
 
-describe("replyView", () => {
+describe("cutReplyDetail", () => {
   it.each(DETAIL_CASES)("reads %j", (source, short, long) => {
-    expect(replyView(source, "short")).toBe(short);
-    expect(replyView(source, "long")).toBe(long);
+    expect(cutReplyDetail(source, "short")).toBe(short);
+    expect(cutReplyDetail(source, "long")).toBe(long);
   });
 
   it.each([
@@ -175,8 +175,8 @@ describe("replyView", () => {
     ['Took <swap to="19 minutes">19 m', "Took 19 m", "Took 19 minutes"],
     ["- a\n- <more>hidden", "- a", "- a\n- hidden"],
   ])("streams %j", (source, short, long) => {
-    expect(replyView(source, "short", { streaming: true })).toBe(short);
-    expect(replyView(source, "long", { streaming: true })).toBe(long);
+    expect(cutReplyDetail(source, "short", { streaming: true })).toBe(short);
+    expect(cutReplyDetail(source, "long", { streaming: true })).toBe(long);
   });
 
   it("never shows a hidden word or a tag while a reply arrives", () => {
@@ -186,15 +186,17 @@ describe("replyView", () => {
       "- <more>HIDDEN</>\n\n<more>\n\n- HIDDEN\n\n```sh\nHIDDEN\n```\n\n</more>\n\nEnd.",
     ].join("\n");
     for (let end = 0; end <= reply.length; end += 1) {
-      expect(replyView(reply.slice(0, end), "short", { streaming: true })).not.toMatch(/HI|</);
+      expect(cutReplyDetail(reply.slice(0, end), "short", { streaming: true })).not.toMatch(/HI|</);
     }
   });
 });
 
 describe("hasReplyDetail", () => {
   it.each([
-    ["a <more>b</more>", true],
-    ['<swap to="b">a</>', true],
+    [`a <more>${"b".repeat(81)}</more>`, true],
+    [`<swap to="${"b".repeat(82)}">a</>`, true],
+    // A button for a few words more is not worth a click.
+    [`a <more>${"b".repeat(79)}</more>`, false],
     ["a <more>b", false],
     ["`<more>b</more>`", false],
     ["a <ok>b</ok>", false],
@@ -207,21 +209,25 @@ describe("foldReplyDetail", () => {
   const fold = (long: string) =>
     `<details>\n<summary>Show more context</summary>\n\n${long}\n\n</details>`;
 
+  const x = "x".repeat(90);
+
   it.each([
     ["Plain <ok>x</ok>\n\n## Options\n1. A\n", "Plain <ok>x</ok>\n\n## Options\n1. A\n"],
-    ["Up<more>, x</more>.", `Up.\n\n${fold("Up, x.")}`],
+    [`Up<more>, ${x}</more>.`, `Up.\n\n${fold(`Up, ${x}.`)}`],
     [
-      "Up<more>, x</more>.\n\n## Options\n\n1. A\n2. B",
-      `Up.\n\n${fold("Up, x.")}\n\n## Options\n\n1. A\n2. B`,
+      `Up<more>, ${x}</more>.\n\n## Options\n\n1. A\n2. B`,
+      `Up.\n\n${fold(`Up, ${x}.`)}\n\n## Options\n\n1. A\n2. B`,
     ],
     [
-      "Up.\n\n## Options\n\n1. A<more>, x</more>",
-      `Up.\n\n${fold("Up.\n\n## Options\n\n1. A, x")}\n\n## Options\n\n1. A`,
+      `Up.\n\n## Options\n\n1. A<more>, ${x}</more>`,
+      `Up.\n\n${fold(`Up.\n\n## Options\n\n1. A, ${x}`)}\n\n## Options\n\n1. A`,
     ],
     [
-      `Up<more>, x</more>.\n\n${FENCE}\n## Options\n${FENCE}`,
-      `Up.\n\n${FENCE}\n## Options\n${FENCE}\n\n${fold(`Up, x.\n\n${FENCE}\n## Options\n${FENCE}`)}`,
+      `Up<more>, ${x}</more>.\n\n${FENCE}\n## Options\n${FENCE}`,
+      `Up.\n\n${FENCE}\n## Options\n${FENCE}\n\n${fold(`Up, ${x}.\n\n${FENCE}\n## Options\n${FENCE}`)}`,
     ],
+    // The phone gets the few words more in the text itself.
+    ["Up<more>, x</more>.", "Up, x."],
   ])("folds %j", (source, expected) => {
     expect(foldReplyDetail(source)).toBe(expected);
   });
@@ -301,7 +307,7 @@ describe("rehypeReplyTags", () => {
   ])("shows each view of %j as its own Markdown would", (source) => {
     const tree = treeOf(source);
     for (const view of ["short", "long"] as const) {
-      expect(html(shown(tree, view))).toBe(html(shown(treeOf(replyView(source, view)), view)));
+      expect(html(shown(tree, view))).toBe(html(shown(treeOf(cutReplyDetail(source, view)), view)));
     }
   });
 });
