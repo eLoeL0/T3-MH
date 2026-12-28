@@ -85,6 +85,8 @@ export interface TimelineRowSharedState {
   canRevertFiles: boolean;
   onUseArtifactTemplate: (template: CodexArtifactTemplate) => void;
   onSendAppMessage: ((text: string) => Promise<void>) | undefined;
+  /** Sends the option a click picked in a reply. Unset while the thread takes no message. */
+  onPickReplyOption: ((text: string) => void) | undefined;
   onAppFullscreenChange: (rowId: string, fullscreen: boolean) => void;
   onRunShellCommand: ((command: string) => void) | undefined;
   findActive: boolean;

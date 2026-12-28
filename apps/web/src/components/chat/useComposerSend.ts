@@ -486,9 +486,12 @@ export function useComposerSend(input: ComposerSendInput) {
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
+      /** The message did not come from the draft, so the draft stays as it is. */
+      readonly keepsDraft?: true;
     },
   ) => {
     e?.preventDefault();
+    const keepsDraft = detachedOverride?.keepsDraft === true;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -643,7 +646,8 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);
+    const heldForImages =
+      directAnnotation || keepsDraft ? null : holdComposerSend(composerDraftTarget);
     if (heldForImages) {
       if ((await heldForImages).status === "cancelled") return;
       const draftAfterHold = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -910,8 +914,9 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotationContextReference(directAnnotation.annotation),
         ])
       : promptAtSend;
-    const replyTo =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+    const replyTo = keepsDraft
+      ? null
+      : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
@@ -1607,8 +1612,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const messageSent = new Promise<void>((resolve) => {
       markMessageSent = resolve;
     });
-    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
-    writeToEditor("");
+    if (!keepsDraft) {
+      clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent });
+      writeToEditor("");
+    }
 
     const title = deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(

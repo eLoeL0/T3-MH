@@ -3816,6 +3816,29 @@ export default function ChatView(props: ChatViewProps) {
     void onSend(undefined, "auto", "foreground", { annotation, image });
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
+  const pickReplyOption = (prompt: string) => {
+    const sendContext = composerRef.current?.getSendContext();
+    if (!sendContext) return;
+    void onSend(undefined, "auto", "foreground", undefined, {
+      prompt,
+      keepsDraft: true,
+      sendContext: {
+        ...sendContext,
+        answeringPendingUserInput: false,
+        prompt,
+        images: [],
+        files: [],
+        terminalContexts: [],
+        previewAnnotations: [],
+        reviewComments: [],
+        threadContexts: [],
+        environmentContexts: [],
+        multipleModelSelections: null,
+        shownPendingApprovalIds: [],
+      },
+    });
+  };
+  const pickReplyOptionStable = useStableCallback(pickReplyOption);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
@@ -4019,6 +4042,23 @@ export default function ChatView(props: ChatViewProps) {
   const threadOwesWorkStable = useStableCallback(
     () => hasQueuedTurns || backgroundWorkHoldsCompletion(pendingBackgroundTasks),
   );
+  const sendDisabledReason = !canOperateThread
+    ? gt`This connection cannot change threads.`
+    : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+      threadHandoffSendBlockReason(activeThreadShell, messages) ??
+      (isEnvironmentChanging
+        ? gt`Preparing machine`
+        : isRevertingCheckpoint
+          ? gt`Rewinding conversation`
+          : feedbackUploading
+            ? gt`Sending feedback`
+            : threadLoadError !== null
+              ? gt`Could not load conversation`
+              : threadDetailLoading
+                ? gt`Messages loading`
+                : worktreeSetupBlocksSend
+                  ? gt`Preparing worktree`
+                  : (inboxHeldSendBlockReason ?? projectCloneSendBlockReason)));
   const scrollToEndSummary =
     [
       childInputNow?.waitingLabel ?? null,
@@ -4488,6 +4528,14 @@ export default function ChatView(props: ChatViewProps) {
                     canRevertFiles={activeThreadWorktreePath !== null}
                     onUseArtifactTemplate={insertArtifactTemplateStable}
                     onSendAppMessage={sendAppMessageStable}
+                    onPickReplyOption={
+                      isServerThread &&
+                      !isProviderSubagent &&
+                      !queuedRunEdit.isEditing &&
+                      sendDisabledReason === null
+                        ? pickReplyOptionStable
+                        : undefined
+                    }
                     isRevertingCheckpoint={isRevertingCheckpoint}
                     onImageExpand={onExpandTimelineImageStable}
                     onFileOpen={openFileAttachmentStable}
@@ -4661,28 +4709,7 @@ export default function ChatView(props: ChatViewProps) {
                                   }
                                   canResume={canResume && missingWorkspace === null}
                                   isRevertingCheckpoint={isRevertingCheckpoint}
-                                  sendDisabledReason={
-                                    !canOperateThread
-                                      ? gt`This connection cannot change threads.`
-                                      : ((missingWorkspace && !queuedRunEdit.isEditing
-                                          ? gt`Workspace folder missing`
-                                          : null) ??
-                                        threadHandoffSendBlockReason(activeThreadShell, messages) ??
-                                        (isEnvironmentChanging
-                                          ? gt`Preparing machine`
-                                          : isRevertingCheckpoint
-                                            ? gt`Rewinding conversation`
-                                            : feedbackUploading
-                                              ? gt`Sending feedback`
-                                              : threadLoadError !== null
-                                                ? gt`Could not load conversation`
-                                                : threadDetailLoading
-                                                  ? gt`Messages loading`
-                                                  : worktreeSetupBlocksSend
-                                                    ? gt`Preparing worktree`
-                                                    : (inboxHeldSendBlockReason ??
-                                                      projectCloneSendBlockReason)))
-                                  }
+                                  sendDisabledReason={sendDisabledReason}
                                   isPreparingWorktree={
                                     isPreparingWorktree && !sendQueuesBehindSetup
                                   }

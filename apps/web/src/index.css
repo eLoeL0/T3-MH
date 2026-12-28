@@ -2675,6 +2675,37 @@ code {
   font-weight: 600;
 }
 
+/* An option the reader can pick. The layer behind it takes clicks on the number and between rows. */
+.chat-markdown li[data-reply-option] {
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+  text-decoration: underline dotted transparent;
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 120ms ease-out;
+}
+
+.chat-markdown li[data-reply-option]::before {
+  position: absolute;
+  inset: -0.125rem 0 -0.125rem calc(-1 * var(--list-gutter, 1.25rem));
+  z-index: -1;
+  content: "";
+}
+
+.chat-markdown:hover li[data-reply-option] {
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.chat-markdown li[data-reply-option]:is(:hover, :focus-visible) {
+  text-decoration-color: currentColor;
+}
+
+@media (hover: none) {
+  .chat-markdown li[data-reply-option] {
+    text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  }
+}
+
 .chat-markdown[data-reply-style] hr {
   height: 1px;
   border: 0;

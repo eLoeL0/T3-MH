@@ -704,6 +704,35 @@ it("a message sends in browsers without Promise.withResolvers, such as Safari be
   await expect.element(editor).not.toHaveTextContent("Hi?");
 });
 
+it("picking an option in the last reply sends it once and keeps the draft", async () => {
+  const history = threadWithHistory("pick-option", 1);
+  const text = "Done.\n\n## Options\n\n**Push it now?**\n\n1. Yes (recommended)\n2. No, wait";
+  const thread = {
+    ...history,
+    items: history.items.map((item) =>
+      item.type === "assistant_message" ? { ...item, text } : item,
+    ),
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const option = page.getByRole("button", { name: "No, wait" });
+  await expect.element(option).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("My draft");
+
+  await userEvent.dblClick(option);
+
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await vi.waitFor(() =>
+    expect(sent()).toEqual([expect.objectContaining({ text: "Push it now? Option 2: No, wait" })]),
+  );
+  // The answered question takes no second answer.
+  await expect.element(option).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("My draft");
+  expect(sent()).toHaveLength(1);
+});
+
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
   const thread = threadWithHistory("rejected-send", 1);
   using _environment = installFakeEnvironment([thread], {

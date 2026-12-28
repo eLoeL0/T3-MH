@@ -46,6 +46,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { observeResize } from "../../lib/observeResize";
 import { ReplyDetailButton } from "./ReplyDetailButton";
 import { paintReplyDetail, stopReplyDetail } from "./replyDetailAnimation";
+import { markReplyOptions, pickedReplyOption } from "./replyOptions";
 import { spokenReplyText, useReplyDetailStore } from "./replyDetailStore";
 
 /** Whether a finished reply hides detail, and whether the reader opened it. */
@@ -103,6 +104,14 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     };
   }, [detailState, syncLayout]);
 
+  const onPickOption = row.offersOptions ? ctx.onPickReplyOption : undefined;
+  const offersOptions = onPickOption !== undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A reply renders in blocks, so only the finished DOM tells which list follows the Options heading. Runs on every render because a render can replace the rows.
+  useLayoutEffect(() => {
+    const reply = textRef.current?.querySelector<HTMLElement>(".chat-markdown");
+    return offersOptions && reply ? markReplyOptions(reply) : undefined;
+  });
+
   const citation =
     detail.hasDetail && ctx.citationRequest?.citation.messageId === row.message.id
       ? ctx.citationRequest.citation
@@ -124,7 +133,20 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           ref={followsSpeech ? readAloudHighlightRoot(readAloudId) : undefined}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            if (!(event.target instanceof HTMLLIElement)) return;
+            const option = pickedReplyOption(event.target);
+            if (option === null || event.repeat) return;
+            event.preventDefault();
+            onPickOption?.(option);
+          }}
           onClick={(event) => {
+            const option = onPickOption ? pickedReplyOption(event.target) : null;
+            if (option !== null) {
+              onPickOption?.(option);
+              return;
+            }
             const reading = jumpReadAloudOnClick(readAloudId, spokenText, event.nativeEvent);
             if (reading)
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
