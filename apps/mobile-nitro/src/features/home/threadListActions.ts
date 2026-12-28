@@ -216,6 +216,9 @@ async function runUndoPlan(
           });
         case "unsnooze":
           return unsnoozeThread(thread);
+        case "unignore":
+          // Only the web client offers Ignore, so no plan made here holds this step.
+          return false;
         case "pin":
           return pinThread(thread, step.orderKey);
         case "reorderActive": {
