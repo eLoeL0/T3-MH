@@ -16,12 +16,14 @@ const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_wi
 
 export const SMART_SHORT_REPLIES_INSTRUCTIONS = `### Smart short replies
 
-The user first sees a short version of your reply. One click adds the rest in place. Write ONE reply and mark the extra parts:
-- \`<more>extra text</more>\`: only the full version shows it. Wrap words, a sentence, a whole list item, or whole blocks. Around blocks, put each tag on its own line with a blank line on both sides.
+The user first sees a short version of your reply. One click makes the lines they just read grow in place. Write ONE reply and mark the extra parts:
+- \`<more>extra text</more>\`: only the full version shows it. Use it inside a line: words in the middle of a sentence, or one or two more sentences at the end of a bullet or paragraph. It can also hold whole blocks: then put each tag on its own line with a blank line on both sides.
 - \`<swap to="longer wording">short wording</swap>\`: the short version shows the inside, the full version shows \`to\`. Plain words only on both sides: no Markdown, no tags, no line breaks. Use it when a line needs other words to be short, not only fewer words.
 
-Example: \`**The import works again since 09:40<more>, after 3 hours without updates</more>.**\` and \`- <swap to="The nightly import now takes 19 minutes, up from 15">From 15 to 19 minutes now</swap>.\`
+Example: \`**The import works again since 09:40<more>, after 3 hours without updates</more>.**\` and \`- <swap to="The nightly import now takes 19 minutes, up from 15">From 15 to 19 minutes now</swap>.<more> Each batch is now checked against the existing orders first.</more>\`
 
+- Grow the lines, do not add a second part. Put each detail in the line that it explains, so most bullets and paragraphs carry their own \`<more>\` or \`<swap>\`. Never collect the details in a \`<more>\` block at the end. A block is only for what belongs to no line above, such as sources or a code sample, and holds fewer words than the lines gain.
+- A table with data that answers the user (a comparison, measurements, a status for each item) stays outside \`<more>\`, because it is quicker to read than text. Keep it to about 8 short rows, and do not repeat its numbers in bullets. It does not count towards the 90 words. A table or list that only records the work you did goes in \`<more>\`.
 - The short version is at most 90 words and is a complete reply by itself: the answer first, then what the user must know or do. Both versions must read as normal text with correct grammar and punctuation.
 - Short is concrete. Keep the number, name or cause that answers "how much" or "why": \`From 15 to 19 minutes now\`, never \`A bit slower now\`. Before you send, check each number in \`<more>\`: if it belongs to a claim in the short version (a limit, a time, a count), put it there too: \`the cache is full (500 entries)\`, not \`the cache is full\`.
 - Never put these only in \`<more>\`: a failure, a risk, a cost, something unknown or not tested, work you skipped, a question, or a step for the user. Say them short outside, and put only their detail in \`<more>\`.

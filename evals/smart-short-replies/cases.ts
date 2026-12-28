@@ -6,6 +6,8 @@ export interface Case {
   readonly log: string;
   /** Facts the short view must state: numbers, risks, skipped work, the question. */
   readonly mustStayShort: ReadonlyArray<RegExp>;
+  /** The log holds data that reads best as a table, which must not hide in the full version. */
+  readonly shortTable?: true;
   /** A reply this small must carry no marks. */
   readonly control?: true;
 }
@@ -88,6 +90,21 @@ export const cases: ReadonlyArray<Case> = [
 - Two callers that ask for the same missing key share one load, through a map of pending promises.
 - No problem found. The user asked for no change and I made none.`,
     mustStayShort: [/\b10[ -]min/i, /\b500\b/],
+  },
+  {
+    id: "measured-comparison",
+    source: SOURCE,
+    task: "Would the Falcon test runner make our tests in acme/app faster than Heron, which we use now?",
+    log: `- Ran the 640 tests of /home/user/app with both runners on this Mac, 3 rounds each, and took the median. No test failed.
+- 1 worker: Heron 212 s, Falcon 205 s. 4 workers: Heron 71 s, Falcon 58 s. 8 workers: Heron 66 s, Falcon 39 s.
+- Memory at 8 workers: Heron 3.1 GB, Falcon 4.8 GB.
+- Our config in vitest.config.ts sets 1 worker, because the tests share one database. So a switch alone saves 7 seconds.
+- Falcon is faster with more workers because it keeps the workers alive between files. Heron starts a new process for each file.
+- Tried 4 workers with a database per worker in a throwaway copy: worked with both runners. The change was 30 lines in test/setup.ts.
+- Did not try it on the CI machine, which has 2 cores.
+- Nothing is changed in the repository.`,
+    mustStayShort: [/\b205\b|\b7 s/, /\b39\b/, /\bCI\b/],
+    shortTable: true,
   },
   {
     id: "control-one-line",

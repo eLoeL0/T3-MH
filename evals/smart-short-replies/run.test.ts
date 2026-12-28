@@ -41,8 +41,27 @@ it("ignores marks quoted in code", () => {
 it("counts words in the short view only", () => {
   const filler = "word ".repeat(MAX_SHORT_WORDS);
   expect(countWords("- **Two** words —")).toBe(2);
-  expect(grade(`${GOOD}\n\n<more>\n\n${filler}\n\n</more>`, fix)).toEqual([]);
+  expect(grade(`${GOOD}\n\nDone.<more> ${filler}</more>`, fix)).toEqual([]);
   expect(grade(`${GOOD}\n\n${filler}`, fix).join()).toContain("words");
+});
+
+it("wants the detail in the lines, not in a block below them", () => {
+  const detail = "word ".repeat(30);
+  const block = grade(`${GOOD}\n\n<more>\n\n${detail}\n\n</more>`, fix);
+  expect(block.join()).toContain("in new lines");
+  const item = grade(`${GOOD}\n- <more>${detail}</more>`, fix);
+  expect(item.join()).toContain("in new lines");
+});
+
+it("wants a table of data in the short view, outside the word limit", () => {
+  const compared = byId("measured-comparison");
+  const facts = "Not tried on CI.";
+  const row = `| ${"word ".repeat(MAX_SHORT_WORDS)}| 205 s | 39 s |`;
+  const table = `| Workers | Heron | Falcon |\n|---|---|---|\n${row}`;
+  expect(grade(`${facts}\n\n${table}`, compared)).toEqual([]);
+  expect(grade(`${facts} 205 s, 39 s<more>\n\n${table}\n\n</more>`, compared).join()).toContain(
+    "lacks the table",
+  );
 });
 
 it("wants no marks in the control", () => {

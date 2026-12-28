@@ -45,14 +45,40 @@ export const shortText = (reply: string) => stripReplyTags(replyView(reply, "sho
 export const countWords = (text: string) =>
   text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+const TABLE_ROW = /^[ \t]*\|.*$/gm;
+const TABLE_RULE = /^[ \t]*\|[ \t]*:?-+:?[ \t]*\|/m;
+/** A line start with nothing on it but a list marker. */
+const LINE_START = /(?:^|\n)[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?$/;
+
+/** The full version should make the lines longer that the reader knows, not add a second part. */
+function growth(reply: string) {
+  let inLines = 0;
+  let newLines = 0;
+  for (const match of reply.matchAll(/<more>([\s\S]*?)<\/more>/g)) {
+    const ownLine =
+      LINE_START.test(reply.slice(0, match.index)) &&
+      /^[ \t]*(?:\n|$)/.test(reply.slice(match.index + match[0].length));
+    if (ownLine) newLines += countWords(match[1]!);
+    else inLines += countWords(match[1]!);
+  }
+  for (const [, to] of reply.matchAll(/<swap\s+to="([^"]*)"/g)) inLines += countWords(to!);
+  return { inLines, newLines };
+}
+
 export function grade(reply: string, entry: Case): ReadonlyArray<string> {
   if (reply.trim() === "") return ["empty reply"];
   if (entry.control && hasReplyDetail(reply)) return ["marks in a reply that is already short"];
   const short = shortText(reply);
-  const words = countWords(short);
+  // The section lets a table of data stand outside the word limit.
+  const words = countWords(short.replace(TABLE_ROW, ""));
+  const { inLines, newLines } = growth(reply);
   return [
     ...markProblems(reply),
     ...(words > MAX_SHORT_WORDS ? [`short view has ${words} words`] : []),
+    ...(newLines > inLines
+      ? [`full view adds ${newLines} words in new lines, ${inLines} in the lines above`]
+      : []),
+    ...(entry.shortTable && !TABLE_RULE.test(short) ? ["short view lacks the table"] : []),
     ...entry.mustStayShort
       .filter((pattern) => !pattern.test(short))
       .map((pattern) => `short view lacks ${pattern}`),
