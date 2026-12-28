@@ -32,6 +32,14 @@ replies, never in code or commits. Copying a reply, the Inbox, and search show p
 the tags. Turn off **Colorful replies** in **Settings → Appearance** to draw replies in plain
 Markdown. The preference is saved separately on each device.
 
+## Smart short responses
+
+With **Settings → Appearance → Martin's smart short responses** on, agents write a short reply with
+the detail folded away. **Show more context** under the reply opens the full version in place, and
+**Show less** closes it. The phone app shows the short reply with a row that opens the full one.
+Copying a reply copies the full version; the Inbox and read-aloud use the short one. Turn it on
+before you start a chat. The setting is off by default and belongs to the environment.
+
 ## Motion
 
 Sidebars, the right panel, and the terminal drawer animate for 200 ms by default, unless OS reduced motion is enabled. Adjust **Settings → Appearance → Panel animations** (0–400 ms). At 0 ms they open and close immediately.

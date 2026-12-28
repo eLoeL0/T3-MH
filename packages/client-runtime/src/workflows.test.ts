@@ -448,6 +448,9 @@ describe("workflowOneLine", () => {
     expect(workflowOneLine("## Done\n\nI added `clamp` next to **sum**. Tests pass.")).toBe(
       "I added clamp next to sum.",
     );
+    expect(workflowOneLine("<ok>Fixed</ok> the import<more>, after 3 hours</more>.")).toBe(
+      "Fixed the import.",
+    );
     expect(workflowOneLine("- See [the issue](https://x.test/2) first")).toBe(
       "See the issue first",
     );

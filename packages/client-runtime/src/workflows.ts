@@ -1,3 +1,4 @@
+import { replyView, stripReplyTags } from "@t3tools/shared/replyTags";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { IssueRef } from "@t3tools/contracts/issue";
@@ -1071,7 +1072,7 @@ export function workflowOneLine(text: string): string {
   let fenceQuoteDepth = 0;
   let indented: string | undefined;
   const line =
-    text
+    stripReplyTags(replyView(text, "short"))
       .split(/\r\n?|\n/)
       .find((candidate) => {
         const quote = /^(?: {0,3}>[ \t]?)+/.exec(candidate)?.[0] ?? "";
