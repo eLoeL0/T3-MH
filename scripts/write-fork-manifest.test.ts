@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests compute the expected SHA-256 independently.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests compute the expected SHA-256 independently.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

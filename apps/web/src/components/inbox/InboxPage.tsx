@@ -1,7 +1,8 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { InboxRow, InboxTab, InboxView } from "@t3tools/client-runtime/state/inbox";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { InboxIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

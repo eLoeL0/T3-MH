@@ -4,12 +4,10 @@ import {
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
-import {
-  type ChatAttachment,
-  type OrchestrationMessageContext,
-  ProviderDriverKind,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   toKindScopedComposerContextId,
@@ -258,7 +256,7 @@ export function InboxReplyComposer(props: {
   const activeTrigger = () => {
     const snapshot = editorRef.current?.readSnapshot();
     return snapshot
-      ? { snapshot, trigger: resolveTrigger(replyTrigger(snapshot.value, snapshot.expandedCursor)) }
+      ? { snapshot, trigger: resolveTrigger(snapshot.value, snapshot.expandedCursor) }
       : null;
   };
 
@@ -344,6 +342,7 @@ export function InboxReplyComposer(props: {
     attachmentTargetKey,
     attachmentDraftTarget: scopeThreadRef(environmentId, thread.id),
     fileStagingLimit: null,
+    indirectUploadRoute: null,
     promptRef,
     composerImagesRef: imagesRef,
     composerFilesRef: noFilesRef,

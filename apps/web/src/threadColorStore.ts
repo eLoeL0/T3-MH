@@ -1,4 +1,4 @@
-import { ProjectIconColor } from "@t3tools/contracts";
+import { ProjectIconColor } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

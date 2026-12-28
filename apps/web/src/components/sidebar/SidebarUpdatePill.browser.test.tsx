@@ -1,14 +1,19 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import type { DesktopUpdateState, DesktopBridge } from "@t3tools/contracts/ipc";
+import { getMessages } from "gt-react";
+import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
-import { act, render, stubGlobal } from "../../../test/render";
+import { render, stubGlobal, act } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { Sidebar, SidebarProvider } from "../ui/sidebar";
+import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
-import { cancelInstallWhenIdle } from "./useInstallWhenIdle";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
+import type * as Atom from "effect/reactivity/Atom";
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { cancelInstallWhenIdle } from "./useInstallWhenIdle";
 
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -17,7 +22,6 @@ const mocks = vi.hoisted(() => {
     isElectron: true,
     update: null as DesktopUpdateState | null,
     hasUpdates: false,
-    confirm: vi.fn<(message: string) => Promise<boolean>>(),
     threadsAtom: null as never as Atom.Writable<ReadonlyArray<{ readonly status: string }>>,
     rows: [] as ReadonlyArray<UpdateEverythingRow>,
     subscribe: (listener: () => void) => {
@@ -44,6 +48,11 @@ vi.mock("../../env", async (importOriginal) => ({
     return mocks.isElectron;
   },
 }));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  usePullRequestsSupported: () => true,
+  useIssuesSupported: () => true,
+}));
 vi.mock("./useUpdateEverything", async () => {
   const { useSyncExternalStore } = await import("react");
   return {
@@ -57,15 +66,12 @@ vi.mock("./useUpdateEverything", async () => {
         rows: mocks.rows,
         machines: [],
         restarts: [],
+        uncheckedProvidersNote: null,
       };
     },
   };
 });
 
-vi.mock("../../localApi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../localApi")>()),
-  ensureLocalApi: () => ({ dialogs: { confirm: mocks.confirm } }),
-}));
 vi.mock("~/connection/catalog", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const original = await importOriginal<typeof import("~/connection/catalog")>();
@@ -98,6 +104,7 @@ function ForkPill() {
   return (
     <AppAtomRegistryProvider>
       <SidebarUpdatePill />
+      <ConfirmDialogHost />
     </AppAtomRegistryProvider>
   );
 }
@@ -168,7 +175,6 @@ describe("SidebarUpdatePill fork builds", () => {
       onUpdateState: () => () => {},
     } as unknown as DesktopBridge;
     cancelInstallWhenIdle();
-    mocks.confirm.mockReset();
     appAtomRegistry.set(mocks.threadsAtom, runningThreadShells(runningThreads));
     setup({
       ...nightlyUpdate([]),
@@ -188,7 +194,7 @@ describe("SidebarUpdatePill fork builds", () => {
     await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
     await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
     expect(downloadUpdate).toHaveBeenCalledOnce();
-    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(page.getByRole("alertdialog").query()).toBeNull();
   });
 
   it("waits for running threads, then installs when the last one finishes", async () => {
@@ -215,16 +221,14 @@ describe("SidebarUpdatePill fork builds", () => {
 
   it("Update now warns before it interrupts running threads", async () => {
     const { installUpdate } = setupFork("downloaded", 1);
-    mocks.confirm.mockResolvedValue(true);
     await using screen = await render(<ForkPill />);
     await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
     await userEvent.click(screen.getByRole("button", { name: "Update now" }));
 
+    await expect.element(page.getByText(/Any running tasks will be interrupted/)).toBeVisible();
+    expect(installUpdate).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Confirm" }));
     await vi.waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
-    expect(mocks.confirm).toHaveBeenCalledWith(
-      expect.stringContaining("Any running tasks will be interrupted."),
-      { initialFocus: "confirm" },
-    );
   });
 
   it("keeps the upstream control when the build has no release name", async () => {
@@ -296,5 +300,76 @@ describe("SidebarUpdatePill update everything", () => {
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     expect(checkForUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SidebarUpdatePill install", () => {
+  it("moves the release notes into the install dialog when a screen reader opens it", async () => {
+    using _bridge = stubGlobal("desktopBridge", { getLocalEnvironmentBootstraps: () => [] });
+    setup({
+      ...nightlyUpdate([
+        { version: "0.0.50-nightly.2", items: ["Faster sidebar scrolling."], totalItems: 1 },
+      ]),
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    });
+    await using screen = await render(
+      <>
+        <SidebarUpdatePill />
+        <ConfirmDialogHost />
+      </>,
+    );
+    // Already loaded in the running app, where the dialog takes focus right after the press.
+    await getMessages();
+    await userEvent.tab();
+    await expect.element(page.getByText("Faster sidebar scrolling.")).toBeVisible();
+
+    // Screen readers turn Enter into a whole pointer press. Base UI ignores focus moves until its
+    // 0 ms pointerdown timer fires, and in the app the dialog takes focus before that.
+    const setTimeout = window.setTimeout;
+    using _timers = vi
+      .spyOn(window, "setTimeout")
+      .mockImplementation(((run: () => void, ms?: number) =>
+        setTimeout(run, ms || 250)) as typeof window.setTimeout);
+    const button = screen.getByRole("button", { name: /restart and install/ }).element();
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail: 1 }));
+    button.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+
+    await expect.element(page.getByRole("button", { name: "Confirm" })).toHaveFocus();
+    const notes = page.getByText("Faster sidebar scrolling.");
+    await expect
+      .element(
+        page
+          .getByRole("region", { name: "Update release notes" })
+          .getByText("Faster sidebar scrolling."),
+      )
+      .toBeVisible();
+    await expect.element(notes).toHaveLength(1);
+  });
+});
+
+describe("SidebarChromeFooter at the narrowest sidebar", () => {
+  it.each([
+    ["one update button", "up-to-date", 7],
+    ["the manual update notice and Update everything", "manual", 8],
+  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    await page.viewport(1280, 800);
+    setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
+    await using screen = await render(
+      <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+        <Sidebar>
+          <SidebarChromeFooter isElectron />
+        </Sidebar>
+      </SidebarProvider>,
+    );
+    const last = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(last).toBeVisible();
+    const footer = last.element().closest('[data-sidebar="footer"]')!;
+    expect(footer.querySelectorAll("button")).toHaveLength(count);
+    expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      footer.getBoundingClientRect().right,
+    );
   });
 });

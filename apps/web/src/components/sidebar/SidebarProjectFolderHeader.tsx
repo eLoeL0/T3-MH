@@ -1,9 +1,8 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@t3tools/contracts";
-import { useRouter } from "@tanstack/react-router";
-import { ChevronDownIcon, LayoutGridIcon, PinIcon, PlusIcon } from "lucide-react";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import { ChevronDownIcon, PinIcon, PlusIcon, LayoutGridIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -11,14 +10,15 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { activatePreset, toggleProjectPreset } from "../../sessionGridActions";
-import { useProjectPresetId } from "../../sessionGridStore";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { useRouter } from "@tanstack/react-router";
+import { activatePreset, toggleProjectPreset } from "../../sessionGridActions";
+import { useProjectPresetId } from "../../sessionGridStore";
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 

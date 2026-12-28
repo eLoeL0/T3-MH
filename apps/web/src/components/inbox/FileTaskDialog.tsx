@@ -1,14 +1,13 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { inboxTaskTitle, splitInboxTaskList } from "@t3tools/client-runtime/state/inbox";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   INBOX_TASK_MAX_CHARS,
-  type EnvironmentId,
   type OrchestrationV2InboxPriority,
   type OrchestrationV2InboxWorkspace,
-  type ProjectId,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
 import { createModelSelection } from "@t3tools/shared/model";

@@ -1,4 +1,5 @@
-import { DEFAULT_UNIFIED_SETTINGS, type ProjectId } from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 

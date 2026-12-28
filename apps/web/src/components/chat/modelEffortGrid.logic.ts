@@ -3,7 +3,7 @@ import {
   isReasoningSelect,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 
 /** Columns run left to right in this order; other ids follow in the order the models list them. */
 const COLUMN_ORDER: ReadonlyArray<string> = [

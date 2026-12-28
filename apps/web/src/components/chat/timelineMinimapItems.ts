@@ -4,8 +4,7 @@ import {
   splitsSurrogatePair,
 } from "@t3tools/shared/assistantCitations";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
-import { scriptNumber } from "@t3tools/shared/markdownClipboard";
-import { stripReplyTags } from "@t3tools/shared/replyTags";
+import { scriptNumber } from "@t3tools/shared/scriptNumber";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -17,6 +16,7 @@ import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import { isEscapedAlertQuote, isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { stripReplyTags } from "@t3tools/shared/replyTags";
 
 export interface TimelineMinimapItem {
   readonly id: string;

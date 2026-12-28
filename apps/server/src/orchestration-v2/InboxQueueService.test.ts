@@ -1,22 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   applyInboxUpdate,
-  DEFAULT_SERVER_SETTINGS,
-  EventId,
   inboxSummaryOf,
-  MessageId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2InboxPriority,
   type OrchestrationV2ThreadInboxUpdate,
   type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ContractServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { EventId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { INBOX_BRIEF_CONTEXT_KIND } from "@t3tools/shared/inbox";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -25,7 +23,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as ServerSettings from "../serverSettings.ts";

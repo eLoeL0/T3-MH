@@ -8,14 +8,14 @@ import {
   type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
-  type VisualStyle,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
-  MAX_WINDOW_OPACITY,
   MIN_APPEARANCE_CONTRAST,
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
+  type VisualStyle,
+  MAX_WINDOW_OPACITY,
   MIN_WINDOW_OPACITY,
 } from "@t3tools/contracts/settings";
 import {
@@ -36,13 +36,13 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
-import { useSearchableSetting } from "./settingsSearch";
+import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { HAS_GLASS_WINDOW } from "../../visualStyle";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
+import { HAS_GLASS_WINDOW } from "../../visualStyle";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -152,6 +152,7 @@ function VisualStyleSwitch({
 }
 
 export function AppearanceSettingsPanel() {
+  const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
   const {
     appearanceMode,
@@ -233,7 +234,7 @@ export function AppearanceSettingsPanel() {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection id="appearance" title={gt`Colors & themes`} variant="plain" hideTitle>
+      <SettingsSection {...subsection("appearance")} variant="plain" hideTitle>
         <div id={searchableSetting("theme").id}>
           <ThemeLibrary
             appearanceMode={appearanceMode}
@@ -252,7 +253,7 @@ export function AppearanceSettingsPanel() {
         </div>
       </SettingsSection>
 
-      <SettingsSection id="appearance-interface" title={gt`Interface`}>
+      <SettingsSection {...subsection("appearance-interface")}>
         {isGlass ? null : (
           <SettingsRow
             {...searchableSetting("setting-appearance-contrast")}

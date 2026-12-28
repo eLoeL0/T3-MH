@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import type { InboxTab } from "@t3tools/client-runtime/state/inbox";
 import { useNavigate } from "@tanstack/react-router";
 

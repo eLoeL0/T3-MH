@@ -1,9 +1,9 @@
 import { RELIABILITY_LEVELS, stripReplyTags } from "./replyTags.ts";
 import type {
   OrchestrationMessageContext,
-  OrchestrationV2InboxPriority,
   UnknownContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import type { OrchestrationV2InboxPriority } from "@t3tools/contracts/orchestrationV2";
 import { formatComposerContextReference } from "./composerContextReferences.ts";
 
 export const INBOX_PRIORITIES: ReadonlyArray<OrchestrationV2InboxPriority> = [

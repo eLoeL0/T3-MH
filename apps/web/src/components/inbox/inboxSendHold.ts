@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useSyncExternalStore } from "react";
 
 import { anchoredToastManager, toastManager } from "../ui/toast";

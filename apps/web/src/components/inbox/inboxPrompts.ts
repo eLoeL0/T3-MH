@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 export interface InboxPrompt {
   readonly id: string;
   readonly text: string;

@@ -2,7 +2,7 @@ import type {
   DesktopBridge,
   DesktopGlassWallpaperEvent,
   DesktopScreenRect,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 
 const BLUR_PX = 25;
 const SATURATION = 2.15;

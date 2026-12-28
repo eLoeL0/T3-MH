@@ -1,4 +1,6 @@
-import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { getProviderOptionDescriptors } from "@t3tools/shared/model";
 import { RotateCcwIcon, StarIcon } from "lucide-react";
 import {

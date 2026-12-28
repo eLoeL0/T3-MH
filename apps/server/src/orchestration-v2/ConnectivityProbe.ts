@@ -3,7 +3,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 // Any HTTP answer from one provider API proves the connection is back; two hosts keep one outage or block from hiding it.
 const PROBE_URLS = ["https://api.anthropic.com/", "https://api.openai.com/"];

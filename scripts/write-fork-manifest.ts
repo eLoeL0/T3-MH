@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - Hashes the zip with Node's streaming SHA-256.
+// oxlint-disable effecttsgo/node-builtin-import -- Hashes the zip with Node's streaming SHA-256.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -10,7 +10,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Flag } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 
 const encodeManifest = Schema.encodeEffect(

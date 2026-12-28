@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@t3tools/contracts";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
 
 import { cn } from "~/lib/utils";
 import { threadColorCss } from "../../threadColorStore";

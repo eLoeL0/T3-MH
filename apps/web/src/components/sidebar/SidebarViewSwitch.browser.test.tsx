@@ -1,6 +1,6 @@
 import type { InboxRow, InboxView } from "@t3tools/client-runtime/state/inbox";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { describe, expect, it, vi } from "vite-plus/test";

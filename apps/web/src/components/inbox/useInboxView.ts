@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { buildInboxView, type InboxView } from "@t3tools/client-runtime/state/inbox";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 import { useQuietThreadShells, useServerConfigs } from "../../state/entities";
 import { useUiStateStore } from "../../uiStateStore";

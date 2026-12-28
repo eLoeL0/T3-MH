@@ -1,4 +1,4 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { registerInboxCommandRunner } from "../components/inbox/inboxCommandBus";

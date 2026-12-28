@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { type InboxRow, runFilesChanged } from "@t3tools/client-runtime/state/inbox";
 import {
@@ -16,7 +17,11 @@ import {
   type PendingUserInputDraftAnswer,
   togglePendingUserInputOptionSelection,
 } from "@t3tools/client-runtime/state/pending-user-input";
-import type { PlanId, ProviderApprovalDecision, ProviderRequestKind } from "@t3tools/contracts";
+import type { PlanId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderApprovalDecision,
+  ProviderRequestKind,
+} from "@t3tools/contracts/providerPolicy";
 import {
   type AgentReportOption,
   inboxBriefMessage,

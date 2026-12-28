@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-import { MessageSquareDashedIcon } from "lucide-react";
 import { useGT, useMessages } from "gt-react";
 import { type KeyboardEvent, useState } from "react";
 
@@ -15,11 +14,12 @@ import {
   type CommandPaletteActionItem,
   enumerateCommandPaletteItems,
   filterCommandPaletteGroups,
-  ITEM_ICON_CLASS,
-  newThreadNoProjectIndex,
 } from "./CommandPalette.logic";
 import { useEnvironmentLookups, useSortedProjectGroups } from "./CommandPaletteLookups";
-import { buildNewThreadInProjectItems } from "./CommandPaletteProjectItems";
+import {
+  buildNewThreadInProjectItems,
+  NEW_THREAD_NO_PROJECT_VALUE,
+} from "./CommandPaletteProjectItems";
 import { CommandPaletteResults } from "./CommandPaletteResults";
 import { Command, CommandInput, CommandPanel } from "./ui/command";
 import { DIALOG_SURFACE_CLASS } from "./ui/dialog-styles";
@@ -42,15 +42,12 @@ export function StartProjectPicker() {
     groups: pickableProjectGroups(projectGroups),
     preferredProjectRef: null,
   });
-  const isScratch = (entry: (typeof entries)[number]) =>
-    isScratchProject(
-      entry.targetProject,
-      scratchWorkspaceRootFor(entry.targetProject.environmentId),
-    );
-  const projectItems = buildNewThreadInProjectItems({
-    projects: entries
-      .filter((entry) => !isScratch(entry))
-      .map(({ group, targetProject }) => ({ ...targetProject, displayName: group.displayName })),
+  const scratchTargetEnvironmentId = scratchEnvironmentId(null);
+  const pickerItems = buildNewThreadInProjectItems({
+    entries,
+    searchScope: "group",
+    isScratch: (project) =>
+      isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
     currentProjectKey: null,
     projectGroupByTargetKey: new Map(
       entries.map(({ group, targetProject }) => [
@@ -62,32 +59,22 @@ export function StartProjectPicker() {
     runProject: async (project) => {
       await handleNewThread(scopeProjectRef(project.environmentId, project.id));
     },
-  });
-  const numberedItems = enumerateCommandPaletteItems(projectItems);
-  const scratchTargetEnvironmentId = scratchEnvironmentId(null);
-  const noProjectIndex = newThreadNoProjectIndex(
-    entries.map((entry) => ({
-      isScratch: isScratch(entry),
-      pinned: entry.group.pinned,
-      isPreferred: entry.isPreferred,
-    })),
-  );
-  const items: CommandPaletteActionItem[] =
-    scratchTargetEnvironmentId === null
-      ? numberedItems
-      : [
-          ...numberedItems.slice(0, noProjectIndex),
-          {
-            kind: "action",
-            value: "new-thread-in:no-project",
-            searchTerms: ["no project", "without project", "none"],
+    noProject:
+      scratchTargetEnvironmentId === null
+        ? null
+        : {
             title: gt`No project`,
-            icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
             shortcutCommand: "chat.newWithoutProject",
             run: () => startScratchThread(scratchTargetEnvironmentId),
           },
-          ...numberedItems.slice(noProjectIndex),
-        ];
+  });
+
+  // Only projects take a jump number; "No project" keeps its own shortcut.
+  const numberedItems = enumerateCommandPaletteItems(
+    pickerItems.filter((item) => item.value !== NEW_THREAD_NO_PROJECT_VALUE),
+  );
+  const numberedByValue = new Map(numberedItems.map((item) => [item.value, item]));
+  const items = pickerItems.map((item) => numberedByValue.get(item.value) ?? item);
 
   const groups = filterCommandPaletteGroups(
     {

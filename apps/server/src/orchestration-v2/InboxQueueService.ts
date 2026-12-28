@@ -1,13 +1,12 @@
-import {
-  CommandId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2InboxWorkspace,
-  type OrchestrationV2ThreadInboxUpdate,
-  type OrchestrationV2ThreadShell,
-  type ServerSettings as ServerSettingsValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2InboxWorkspace,
+  OrchestrationV2ThreadInboxUpdate,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import { compareInboxQueue, inboxBriefMessage, inboxScore } from "@t3tools/shared/inbox";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";

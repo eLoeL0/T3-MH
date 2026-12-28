@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ResolvedKeybindingsConfig,
-} from "@t3tools/contracts";
-import { use, useState } from "react";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { useState, use } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -12,8 +9,8 @@ import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { PortalContainerContext } from "../ui/portal-container";
-import { ModelEffortGrid, ModelEffortGridSlotContext } from "./ModelEffortGrid";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { ModelEffortGrid, ModelEffortGridSlotContext } from "./ModelEffortGrid";
 
 const instanceId = ProviderInstanceId.make("codex");
 

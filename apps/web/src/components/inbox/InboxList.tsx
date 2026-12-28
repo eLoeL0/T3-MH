@@ -1,14 +1,16 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { effectiveIgnored } from "@t3tools/client-runtime/state/thread-settled";
 import { resolveSettledThreadTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import type { OrchestrationV2InboxPriority } from "@t3tools/contracts";
+import type { OrchestrationV2InboxPriority } from "@t3tools/contracts/orchestrationV2";
 import { INBOX_PRIORITY_LABELS, splitReportStatus } from "@t3tools/shared/inbox";
+import { useMessages } from "gt-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { useProject } from "../../state/entities";
-import { formatElapsedDurationLabel } from "../../timestampFormat";
 import { RelativeTime } from "../RelativeTime";
 import { snoozeWakeLabel } from "../Sidebar.snooze";
 import { inboxRowFailed, ReportStatusBadge } from "./InboxCard";
@@ -139,8 +141,9 @@ function InboxRowTime(props: { readonly row: InboxRow }) {
 }
 
 function InboxRunTime(props: { readonly state: InboxRow["activity"]; readonly since: string }) {
+  const messages = useMessages();
   const nowMinute = useNowMinute();
-  return `${props.state} · ${formatElapsedDurationLabel(props.since, Date.parse(`${nowMinute}:00.000Z`))}`;
+  return `${props.state} · ${formatCompactRelativeTime(props.since, messages, Date.parse(`${nowMinute}:00.000Z`))}`;
 }
 
 function InboxWakeTime(props: { readonly snoozedUntil: string }) {

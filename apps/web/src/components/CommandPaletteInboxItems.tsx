@@ -1,4 +1,5 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { INBOX_PRIORITIES, INBOX_PRIORITY_LABELS } from "@t3tools/shared/inbox";
 import {
   CheckIcon,

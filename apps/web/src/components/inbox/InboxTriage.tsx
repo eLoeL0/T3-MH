@@ -1,5 +1,6 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";

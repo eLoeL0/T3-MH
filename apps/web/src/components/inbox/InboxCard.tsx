@@ -1,6 +1,7 @@
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { OrchestrationV2InboxPriority, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { OrchestrationV2InboxPriority } from "@t3tools/contracts/orchestrationV2";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import {
   type AgentReport,
   type AgentReportStatus,

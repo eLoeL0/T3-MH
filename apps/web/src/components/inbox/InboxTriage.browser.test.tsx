@@ -1,5 +1,5 @@
 import type { InboxReason, InboxRow, InboxView } from "@t3tools/client-runtime/state/inbox";
-import { RunId, ThreadId } from "@t3tools/contracts";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,

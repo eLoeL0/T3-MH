@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { BellRingIcon } from "lucide-react";
 
 import { useSessionAlarmStore } from "../sessionAlarmStore";
