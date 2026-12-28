@@ -32,6 +32,7 @@ const MAX_WAVE_WORDS = 300;
 const NEAR_SCREEN = 200;
 const GHOST_FONT = ["fontFamily", "fontSize", "fontStyle", "fontWeight", "letterSpacing"] as const;
 const BLOCK_TAG = /^(?:P|LI|H[1-6]|BLOCKQUOTE|DIV)$/;
+const TABLE = ".chat-markdown-table-container";
 const SHOWS_BOX = 'li, blockquote, [data-reply-tag="panel"], [data-markdown-alert]';
 
 interface Box {
@@ -93,14 +94,28 @@ function boxesOf(elements: ReadonlyArray<HTMLElement>): Map<HTMLElement, Box> {
   return boxes;
 }
 
-/** What moves in one piece (a word, a chip, a code block), and the blocks that hold such pieces. */
+/** A table only one view has comes row by row; a table both views have moves in one piece. */
+const holdsNewTable = (element: HTMLElement) =>
+  element.closest('[data-reply-tag="more"]') !== null &&
+  (element.matches(TABLE) || element.querySelector(TABLE) !== null);
+
+/** What moves in one piece (a word, a chip, a cell), and the blocks that hold such pieces. */
 function partsOf(root: HTMLElement) {
   const pieces: HTMLElement[] = [];
   const blocks: HTMLElement[] = [];
   const visit = (parent: HTMLElement) => {
     for (const element of parent.children as HTMLCollectionOf<HTMLElement>) {
       if (element.tagName === "BR" || element.hasAttribute("data-reply-joint")) continue;
-      if (element.dataset.replyUnit !== undefined || !element.querySelector("[data-reply-unit]")) {
+      if (element.matches(TABLE) && holdsNewTable(element)) {
+        blocks.push(element);
+        // The last child is the copy button.
+        pieces.push(...element.querySelectorAll<HTMLElement>("th, td, :scope > :last-child"));
+        continue;
+      }
+      if (
+        element.dataset.replyUnit !== undefined ||
+        !(element.querySelector("[data-reply-unit]") || holdsNewTable(element))
+      ) {
         pieces.push(element);
         continue;
       }
@@ -268,10 +283,20 @@ export function playReplyDetail({
   }
   const rest = new Map(
     born.map((piece) => {
-      const { color, textShadow } = view.getComputedStyle(piece);
-      return [piece, { color, textShadow }] as const;
+      const { color, textShadow, borderBottomColor } = view.getComputedStyle(piece);
+      return [piece, { color, textShadow, borderBottomColor }] as const;
     }),
   );
+  // A table that fits does not scroll, so its scroll area need not cut off the glow of its cells.
+  const unclipped = opening
+    ? [
+        ...root.querySelectorAll<HTMLElement>(`${TABLE} [data-slot="scroll-area-viewport"]`),
+      ].flatMap((viewport) =>
+        holdsNewTable(viewport) && viewport.scrollWidth <= viewport.clientWidth
+          ? [viewport, viewport.parentElement!]
+          : [],
+      )
+    : [];
 
   /** How far each shared block still has to travel, in page pixels. */
   const shifts = new Map<HTMLElement, number>();
@@ -316,6 +341,12 @@ export function playReplyDetail({
     run.restore.push(() => {
       style.contain = contain;
     });
+  }
+
+  for (const { style } of unclipped) {
+    const { overflow, maskImage } = style;
+    Object.assign(style, { overflow: "visible", maskImage: "none" });
+    run.restore.push(() => Object.assign(style, { overflow, maskImage }));
   }
 
   // Old words leave in a layer outside the elements React renders into, so a render can never trip
@@ -473,7 +504,7 @@ export function playReplyDetail({
       timing,
     );
     // Words inside a whole block have a color of their own, so each one turns violet too.
-    for (const word of ghost.querySelectorAll<HTMLElement>("[data-reply-unit], code")) {
+    for (const word of ghost.querySelectorAll<HTMLElement>("[data-reply-unit], code, th")) {
       tinted += 1;
       if (tinted > MAX_WAVE_WORDS) break;
       animate(word, [{ color: violet, offset: 0.4 }, { color: faded }], timing);
@@ -484,21 +515,34 @@ export function playReplyDetail({
     `0 0 ${theme === "dark" ? 18 : 14}px ${ink.replace(")", ` / ${alpha})`)}`;
   for (const [index, piece] of born.entries()) {
     const box = last.get(piece)!;
-    const t = (box.left - rootBox.left) / rootBox.width;
-    const delay = beatOf(piece) + 120 + t * 90;
+    const isCell = piece.tagName === "TD" || piece.tagName === "TH";
+    const t = (box.left + (isCell ? box.width / 2 : 0) - rootBox.left) / rootBox.width;
+    // The header's cells share one band of colour, so they arrive together.
+    const delay = beatOf(piece) + 120 + (piece.tagName === "TH" ? 0 : t * 90);
     if (index >= MAX_WAVE_WORDS) {
       animate(piece, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay });
       continue;
     }
     lift(piece);
-    const enter = { opacity: 0, transform: "translateY(7px)", filter: "blur(5px)" };
+    const enter =
+      piece.tagName === "TH"
+        ? { opacity: 0, transform: "none", filter: "blur(0)" }
+        : { opacity: 0, transform: "translateY(7px)", filter: "blur(5px)" };
     const stand = { opacity: 1, transform: "none", filter: "blur(0)" };
     const easing = "cubic-bezier(.2,.6,.3,1)";
-    if (piece.dataset.replyUnit === undefined && piece.tagName !== "CODE") {
+    if (piece.dataset.replyUnit === undefined && piece.tagName !== "CODE" && !isCell) {
       animate(piece, [{ ...enter, easing }, stand], { duration: 344, delay });
       continue;
     }
-    const { color, textShadow } = rest.get(piece)!;
+    const { color, textShadow, borderBottomColor } = rest.get(piece)!;
+    // The table draws the lines, not the cell, so a line has to fade in on its own.
+    if (isCell) {
+      animate(piece, [{ borderBottomColor: "transparent" }, { borderBottomColor }], {
+        duration: 400,
+        delay,
+        easing: "ease-out",
+      });
+    }
     const ink = siriInk(theme, t);
     animate(
       piece,
