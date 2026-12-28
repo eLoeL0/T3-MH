@@ -197,16 +197,6 @@ function detailTagsOf(segments: ReadonlyArray<Segment>): DetailTag[] {
   return tags;
 }
 
-/** The reply holds a closed `<more>` or `<swap>` outside code, so its two views differ. */
-export function hasReplyDetail(markdown: string): boolean {
-  return (
-    DETAIL_HINT.test(markdown) &&
-    detailTagsOf(segmentsOf(markdown)).some(
-      (tag) => !tag.close && tag.mate && (tag.name === "more" || tag.to !== undefined),
-    )
-  );
-}
-
 const NAMED_CHARACTERS: Readonly<Record<string, string>> = {
   quot: '"',
   amp: "&",
@@ -658,11 +648,11 @@ function closeGaps(entries: ReadonlyArray<ViewLine | ViewGap>): string {
   return out.join("\n");
 }
 
-/**
- * Markdown for one view; other reply tags stay. Same string back when there is no detail tag.
- * `streaming` also hides text whose `<more>` has not closed yet, and a tag still arriving.
- */
-export function replyView(
+/** Up to about one line of text, a button to show the rest costs the reader more than the rest. */
+const SMALL_DETAIL_CHARACTERS = 80;
+
+/** `replyView` before small detail is let through. */
+export function cutReplyDetail(
   markdown: string,
   view: "short" | "long",
   options?: { readonly streaming?: boolean },
@@ -675,8 +665,31 @@ export function replyView(
   if (cuts.length === 0) return text;
   const shown = closeGaps(cutLines(text, segments, cuts));
   // A reply that hides all of its text would show nothing, so it shows everything.
-  if (view === "short" && !streaming && shown.trim() === "") return replyView(text, "long");
+  if (view === "short" && !streaming && shown.trim() === "") return cutReplyDetail(text, "long");
   return shown;
+}
+
+/**
+ * Markdown for one view; other reply tags stay. Same string back when there is no detail tag.
+ * A finished reply with only a little detail reads the same in both views: the long one.
+ * `streaming` also hides text whose `<more>` has not closed yet, and a tag still arriving.
+ */
+export function replyView(
+  markdown: string,
+  view: "short" | "long",
+  options?: { readonly streaming?: boolean },
+): string {
+  const shown = cutReplyDetail(markdown, view, options);
+  if (view === "long" || options?.streaming || !DETAIL_HINT.test(markdown)) return shown;
+  const long = cutReplyDetail(markdown, "long");
+  return long.length - shown.length <= SMALL_DETAIL_CHARACTERS ? long : shown;
+}
+
+/** The two views of a finished reply differ, so the reader needs a way to the long one. */
+export function hasReplyDetail(markdown: string): boolean {
+  return (
+    DETAIL_HINT.test(markdown) && replyView(markdown, "short") !== cutReplyDetail(markdown, "long")
+  );
 }
 
 const OPTIONS_HEADING = /^#{2,3}[ \t]+options[ \t]*:?[ \t]*\r?$/gim;

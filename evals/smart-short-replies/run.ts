@@ -3,7 +3,7 @@ import * as NodeUtil from "node:util";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { t3CodeOrchestrationInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { replyView } from "@t3tools/shared/replyTags";
+import { cutReplyDetail } from "@t3tools/shared/replyTags";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -170,7 +170,7 @@ const main = Effect.gen(function* () {
   ].join("\n");
   const review = rows.map(
     (row) =>
-      `# ${row.model} ${row.id} #${row.sample}\n\n## Short, ${countWords(shortText(row.reply))} words\n\n${replyView(row.reply, "short")}\n\n## Full\n\n${replyView(row.reply, "long")}\n`,
+      `# ${row.model} ${row.id} #${row.sample}\n\n## Short, ${countWords(shortText(row.reply))} words\n\n${cutReplyDetail(row.reply, "short")}\n\n## Full\n\n${cutReplyDetail(row.reply, "long")}\n`,
   );
   yield* fs.makeDirectory(out, { recursive: true });
   yield* fs.writeFileString(path.join(out, "results.json"), yield* encodeRows(rows));

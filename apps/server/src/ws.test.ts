@@ -3264,7 +3264,7 @@ it.effect("a phone gets raw deltas, then the finished reply folded, live and on 
     const later = DateTime.makeUnsafe("2026-12-28T00:00:01.000Z");
     const messageId = MessageId.make("message:phone-fold");
     const start = "**Fixed the import<more> in src";
-    const full = `${start}/index.ts, broken since the move</more>.**`;
+    const full = `${start}/index.ts, broken since the move of the reader to its own package on Friday evening</more>.**`;
     const cutOff = `${start}/ind`;
     const folded = foldReplyDetail(full);
     assert.include(folded, "<summary>Show more context</summary>");

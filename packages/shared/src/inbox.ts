@@ -1,4 +1,4 @@
-import { RELIABILITY_LEVELS, replyView, stripReplyTags } from "./replyTags.ts";
+import { cutReplyDetail, RELIABILITY_LEVELS, stripReplyTags } from "./replyTags.ts";
 import type {
   OrchestrationMessageContext,
   UnknownContextRecord,
@@ -280,7 +280,7 @@ function firstRuleOutsideFence(lines: ReadonlyArray<string>): number {
 
 /** Reads the short view, so the card never shows what the reply folds away. */
 export function parseAgentReport(markdown: string): AgentReport {
-  const lines = replyView(markdown, "short").replace(/\r\n?/g, "\n").split("\n");
+  const lines = cutReplyDetail(markdown, "short").replace(/\r\n?/g, "\n").split("\n");
   const firstIndex = lines.findIndex((line) => line.trim().length > 0);
   const first = firstIndex === -1 ? null : readHeadlineLine(lines[firstIndex]!);
   const split = first?.headline == null ? null : splitReportStatus(first.headline);
@@ -406,7 +406,7 @@ function shortTail(markdown: string): string {
   const close = markdown.search(/<\/more>/i);
   const open = markdown.search(/<more>/i);
   const isCut = close !== -1 && (open === -1 || close < open);
-  return replyView(isCut ? markdown.slice(close + "</more>".length) : markdown, "short");
+  return cutReplyDetail(isCut ? markdown.slice(close + "</more>".length) : markdown, "short");
 }
 
 /** The last line of prose, outside code fences, with its markdown removed. */
@@ -459,7 +459,7 @@ export function summarizeAgentReport(markdown: string): {
   readonly headline: string | null;
   readonly line: string;
 } {
-  const shown = replyView(markdown, "short", { streaming: true });
+  const shown = cutReplyDetail(markdown, "short", { streaming: true });
   const plain = stripReplyTags(shown);
   const rawHeadline = readHeadlineLine(shown.trimStart().split(/\r\n?|\n/, 1)[0] ?? "").headline;
   const headline =

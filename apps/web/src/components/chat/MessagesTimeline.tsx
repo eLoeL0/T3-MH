@@ -368,6 +368,7 @@ interface MessagesTimelineProps {
   canRevertFiles?: boolean;
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   onSendAppMessage?: (text: string) => Promise<void>;
+  onPickReplyOption?: ((text: string) => void) | undefined;
   onRunShellCommand?: (command: string) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
@@ -492,6 +493,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   canRevertFiles = false,
   onUseArtifactTemplate = NOOP_USE_ARTIFACT_TEMPLATE,
   onSendAppMessage,
+  onPickReplyOption,
   onRunShellCommand,
   isRevertingCheckpoint,
   onImageExpand,
@@ -1578,6 +1580,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onFileOpen,
     onUseArtifactTemplate,
     onSendAppMessage,
+    onPickReplyOption,
     onAppFullscreenChange,
     onFileDownload,
     openPullRequest,

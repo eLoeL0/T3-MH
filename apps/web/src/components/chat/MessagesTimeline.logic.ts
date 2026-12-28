@@ -722,6 +722,8 @@ type MessagesTimelineRowContent =
       revertTurnCount?: number | undefined;
       /** The newest user message: editing it discards no later prompt, so it needs no dialog. */
       editsDirectly?: true;
+      /** The newest message is this finished reply, so a click can still pick one of its options. */
+      offersOptions?: true;
       /** Another of your messages follows directly, so the two sit closer together. */
       groupedWithNext?: boolean;
       /** Another of your messages sits directly above, so the joined corners tighten. */
@@ -2041,6 +2043,9 @@ export function deriveMessagesTimelineRows(
   const lastUserEntryId = input.timelineEntries.findLast(
     (entry) => entry.kind === "message" && entry.message.role === "user",
   )?.id;
+  const lastMessageEntryId = input.timelineEntries.findLast(
+    (entry) => entry.kind === "message",
+  )?.id;
   const pendingSteers = input.timelineEntries.filter(isPendingSteer);
   if (pendingSteers.length) {
     input = {
@@ -2942,6 +2947,11 @@ export function deriveMessagesTimelineRows(
       ...(revertTurnCount !== undefined && timelineEntry.id === lastUserEntryId
         ? { editsDirectly: true as const }
         : {}),
+      ...(timelineEntry.id === lastMessageEntryId &&
+      timelineEntry.message.role === "assistant" &&
+      !timelineEntry.message.streaming
+        ? { offersOptions: true as const }
+        : {}),
     });
   }
 
@@ -3590,6 +3600,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&
         a.revertTurnCount === bm.revertTurnCount &&
         a.editsDirectly === bm.editsDirectly &&
+        a.offersOptions === bm.offersOptions &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
         a.continuesSteer === bm.continuesSteer

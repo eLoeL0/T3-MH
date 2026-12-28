@@ -1,4 +1,4 @@
-import { hasReplyDetail, replyView, stripReplyTags } from "@t3tools/shared/replyTags";
+import { cutReplyDetail, stripReplyTags } from "@t3tools/shared/replyTags";
 import type { Case } from "./cases.ts";
 
 /** The section asks for 90; the rest is tolerance for how words are counted. */
@@ -40,7 +40,7 @@ function markProblems(reply: string): string[] {
   return problems;
 }
 
-export const shortText = (reply: string) => stripReplyTags(replyView(reply, "short")).trim();
+export const shortText = (reply: string) => stripReplyTags(cutReplyDetail(reply, "short")).trim();
 
 export const countWords = (text: string) =>
   text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
@@ -67,7 +67,8 @@ function growth(reply: string) {
 
 export function grade(reply: string, entry: Case): ReadonlyArray<string> {
   if (reply.trim() === "") return ["empty reply"];
-  if (entry.control && hasReplyDetail(reply)) return ["marks in a reply that is already short"];
+  if (entry.control && cutReplyDetail(reply, "short") !== cutReplyDetail(reply, "long"))
+    return ["marks in a reply that is already short"];
   const short = shortText(reply);
   // The section lets a table of data stand outside the word limit.
   const words = countWords(short.replace(TABLE_ROW, ""));

@@ -167,19 +167,24 @@ describe("ReplyDetailButton", () => {
     await vi.waitFor(() => expect(shownText(id)).toBe("It works. Do"));
     await expect.element(button).not.toBeInTheDocument();
 
-    await screen.rerender(timeline("It works.<more> The file was big.</more> Done.", false));
+    await screen.rerender(
+      timeline(`It works.<more> ${"The file was big. ".repeat(5)}</more> Done.`, false),
+    );
     await expect.element(button).toHaveAttribute("aria-expanded", "false");
     expect(shownText(id)).toBe("It works. Done.");
   });
 
-  it("leaves a reply without detail without a button", async () => {
+  it.each([
+    ["no detail", "It <ok>works</ok>. Write `<more>` for detail.", "Write <more> for detail."],
+    ["a few words of detail", "It works.<more> The file was big.</more>", "The file was big."],
+  ])("shows a reply with %s in full, without a button", async (_name, text, shown) => {
     await using screen = await render(
       <Timeline
         threadKey="environment-local:plain"
-        entries={[message("plain", "assistant", "It <ok>works</ok>. Write `<more>` for detail.")]}
+        entries={[message("plain", "assistant", text)]}
       />,
     );
-    await vi.waitFor(() => expect(shownText("plain")).toContain("It works."));
+    await vi.waitFor(() => expect(shownText("plain")).toContain(shown));
     await expect
       .element(screen.getByRole("button", { name: "Show more context" }))
       .not.toBeInTheDocument();
