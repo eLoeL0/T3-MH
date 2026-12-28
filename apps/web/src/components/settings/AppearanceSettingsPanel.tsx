@@ -29,6 +29,8 @@ import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { ScopedSwitch } from "./ScopedSwitch";
+import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
   SettingResetButton,
@@ -148,6 +150,39 @@ function VisualStyleSwitch({
         );
       })}
     </div>
+  );
+}
+
+function SmartShortRepliesRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["smartShortReplies"]}
+      {...searchableSetting("smart-short-replies")}
+      description={gt`Agents answer short first. A button under the reply shows the full version. Applies to new chats.`}
+      resetAction={
+        settings.smartShortReplies !== DEFAULT_UNIFIED_SETTINGS.smartShortReplies ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset Martin's smart short responses to default`}
+            onClick={() =>
+              updateSettings({ smartShortReplies: DEFAULT_UNIFIED_SETTINGS.smartShortReplies })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["smartShortReplies"]}
+          checked={settings.smartShortReplies}
+          onCheckedChange={(checked) => updateSettings({ smartShortReplies: Boolean(checked) })}
+          aria-label={gt`Martin's smart short responses`}
+        />
+      }
+    />
   );
 }
 
@@ -583,6 +618,10 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        {/* This page hides the scope picker, so a project picked elsewhere must not lock the row. */}
+        <SettingsScopeProvider search={{}} onChange={() => {}}>
+          <SmartShortRepliesRow />
+        </SettingsScopeProvider>
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,

@@ -467,7 +467,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
-    readonly feedbackModes?: Array<string | undefined>;
+    readonly instructionSettings?: Array<readonly [string | undefined, boolean | undefined]>;
     readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
     readonly interruptTurn?: Effect.Effect<void>;
     readonly beforeUnload?: Effect.Effect<void>;
@@ -623,17 +623,17 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               Effect.as(threadInput.providerThread),
             ),
           startTurn: (input) =>
-            Effect.sync(() => options.feedbackModes?.push(input.agentFeedback)).pipe(
-              Effect.andThen(options.startTurn ?? Effect.void),
-            ),
+            Effect.sync(() =>
+              options.instructionSettings?.push([input.agentFeedback, input.smartShortReplies]),
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           resumeTurn: (input) =>
-            Effect.sync(() => options.feedbackModes?.push(input.agentFeedback)).pipe(
-              Effect.andThen(options.startTurn ?? Effect.void),
-            ),
+            Effect.sync(() =>
+              options.instructionSettings?.push([input.agentFeedback, input.smartShortReplies]),
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           compactThread: (input) =>
-            Effect.sync(() => options.feedbackModes?.push(input.agentFeedback)).pipe(
-              Effect.andThen(options.startTurn ?? Effect.void),
-            ),
+            Effect.sync(() =>
+              options.instructionSettings?.push([input.agentFeedback, input.smartShortReplies]),
+            ).pipe(Effect.andThen(options.startTurn ?? Effect.void)),
           ...(options.prepareCompaction === undefined
             ? {}
             : {
@@ -728,7 +728,7 @@ function layerTest(input: {
   readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
-  readonly feedbackModes?: Array<string | undefined>;
+  readonly instructionSettings?: Array<readonly [string | undefined, boolean | undefined]>;
   readonly prepareCompaction?: ProviderAdapter.ProviderAdapterSessionRuntime["prepareCompaction"];
   readonly interruptTurn?: Effect.Effect<void>;
   readonly beforeUnload?: Effect.Effect<void>;
@@ -802,7 +802,9 @@ function layerTest(input: {
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
       ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
-      ...(input.feedbackModes === undefined ? {} : { feedbackModes: input.feedbackModes }),
+      ...(input.instructionSettings === undefined
+        ? {}
+        : { instructionSettings: input.instructionSettings }),
       ...(input.prepareCompaction === undefined
         ? {}
         : { prepareCompaction: input.prepareCompaction }),
@@ -3833,7 +3835,7 @@ it.effect(
 it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it submits", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
-    const feedbackModes: Array<string | undefined> = [];
+    const instructionSettings: Array<readonly [string | undefined, boolean | undefined]> = [];
     yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -3877,13 +3879,20 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
       yield* runtime.startTurn({ ...turn, message });
       yield* runtime.resumeTurn!({ ...turn, messageId });
       yield* runtime.compactThread!({ ...turn, message });
-      assert.deepEqual(feedbackModes, ["auto", "auto", "auto"]);
+      assert.deepEqual(instructionSettings, [
+        ["auto", true],
+        ["auto", true],
+        ["auto", true],
+      ]);
     }).pipe(
       Effect.provide(
         layerTest({
           state,
-          feedbackModes,
-          serverSettingsLayer: ServerSettings.layerTest({ agentFeedback: { mode: "auto" } }),
+          instructionSettings,
+          serverSettingsLayer: ServerSettings.layerTest({
+            agentFeedback: { mode: "auto" },
+            smartShortReplies: true,
+          }),
         }),
       ),
       Effect.scoped,

@@ -1,13 +1,16 @@
 import { CopilotClient } from "@microsoft/copilot-sdk";
 import { assert, describe, it, vi } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { ProviderContinuationRequests } from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -492,6 +495,41 @@ describe("CopilotAdapter", () => {
           yield* awaitAgent(() => harness.subagents().at(-1)?.result === "More");
           assert.equal(harness.subagents().at(-1)?.status, "completed");
           assert.isFalse(yield* harness.session.hasPendingBackgroundWork ?? Effect.succeed(true));
+        }),
+      ),
+    );
+
+    it.effect("keeps the short reply setting a session started with", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const host = yield* TestProviderHost.TestProviderHostSettings;
+          const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+          const { copilot, harness } = yield* open({});
+          const openThread = Effect.fnUntraced(function* (id: string) {
+            const threadId = ThreadId.make(id);
+            yield* mcpSessions.set({
+              environmentId: EnvironmentId.make("environment-copilot"),
+              threadId,
+              providerSessionId: `mcp-${id}`,
+              providerInstanceId: MODEL.instanceId,
+              endpoint: "http://127.0.0.1/mcp",
+              authorizationHeader: "Bearer test",
+              browserToolsAvailable: false,
+            });
+            return yield* harness.ensureThread({ threadId });
+          });
+          const systemMessage = () => copilot.session.options.systemMessage?.content;
+          const thread = yield* openThread("thread-before");
+          yield* thread.turn("Hello");
+          assert.include(systemMessage(), "### Reply styling");
+          assert.notInclude(systemMessage(), "### Smart short replies");
+          yield* host.set({ ...DEFAULT_SERVER_SETTINGS, smartShortReplies: true });
+          yield* thread.turn("Again");
+          assert.lengthOf(copilot.sessions, 1);
+          const next = yield* openThread("thread-after");
+          yield* next.turn("Hello");
+          assert.include(systemMessage(), "### Smart short replies");
+          yield* host.set(DEFAULT_SERVER_SETTINGS);
         }),
       ),
     );

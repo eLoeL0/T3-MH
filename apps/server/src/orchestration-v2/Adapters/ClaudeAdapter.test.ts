@@ -58,6 +58,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import type * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
+  SMART_SHORT_REPLIES_INSTRUCTIONS,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
@@ -1075,6 +1076,25 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.deepEqual(logged.settingKeys, ["env", "showThinkingSummaries"]);
     assert.notInclude(encodeJsonString(logged), "secret-claude-token");
     assert.notInclude(encodeJsonString(logged), "secret-settings-key");
+  });
+
+  it("adds the short reply section to the system prompt only while the setting is on", () => {
+    const append = (smartShortReplies?: boolean) => {
+      const { systemPrompt } = ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-smart-short",
+        resume: false,
+        cwd: "/workspace",
+        mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
+        ...(smartShortReplies === undefined ? {} : { smartShortReplies }),
+      });
+      return typeof systemPrompt === "object" && "append" in systemPrompt
+        ? (systemPrompt.append ?? "")
+        : "";
+    };
+    assert.include(append(true), SMART_SHORT_REPLIES_INSTRUCTIONS);
+    assert.equal(append(true).replace(`\n\n${SMART_SHORT_REPLIES_INSTRUCTIONS}`, ""), append());
+    assert.equal(append(false), append());
   });
 
   it("gives native subagents browser and device blocks only with the corresponding access", async () => {

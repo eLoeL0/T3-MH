@@ -1,11 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  SMART_SHORT_REPLIES_INSTRUCTIONS,
   stripT3PromptInstructions,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationInstructions,
   t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
@@ -222,7 +224,7 @@ describe("T3 device instructions", () => {
 
 describe("T3 reply styling instructions", () => {
   it("teach the tags in a section Codex will not truncate", () => {
-    const sections = t3CodeOrchestrationSections();
+    const sections = t3CodeOrchestrationSections(true, { smartShortReplies: true });
     for (const section of sections) {
       assert.isBelow(new TextEncoder().encode(section).length, 4000);
     }
@@ -232,5 +234,49 @@ describe("T3 reply styling instructions", () => {
     assert.include(styling, "<sure LEVEL>evidence</sure>");
     assert.include(styling, " → ");
     assert.match(styling ?? "", /never inside code/i);
+  });
+
+  it("add the short reply section after them only while the setting is on", () => {
+    const off = t3CodeOrchestrationInstructions({ smartShortReplies: false });
+    assert.equal(off, T3_CODE_ORCHESTRATION_INSTRUCTIONS);
+    assert.notInclude(off, "### Smart short replies");
+    const on = t3CodeOrchestrationInstructions({ smartShortReplies: true });
+    assert.equal(on, `${off.trimEnd()}\n\n${SMART_SHORT_REPLIES_INSTRUCTIONS}\n`);
+
+    assert.equal(t3OrchestrationSystemPrompt(true, false, false, false), off);
+    assert.equal(t3OrchestrationSystemPrompt(true, false, false, true), on);
+    const cursor = (smartShortReplies: boolean) =>
+      t3OrchestrationPrompt({
+        prompt: "Hi.",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+        orchestrationDelivered: false,
+        deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
+        smartShortReplies,
+      });
+    assert.include(cursor(true), SMART_SHORT_REPLIES_INSTRUCTIONS);
+    assert.notInclude(cursor(false), "### Smart short replies");
+    assert.equal(stripT3PromptInstructions(cursor(true)), "Hi.");
+
+    const state = {
+      interactionMode: "default",
+      hasT3Mcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+    } as const;
+    const next = { ...state, smartShortReplies: true };
+    const acp = t3AcpPromptWithInstructions({ prompt: "Hi.", state: next, previousState: state });
+    assert.include(acp, SMART_SHORT_REPLIES_INSTRUCTIONS);
+    assert.equal(stripT3PromptInstructions(acp), "Hi.");
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state: next, previousState: next }),
+      "Hi.",
+    );
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state: { ...state, smartShortReplies: false } }),
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state }),
+    );
   });
 });

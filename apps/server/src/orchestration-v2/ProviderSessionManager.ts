@@ -639,12 +639,16 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.backgroundCompactionEnabled),
             Effect.orElseSucceed(() => false),
           );
-      // Read per turn, so the feedback instruction follows the setting without a restart.
-      const agentFeedbackMode = Option.isNone(serverSettings)
-        ? Effect.succeed("off" as const)
+      // Read per turn, so the instructions follow the settings without a restart.
+      const instructionDefaults = { agentFeedback: "off", smartShortReplies: false } as const;
+      const instructionSettings = Option.isNone(serverSettings)
+        ? Effect.succeed(instructionDefaults)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.agentFeedback.mode),
-            Effect.orElseSucceed(() => "off" as const),
+            Effect.map((settings) => ({
+              agentFeedback: settings.agentFeedback.mode,
+              smartShortReplies: settings.smartShortReplies,
+            })),
+            Effect.orElseSucceed(() => instructionDefaults),
           );
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
@@ -3390,8 +3394,8 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.andThen(instructionSettings),
+                Effect.flatMap((settings) => runtime.startTurn({ ...input, ...settings })),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3400,10 +3404,8 @@ export const layerWithOptions = (
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterResumeTurnInput) =>
                   busyTurn(input, () =>
-                    agentFeedbackMode.pipe(
-                      Effect.flatMap((agentFeedback) =>
-                        runtime.resumeTurn!({ ...input, agentFeedback }),
-                      ),
+                    instructionSettings.pipe(
+                      Effect.flatMap((settings) => runtime.resumeTurn!({ ...input, ...settings })),
                       turnMetrics("resume", input.modelSelection.model),
                     ),
                   ),
@@ -3413,9 +3415,9 @@ export const layerWithOptions = (
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterTurnInput) =>
                   busyTurn(input, () =>
-                    agentFeedbackMode.pipe(
-                      Effect.flatMap((agentFeedback) =>
-                        runtime.compactThread!({ ...input, agentFeedback }),
+                    instructionSettings.pipe(
+                      Effect.flatMap((settings) =>
+                        runtime.compactThread!({ ...input, ...settings }),
                       ),
                       turnMetrics("compact", input.modelSelection.model),
                     ),

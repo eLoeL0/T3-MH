@@ -609,6 +609,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.colorfulRepliesEnabled !== DEFAULT_UNIFIED_SETTINGS.colorfulRepliesEnabled
       ? ["Colorful replies"]
       : []),
+    ...(settings.smartShortReplies !== DEFAULT_UNIFIED_SETTINGS.smartShortReplies
+      ? [gt`Martin's smart short responses`]
+      : []),
     ...(settings.panelAnimationDurationMs !== DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs
       ? [gt`Panel animations`]
       : []),
@@ -834,6 +837,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
       colorfulRepliesEnabled: DEFAULT_UNIFIED_SETTINGS.colorfulRepliesEnabled,
+      smartShortReplies: DEFAULT_UNIFIED_SETTINGS.smartShortReplies,
       language: DEFAULT_UNIFIED_SETTINGS.language,
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,

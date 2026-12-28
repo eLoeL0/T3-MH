@@ -521,8 +521,13 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
       const startConnection = Effect.fnUntraced(function* (sessionPath?: string) {
         const connectionScope = yield* Scope.fork(scope, "sequential");
         return yield* Effect.gen(function* () {
+          const smartShortReplies = yield* host.settings.get.pipe(
+            Effect.map((settings) => settings.smartShortReplies),
+            Effect.orElseSucceed(() => false),
+          );
           const launch = buildPiRpcLaunch({
             launchArgs: resolvedLaunchArgs.args,
+            smartShortReplies,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
             environment: {
               ...options.environment,

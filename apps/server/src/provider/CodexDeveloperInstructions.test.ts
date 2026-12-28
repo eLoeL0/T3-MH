@@ -1,4 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
+import { SMART_SHORT_REPLIES_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { describe, it } from "vite-plus/test";
 
 import {
@@ -9,7 +10,12 @@ import {
 describe("buildCodexAdditionalContext", () => {
   it("keeps every entry within Codex's per-entry cap with browser and device tools", () => {
     const context = buildCodexAdditionalContext(
-      { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
+      {
+        model: "custom-model",
+        modelName: "Custom 🦊 Model",
+        reasoningEffort: "xhigh",
+        smartShortReplies: true,
+      },
       { browser: true, device: true },
     );
 
@@ -22,5 +28,16 @@ describe("buildCodexAdditionalContext", () => {
         `${key}: ${bytes} UTF-8 bytes exceeds Codex's ${limit}-byte per-entry cap by ${bytes - limit} bytes; split the instructions into separate entries to avoid silent truncation`,
       );
     }
+  });
+
+  it("adds only the short reply entry when the setting is on", () => {
+    const off = buildCodexAdditionalContext({ model: "custom-model" });
+    const on = buildCodexAdditionalContext({ model: "custom-model", smartShortReplies: true });
+    const added = Object.entries(on).filter(([key]) => !Object.hasOwn(off, key));
+    NodeAssert.deepEqual(
+      added.map(([, entry]) => entry.value),
+      [SMART_SHORT_REPLIES_INSTRUCTIONS],
+    );
+    NodeAssert.deepEqual({ ...on, ...off }, on);
   });
 });

@@ -465,6 +465,13 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("color colour crayon badges callouts headings markdown theme")],
   },
   {
+    id: "smart-short-replies",
+    title: msg("Martin's smart short responses"),
+    to: "/settings/appearance",
+    environmentOnly: true,
+    searchTerms: [msg("concise brief summary replies answers full version show more context")],
+  },
+  {
     id: "panel-animations",
     title: msg("Panel animations"),
     to: "/settings/appearance",
@@ -2018,6 +2025,8 @@ const SETTINGS_SUBSECTIONS = {
       "sidebar-row-layout",
       "effort-display",
       "math-rendering",
+      "colorful-replies",
+      "smart-short-replies",
       "panel-animations",
       "environment-identification",
       "composer-context",

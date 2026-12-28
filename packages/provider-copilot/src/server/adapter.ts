@@ -272,6 +272,8 @@ interface ThreadState {
   session: CopilotSessionHandle | null;
   sessionKey: symbol;
   configKey: string;
+  /** Read when the thread first loads: a later change must not reload its session. */
+  smartShortReplies: boolean | undefined;
   rules: CopilotUserSettings["rules"];
   companyModel: CompanyModelSettings | undefined;
   /** The session's Auto tier is the user's choice, which Copilot keeps until told otherwise. */
@@ -2299,10 +2301,14 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           yield* mcpSessions.read(state.appThreadId),
           { agent: "copilot", cwd: threadCwd, environment },
         );
-        const agentFeedback = yield* host.settings.get.pipe(
-          Effect.map((settings) => settings.agentFeedback.mode),
-          Effect.orElseSucceed(() => "off" as const),
+        const { agentFeedback, smartShortReplies } = yield* host.settings.get.pipe(
+          Effect.map((settings) => ({
+            agentFeedback: settings.agentFeedback.mode,
+            smartShortReplies: settings.smartShortReplies,
+          })),
+          Effect.orElseSucceed(() => ({ agentFeedback: "off" as const, smartShortReplies: false })),
         );
+        state.smartShortReplies ??= smartShortReplies;
         const config: SessionConfig = {
           cwd: threadCwd,
           trusted: policy.runtimeMode === "full-access",
@@ -2316,6 +2322,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
               mcp !== undefined,
               mcp?.capabilities?.has("device") === true,
               mcp?.capabilities?.has("preview") === true,
+              state.smartShortReplies,
             ),
             mcp === undefined ? undefined : BACKGROUND_WAIT_INSTRUCTIONS,
             buildRuntimeInstructions({
@@ -2544,6 +2551,7 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             session: null,
             sessionKey: Symbol(nativeId),
             configKey: "",
+            smartShortReplies: undefined,
             rules: undefined,
             companyModel: undefined,
             choseTier: false,

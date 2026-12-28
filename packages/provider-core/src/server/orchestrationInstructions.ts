@@ -14,15 +14,34 @@ const THEME_ROUTING = `- A user who asks by name to restyle T3 Code itself means
 const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_widget_set\`, never widget code. Code only for a widget their project's app ships.
 `;
 
+export const SMART_SHORT_REPLIES_INSTRUCTIONS = `### Smart short replies
+
+The user first sees a short version of your reply. One click adds the rest in place. Write ONE reply and mark the extra parts:
+- \`<more>extra text</more>\`: only the full version shows it. Wrap words, a sentence, a whole list item, or whole blocks. Around blocks, put each tag on its own line with a blank line on both sides.
+- \`<swap to="longer wording">short wording</swap>\`: the short version shows the inside, the full version shows \`to\`. Plain words only on both sides: no Markdown, no tags, no line breaks.
+
+Example: \`**The import works again since 09:40<more>, after 3 hours without updates</more>.**\` and \`- <swap to="The nightly import now takes 19 minutes, up from 15">From 15 to 19 minutes now</swap>.\`
+
+- The short version is at most 90 words and is a complete reply by itself: the answer first, then what the user must know or do. Both versions must read as normal text with correct grammar and punctuation.
+- Short is concrete. Keep the number, name or cause that answers "how much" or "why": \`From 15 to 19 minutes now\`, never \`A bit slower now\`. If the full version has a number for a claim, the short version has it too.
+- Never put these only in \`<more>\`: a failure, a risk, a cost, something unknown or not tested, work you skipped, a question, or a step for the user. Say them short outside, and put only their detail in \`<more>\`.
+- Put these in \`<more>\`: proof, file names, how you did it, background, side findings that need no action.
+- No marks when the whole reply is under 90 words, inside code or tables, or when the task asks for a fixed reply format such as the "Inbox reply format". Never mention the marks or the two versions.`;
+
 export interface T3CodeOrchestrationOptions {
   readonly themeRouting?: boolean;
   readonly widgetRouting?: boolean;
+  readonly smartShortReplies?: boolean;
 }
 
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
+  {
+    themeRouting = false,
+    widgetRouting = false,
+    smartShortReplies = false,
+  }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `## T3 Code orchestration
 
@@ -72,6 +91,7 @@ T3 Code colors your Markdown replies. Tags add meaning colors:
 - \`<sure LEVEL>evidence</sure>\` after the claim a decision rests on shows how sure you are. Use one or two per reply, never one per sentence. Levels, weakest first: \`concept\` (an idea), \`unsure\` (partial evidence), \`untested\` (built, not run), \`proven\` (a named test or measurement passed), \`certain\` (checked end to end in the real app). Evidence sets the level: if you cannot name the test or check, use a lower level.
 
 Colors are only these names: \`ok warn err info accent muted c1 c2 c3 c4 c5\`. No hex or other color names. Use tags in prose replies to the user only, never inside code, file contents, tool inputs, commit messages, or PR text. Color carries meaning, so use a few accents per reply. Plain Markdown already looks good.`,
+  ...(smartShortReplies ? [SMART_SHORT_REPLIES_INSTRUCTIONS] : []),
 ];
 
 export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
@@ -128,6 +148,7 @@ export interface T3AcpInstructionState {
   readonly hasDeviceTools: boolean;
   readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
+  readonly smartShortReplies?: boolean;
 }
 
 export function t3AcpInstructions(state: T3AcpInstructionState): string {
@@ -139,7 +160,9 @@ export function t3AcpInstructions(state: T3AcpInstructionState): string {
       ? [
           ...(state.hasBrowserTools ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
-          T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
+          t3CodeOrchestrationInstructions({
+            smartShortReplies: state.smartShortReplies === true,
+          }).trim(),
           ...(state.toolExposure === "deferred-proxy"
             ? [T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS]
             : []),
@@ -174,7 +197,8 @@ export function t3AcpPromptWithInstructions(input: {
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
     input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
-    input.previousState.toolExposure === input.state.toolExposure
+    input.previousState.toolExposure === input.state.toolExposure &&
+    (input.previousState.smartShortReplies ?? false) === (input.state.smartShortReplies ?? false)
   ) {
     return input.prompt;
   }
@@ -255,8 +279,12 @@ export function stripT3PromptInstructions(text: string): string {
   return text.slice(...t3UserTextRange(text));
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
-  T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+const orchestrationInstructions = (
+  hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
+  smartShortReplies: boolean,
+) =>
+  t3CodeOrchestrationInstructions({ smartShortReplies }) +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
   (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
@@ -273,6 +301,7 @@ export function t3OrchestrationPrompt(input: {
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
   readonly browserInstructionsDelivered: boolean;
+  readonly smartShortReplies?: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
@@ -288,7 +317,13 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+      : [
+          orchestrationInstructions(
+            input.hasDeviceTools,
+            input.hasBrowserTools,
+            input.smartShortReplies === true,
+          ),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -300,6 +335,9 @@ export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
   hasDeviceTools: boolean,
   hasBrowserTools: boolean,
+  smartShortReplies = false,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
+  return hasT3Mcp
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, smartShortReplies)
+    : undefined;
 }
