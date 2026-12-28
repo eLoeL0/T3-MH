@@ -88,6 +88,7 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   minimal: "Min",
   medium: "Med",
   xhigh: "XHigh",
+  persistent: "Persist",
 };
 
 const ROW_HEIGHT = 32;
