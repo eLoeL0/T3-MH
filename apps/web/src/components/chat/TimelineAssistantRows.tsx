@@ -15,12 +15,15 @@ import {
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { useSyncLayout } from "@legendapp/list/react";
+import { hasReplyDetail, replyView } from "@t3tools/shared/replyTags";
+import { use, useLayoutEffect, useRef, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import {
   captureAssistantMessageOpening,
+  resolveAssistantCitationRange,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
@@ -40,6 +43,19 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { observeResize } from "../../lib/observeResize";
+import { ReplyDetailButton } from "./ReplyDetailButton";
+import { paintReplyDetail, stopReplyDetail } from "./replyDetailAnimation";
+import { spokenReplyText, useReplyDetailStore } from "./replyDetailStore";
+
+/** Whether a finished reply hides detail, and whether the reader opened it. */
+function useReplyDetail(message: Pick<ChatMessage, "id" | "streaming">, text: string) {
+  const { findActive } = use(TimelineRowCtx);
+  const open = useReplyDetailStore((state) => state.openById[message.id]);
+  const hasDetail = !message.streaming && hasReplyDetail(text);
+  // Find counts its matches in the long text, so replies show that while it is open.
+  return { hasDetail, open, mounted: hasDetail && !findActive && open !== undefined };
+}
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -52,19 +68,64 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
-  const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  const detail = useReplyDetail(row.message, text);
+  const detailState = detail.mounted ? (detail.open ? "open" : "closed") : undefined;
+  const shownText = detail.mounted
+    ? text
+    : replyView(text, ctx.findActive ? "long" : "short", { streaming: row.message.streaming });
+  const messageText =
+    emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : shownText;
+  const spokenText = spokenReplyText(text, detail.open);
+  // Cues and offsets fit only the plain text that is read; other views go without a highlight.
+  const followsSpeech = !detail.hasDetail || (detail.open === undefined && !ctx.findActive);
+
+  const textRef = useRef<HTMLDivElement | null>(null);
+  const syncLayout = useSyncLayout();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Measures the rendered view: the list has to place the rows below before the toggle reads them, and new words take their colour from where they stand.
+  useLayoutEffect(() => {
+    const root = textRef.current?.querySelector<HTMLElement>("[data-reply-detail]");
+    if (!root || detailState === undefined) return;
+    syncLayout();
+    let stopObserving: (() => void) | undefined;
+    if (detailState === "open") {
+      paintReplyDetail(root);
+      let { width } = root.getBoundingClientRect();
+      stopObserving = observeResize(root, () => {
+        const next = root.getBoundingClientRect().width;
+        if (next === width) return;
+        width = next;
+        paintReplyDetail(root);
+      });
+    }
+    return () => {
+      stopObserving?.();
+      stopReplyDetail(root);
+    };
+  }, [detailState, syncLayout]);
+
+  const citation =
+    detail.hasDetail && ctx.citationRequest?.citation.messageId === row.message.id
+      ? ctx.citationRequest.citation
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A quote may stand only in the other view, and only the rendered text can tell.
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    if (!citation || !element || resolveAssistantCitationRange(element, citation)) return;
+    const { openById, setOpen } = useReplyDetailStore.getState();
+    setOpen(row.message.id, !openById[row.message.id]);
+  }, [citation, row.message.id]);
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div className="relative min-w-0 px-1 py-0.5" ref={textRef}>
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
-          ref={readAloudHighlightRoot(readAloudId)}
+          ref={followsSpeech ? readAloudHighlightRoot(readAloudId) : undefined}
           onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
-            const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+            const reading = jumpReadAloudOnClick(readAloudId, spokenText, event.nativeEvent);
             if (reading)
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
           }}
@@ -79,7 +140,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <ChatMarkdown
               text={messageText}
               // Adding offsets only at completion replaces static list HTML and clears selections.
-              speechOffsets={ctx.readAloudEnabled && !emptyResponse}
+              speechOffsets={ctx.readAloudEnabled && !emptyResponse && followsSpeech}
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
@@ -109,7 +170,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               }}
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
+              streamingId={detail.mounted ? undefined : row.message.id}
+              replyDetail={detailState}
               lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
               skills={ctx.skills}
               headingLevelOffset={MESSAGE_HEADING_LEVEL}
@@ -284,6 +346,7 @@ function AssistantMessageMeta({
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const detail = useReplyDetail(message, message.text);
 
   return (
     <div
@@ -295,6 +358,9 @@ function AssistantMessageMeta({
         className,
       )}
     >
+      {detail.hasDetail && !copyStreaming && !ctx.findActive ? (
+        <ReplyDetailButton messageId={message.id} onToggle={ctx.onToggleReplyDetail} />
+      ) : null}
       {projectedItem && projectedItem.item.status !== "completed" ? (
         <AssistantStatusBadge status={projectedItem.item.status} />
       ) : null}
@@ -312,7 +378,7 @@ function AssistantMessageMeta({
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}
-          text={message.text}
+          text={spokenReplyText(message.text, detail.open)}
           environmentId={ctx.activeThreadEnvironmentId}
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
@@ -345,7 +411,10 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
         element.dataset.assistantCitationThread === threadRef.threadId &&
         element.dataset.assistantCitationEnvironment === threadRef.environmentId,
     );
-    const opening = captureAssistantMessageOpening(source ?? null, message.text);
+    const opening = captureAssistantMessageOpening(
+      source ?? null,
+      replyView(message.text, "short"),
+    );
     if (!opening) return;
     onReplyToResponse(
       responseContextRecord({

@@ -3,6 +3,7 @@ import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScreenReaderAnnouncements } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { workEntryFileAction } from "@t3tools/client-runtime/work-log/presentation";
+import { replyView } from "@t3tools/shared/replyTags";
 import { searchToolLabelParts } from "@t3tools/shared/toolActivity";
 import { type M, mSource, msg } from "gt-react";
 
@@ -232,9 +233,10 @@ export function nextTurnDetailAnnouncement(
           (message.fresh || previous.messages.has(message.id)),
       )
       .map((message) => {
-        const cut = cutText(message.text, MESSAGE_MAX_LENGTH);
+        const shown = replyView(message.text, "short");
+        const cut = cutText(shown, MESSAGE_MAX_LENGTH);
         return cut === null
-          ? markdownPlainText(message.text)
+          ? markdownPlainText(shown)
           : m(msg`${{ text: markdownPlainText(cut) }} More in the thread.`);
       })
       .filter((text) => text !== "")

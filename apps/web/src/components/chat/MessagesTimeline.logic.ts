@@ -1,4 +1,4 @@
-import { stripReplyTags } from "@t3tools/shared/replyTags";
+import { replyView, stripReplyTags } from "@t3tools/shared/replyTags";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -1871,7 +1871,7 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
     const entry = entries[index]!;
     const text =
       entry.kind === "message" && entry.message.role === "assistant"
-        ? entry.message.text
+        ? replyView(entry.message.text, "short", { streaming: true })
         : entry.kind === "work" && entry.entry.itemType === "reasoning"
           ? (entry.entry.detail ?? "")
           : "";

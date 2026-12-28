@@ -22,6 +22,7 @@ import {
   serverEnvironment,
 } from "../../state/server";
 import { MiddleTruncate } from "../ui/middle-truncate";
+import { replyView } from "@t3tools/shared/replyTags";
 import ChatMarkdown from "../ChatMarkdown";
 import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
@@ -562,7 +563,8 @@ function SubagentTimelineLink(props: {
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
-  const result = (agent?.result ?? props.result)?.trim();
+  const reply = agent?.result ?? props.result;
+  const result = reply && replyView(reply, "short").trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
   const rawDetail = settled ? result || progress : progress || result;
@@ -589,7 +591,7 @@ function SubagentTimelineLink(props: {
       model={agent?.executedModel ?? agent?.model ?? null}
       modelSelection={agent?.modelSelection}
       status={liveStatus}
-      result={agent?.result ?? props.result}
+      result={result}
       progress={agent?.progress ?? props.progress}
     />
   );

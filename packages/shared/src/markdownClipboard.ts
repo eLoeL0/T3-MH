@@ -8,6 +8,12 @@ const SKIPPED_CLASS_NAMES = ["select-none", "sr-only"];
 export const MARKDOWN_CHROME_SELECTOR = SKIPPED_CLASS_NAMES.map(
   (className) => `.${className}`,
 ).join(", ");
+/** The view of a marked reply that is not on screen. */
+export const HIDDEN_REPLY_DETAIL_SELECTOR = [
+  '[data-reply-detail="closed"] :is([data-reply-tag="more"], [data-reply-part="long"])',
+  '[data-reply-detail="closed"] [data-reply-only-more]',
+  ':not([data-reply-detail="closed"] *)[data-reply-part="short"]',
+].join(", ");
 const SANITIZED_HTML_SELECTOR = [
   "button",
   "input",
@@ -1660,13 +1666,17 @@ export function chatMarkdownClipboardPayload(
     if (range.collapsed) continue;
     const container = document.createElement("div");
     cloneWithListMarkers(range, container);
+    const ancestor = range.commonAncestorContainer;
+    const ancestorElement =
+      ancestor.nodeType === Node.ELEMENT_NODE ? (ancestor as Element) : ancestor.parentElement;
+    // The clone has lost the reply around it, which says which view shows.
+    const detail = ancestorElement?.closest<HTMLElement>("[data-reply-detail]")?.dataset;
+    if (detail?.replyDetail) container.dataset.replyDetail = detail.replyDetail;
+    for (const hidden of container.querySelectorAll(HIDDEN_REPLY_DETAIL_SELECTOR)) hidden.remove();
     // The indentation typed at a line start only shows; pasted, it would turn lines into code.
     for (const indentation of container.querySelectorAll("[data-leading-whitespace]")) {
       indentation.remove();
     }
-    const ancestor = range.commonAncestorContainer;
-    const ancestorElement =
-      ancestor.nodeType === Node.ELEMENT_NODE ? (ancestor as Element) : ancestor.parentElement;
     const diagramSource = ancestorElement
       ?.closest("[data-markdown-mermaid]")
       ?.getAttribute("data-markdown-copy");

@@ -2527,6 +2527,34 @@ code {
   font-weight: 700;
 }
 
+/* A marked reply holds both of its views, and every place shows one: the long one unless the reply
+   is closed. */
+.chat-markdown:not([data-reply-detail="closed"]) [data-reply-part="short"],
+.chat-markdown[data-reply-detail="closed"]
+  :is([data-reply-tag="more"], [data-reply-part="long"], [data-reply-only-more]) {
+  display: none;
+}
+
+/* The `:last-child` rule above for the last block that shows, at the same specificity. */
+.chat-markdown:where([data-reply-detail="closed"])
+  > :nth-last-child(1 of :where(:not([data-reply-tag="more"], [data-reply-only-more]))) {
+  margin-bottom: 0;
+}
+
+/* A word joiner: no line break between a word and what touches it. */
+[data-reply-joint]::before {
+  content: "\2060";
+}
+
+[data-reply-ghosts] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* Colorful replies: muted crayon palette for assistant replies only. Static, no animation. */
 .chat-markdown[data-reply-style] {
   /* T3 primary blue (hue 264) for structure; warm amber for code, highlights, h3 and c2.
@@ -2551,6 +2579,8 @@ code {
   --reply-hl: oklch(0.93 0.08 95);
   --reply-hl-mix: 40%;
   --reply-tint: 12%;
+  --reply-ink-mix: 42%;
+  --reply-halo: 15%;
 }
 
 .dark .chat-markdown[data-reply-style] {
@@ -2573,6 +2603,8 @@ code {
   --reply-hl: oklch(0.85 0.12 95);
   --reply-hl-mix: 22%;
   --reply-tint: 17%;
+  --reply-ink-mix: 30%;
+  --reply-halo: 26%;
 }
 
 .chat-markdown[data-reply-style] :is(h1, [data-reply-tag="grad"]) {
@@ -2790,6 +2822,14 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* Smart short replies use boxes for steps, so their text is as easy to read as the reply. */
+[data-smart-short-replies] .chat-markdown[data-reply-style] [data-reply-tag="key"] {
+  font-size: 13px;
+}
+[data-smart-short-replies] .chat-markdown[data-reply-style] [data-reply-tag="chip"] {
+  font-size: 15px;
+}
+
 .chat-markdown[data-reply-style] [data-reply-tag="arrow"],
 .chat-markdown[data-reply-style] [data-reply-tag="note"] {
   color: var(--reply-muted);
@@ -2859,6 +2899,22 @@ code {
 
 .chat-markdown[data-reply-style] [data-reply-styles~="strike"] {
   text-decoration: line-through;
+}
+
+/* New words keep a tint of the colour they arrived in. A word with a color of its own keeps that. */
+.chat-markdown[data-reply-style][data-reply-detail="open"]
+  :is([data-reply-unit="fresh"], [data-reply-unit="stop"]) {
+  text-shadow: 0 0 11px color-mix(in srgb, currentColor var(--reply-halo), transparent);
+}
+.chat-markdown[data-reply-style][data-reply-detail="open"]
+  :is([data-reply-unit="fresh"], [data-reply-unit="stop"]):not([data-reply-color] *) {
+  color: color-mix(in srgb, var(--reply-ink, currentColor) var(--reply-ink-mix), currentColor);
+}
+.chat-markdown[data-reply-style][data-reply-detail="open"]
+  :is([data-reply-unit="fresh"], [data-reply-unit="stop"]):not(
+    :is(strong, th, h2, h3, h4, h5, h6) *
+  ) {
+  font-weight: 540;
 }
 
 .chat-markdown[data-reply-style] kbd {

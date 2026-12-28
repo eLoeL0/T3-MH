@@ -269,7 +269,7 @@ import {
   nodeToPlainText,
 } from "./chat/MarkdownCodeBlock.logic";
 import { reportMarkdownActionFailure } from "./chat/markdownActionFailure";
-import { dropPartialReplyTag, normalizeReplyTags } from "@t3tools/shared/replyTags";
+import { normalizeReplyTags, replyView } from "@t3tools/shared/replyTags";
 
 const isAssetNotFoundError = Schema.is(AssetWorkspaceAssetNotFoundError);
 
@@ -326,6 +326,11 @@ interface ChatMarkdownProps {
   headingLevelOffset?: number | undefined;
   /** An assistant reply: draws reply tags and themed Markdown when colorful replies are on. */
   replyStyle?: boolean | undefined;
+  /**
+   * Mounts both views of a marked reply and shows one, so a toggle can animate between them.
+   * Without it a reply shows its short view.
+   */
+  replyDetail?: "open" | "closed" | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -2449,7 +2454,7 @@ function parseOptions(
 ): MarkdownParseOptions {
   let byFlags = markdownOptions.get(extensions);
   if (!byFlags) markdownOptions.set(extensions, (byFlags = new Map()));
-  const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}${+flags.questions}${+flags.speechOffsets}${+flags.localFileLinks}${+flags.mathSearch}`;
+  const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}${+flags.questions}${+flags.speechOffsets}${+flags.localFileLinks}${+flags.mathSearch}${+flags.replyUnits}`;
   let options = byFlags.get(key);
   if (!options) byFlags.set(key, (options = { ...flags, extensions }));
   return options;
@@ -2659,6 +2664,7 @@ function ChatMarkdown({
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
   replyStyle = false,
+  replyDetail,
   renderInsights = false,
   speechOffsets = false,
   ...props
@@ -2667,7 +2673,11 @@ function ChatMarkdown({
   // Only replies are rewritten: other surfaces map offsets in `text` back to their source.
   const text =
     replyStyle && parseRawHtml
-      ? normalizeReplyTags(isStreaming ? dropPartialReplyTag(sourceText) : sourceText)
+      ? normalizeReplyTags(
+          replyDetail
+            ? sourceText
+            : replyView(sourceText, "short", { streaming: isStreaming === true }),
+        )
       : sourceText;
   const colorfulReplies = useClientSettings((settings) => settings.colorfulRepliesEnabled);
   // Merging the blocks at completion would clear the reader's selection and reset code wrapping.
@@ -2705,6 +2715,7 @@ function ChatMarkdown({
     breaks: lineBreaks,
     escapeHtml: !parseRawHtml,
     speechOffsets,
+    replyUnits: replyDetail !== undefined,
     questions: renderInsights,
     insights:
       renderInsights &&
@@ -2754,6 +2765,7 @@ function ChatMarkdown({
         componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
       }
       data-reply-style={replyStyle && colorfulReplies ? "" : undefined}
+      data-reply-detail={replyDetail}
       onCopy={handleCopy}
       onDoubleClick={selectInlineCode}
     >

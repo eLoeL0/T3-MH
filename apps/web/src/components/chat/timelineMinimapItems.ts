@@ -16,7 +16,7 @@ import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import { isEscapedAlertQuote, isMarkdownHardBreak, markdownTree } from "~/markdown/wordsHast";
 
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
-import { stripReplyTags } from "@t3tools/shared/replyTags";
+import { replyView, stripReplyTags } from "@t3tools/shared/replyTags";
 
 export interface TimelineMinimapItem {
   readonly id: string;
@@ -257,7 +257,9 @@ export function resolveTimelineMinimapPreview(
         ...item,
         userText: item.userText === null ? null : userMessagePreview(item.userText),
         assistantText: markdownMinimapPreview(
-          item.assistantText === null ? null : stripReplyTags(item.assistantText.slice(0, 1_500)),
+          item.assistantText === null
+            ? null
+            : stripReplyTags(replyView(item.assistantText, "short").slice(0, 1_500)),
         ),
       };
 }

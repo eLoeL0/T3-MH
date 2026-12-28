@@ -181,4 +181,14 @@ describe("nextTurnDetailAnnouncement", () => {
       ]),
     ).toEqual(["T3 Code: second", "Reading a.ts"]);
   });
+
+  it("reads a reply with hidden detail as the short text on screen", () => {
+    const reply = {
+      ...said("reply", true, true),
+      text: 'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big.</more>',
+    };
+    expect(speak("messages", [frame(null), frame(null, [reply])])).toEqual([
+      "T3 Code: Fixed, works.",
+    ]);
+  });
 });

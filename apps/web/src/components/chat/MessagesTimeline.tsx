@@ -3,6 +3,7 @@ import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
+import { spokenReplyText, useReplyDetailStore } from "./replyDetailStore";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -517,6 +518,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     serverEnvironment.configValueAtom(activeThreadEnvironmentId),
     (config) => config?.environment.capabilities.windowsDrivePaths,
   );
+  const smartShortReplies = useAtomValue(
+    serverEnvironment.configValueAtom(activeThreadEnvironmentId),
+    (config) => config?.settings.smartShortReplies === true,
+  );
   const gt = useGT();
   const canvas = use(ChatCanvasTimelineContext);
   const previewEndInset = canvas?.previewEndInset;
@@ -849,7 +854,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       row.message.role === "assistant" &&
       !row.message.streaming &&
       row.message.text.trim()
-      ? row.message.text
+      ? spokenReplyText(row.message.text, useReplyDetailStore.getState().openById[messageId])
       : null;
   };
   const readFromHere =
@@ -914,6 +919,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const onToggleReplyDetail = useStableCallback((rowId: string) => {
+    // At the live end the list would pin the end and push the top of the reply up.
+    navigateTimeline();
+    preserveDisclosurePosition(rowId, true);
+  });
   const restoreReady = restoringThreadPosition && rows.length > 0;
   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
   const [heldOpeningTarget, setHeldOpeningTarget] = useState<{
@@ -1571,6 +1581,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleAttemptFold,
     onToggleWorkGroup,
     onToggleWorkEntry,
+    onToggleReplyDetail,
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1948,6 +1959,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             data-timeline-loading={loading ? "true" : undefined}
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}
+            data-smart-short-replies={smartShortReplies ? "" : undefined}
           >
             {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
             citationThreadRef ? (

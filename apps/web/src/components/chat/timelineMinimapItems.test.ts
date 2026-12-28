@@ -19,6 +19,17 @@ describe("resolveTimelineMinimapPreview", () => {
     expect(preview?.assistantText).toBe("Tests PASS on web.");
   });
 
+  it("previews a reply with hidden detail as its short text", () => {
+    const preview = resolveTimelineMinimapPreview({
+      id: "turn-1",
+      rowIndex: 0,
+      userText: null,
+      assistantText:
+        'Fixed<swap to=" since 09:40">, works</swap>.<more> The file was too big.</more>',
+    });
+    expect(preview?.assistantText).toBe("Fixed, works.");
+  });
+
   it("previews a quote, a context chip and a file link in the user's message as their text", () => {
     const quote = serializeAssistantCitation({
       version: 1,

@@ -6,11 +6,14 @@ import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 
 import { wordsHast, type WordsHastOptions } from "../../markdown/wordsHast";
 import { rehypeSpeechOffsets } from "../../speech/rehypeSpeechOffsets";
+import { splitReplyUnits } from "./replyDetailUnits";
 
 export type MarkdownUrlTransform = (url: string, key: string, node: Element) => string;
 
 export interface MarkdownParseOptions extends WordsHastOptions {
   readonly speechOffsets?: boolean;
+  /** Splits words for the animation between the two views of a marked reply. */
+  readonly replyUnits?: boolean;
 }
 
 interface MarkdownRendererOptions {
@@ -86,6 +89,7 @@ export function createMarkdownRenderer({
     }
     const tree = wordsHast(text, markdown);
     if (markdown.speechOffsets) addSpeechOffsets(tree, offset);
+    if (markdown.replyUnits) splitReplyUnits(tree);
     transformMarkdownUrls(tree, urlTransform);
     return { key, tree };
   };
