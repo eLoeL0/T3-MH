@@ -5,6 +5,7 @@ import {
   getDesktopUpdateActionError,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateInstallConfirmationMessage,
+  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
@@ -34,6 +35,15 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("fork update copy", () => {
+  it.each([
+    ["0.1.18-martin.22", "martin-0.1.18-martin.22"],
+    ["0.1.18", "v0.1.18"],
+  ])("links the notes of %s to the tag its release workflow creates", (version, tag) => {
+    expect(getDesktopUpdateReleaseUrl(version, "owner/fork")).toBe(
+      `https://github.com/owner/fork/releases/tag/${tag}`,
+    );
+  });
+
   it("names the releaser only when the build has one", () => {
     const available = { ...baseState, status: "available", availableVersion: "1.0.1" } as const;
     expect(getDesktopUpdateButtonTooltip({ ...available, releasedBy: "Martin" })).toBe(

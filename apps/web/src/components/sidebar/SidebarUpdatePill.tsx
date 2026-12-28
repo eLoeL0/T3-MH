@@ -656,9 +656,10 @@ function SidebarUpdateControl() {
       const bridge = window.desktopBridge;
       const message = isWaitingToInstall ? gt`Updating when tasks finish` : tooltip;
       control = (
-        <SidebarMenuItem className="ml-auto flex min-w-0 flex-1">
+        // A row of its own: the message and its buttons do not fit beside the footer icons.
+        <SidebarMenuItem className="order-first flex min-w-0 basis-full" data-fork-update="">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-2">
-            <span className="line-clamp-2 min-w-0 flex-1 text-xs">{message}</span>
+            <span className="line-clamp-3 min-w-0 flex-1 text-xs">{message}</span>
             {isWaitingToInstall ? (
               <>
                 <Button

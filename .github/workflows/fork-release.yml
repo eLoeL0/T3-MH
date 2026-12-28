@@ -134,7 +134,17 @@ jobs:
           DMG: ${{ steps.release.outputs.dmg }}
         run: |
           set -euo pipefail
-          notes="$(git log -1 --format=%s)"
+          # Friends read these lines in the update window, so only our own features and fixes count.
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .target_commitish || true)"
+          notes="$(gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$previous...$GITHUB_SHA?per_page=100" --jq '
+            .commits[]
+            | select(.commit.author.name == "Martin" and (.parents | length) == 1)
+            | .commit.message | split("\n")[0]
+            | capture("^(feat|fix)(\\([^)]*\\))?!?: (?<text>.+)$").text
+            | "- " + (.[0:1] | ascii_upcase) + .[1:]' || true)"
+          if [[ "$notes" != "- "* ]]; then
+            notes="- The newest changes from the official T3 Code"
+          fi
           node scripts/write-fork-manifest.ts \
             --app-version "$VERSION" \
             --zip "$ZIP" \

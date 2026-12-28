@@ -42,7 +42,9 @@ export function getDesktopUpdateReleaseUrl(
 ): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
-  return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
+  // fork-release.yml tags the fork's versions `martin-<version>`.
+  const prefix = /-martin\.\d+$/.test(normalizedVersion) ? "martin-" : "v";
+  return `${desktopReleaseRepositoryUrl(repository)}/tag/${prefix}${encodeURIComponent(normalizedVersion)}`;
 }
 
 export function getDesktopUpdateReleaseHistoryUrl(
