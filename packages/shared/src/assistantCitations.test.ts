@@ -6,6 +6,7 @@ import {
   collectAssistantCitations,
   expandAssistantCitationsForProvider,
   formatAssistantCitationHref,
+  mapUserTextOfExpandedCitations,
   parseAssistantCitationHref,
   serializeAssistantCitation,
   withAssistantCitationComment,
@@ -138,6 +139,17 @@ describe("assistant citation references", () => {
     expect(expanded.match(/<\/assistant_citations>/g)).toHaveLength(1);
     expect(expanded).not.toContain("<other>");
     expect(expanded).not.toContain("t3-citation://");
+
+    const mapped = mapUserTextOfExpandedCitations(`${expanded}\nThanks.`, (text) => `${text}<&>`);
+    expect(mapped).toMatch(
+      /^\[assistant-quote-1\] \[assistant-quote-2\] \[assistant-quote-1\]<&>\n/,
+    );
+    expect(mapped).toMatch(/<\/assistant_citations>\nThanks\.<&>$/);
+    expect(readProviderContext(mapped)).toStrictEqual([
+      { id: "assistant-quote-1", citation: { ...first, comment: `${first.comment}<&>` } },
+      { id: "assistant-quote-2", citation: { ...second, comment: `${second.comment}<&>` } },
+    ]);
+    expect(mapUserTextOfExpandedCitations(expanded, (text) => text)).toBe(expanded);
   });
 
   it("replaces each marker once, including adjacent and repeated citations", () => {

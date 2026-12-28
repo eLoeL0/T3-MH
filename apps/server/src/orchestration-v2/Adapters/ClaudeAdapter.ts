@@ -51,6 +51,7 @@ import {
   isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 
+import { userTextOfExpandedCitations } from "@t3tools/shared/assistantCitations";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
@@ -18457,7 +18458,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               });
             }
             // Read again rather than from `runningTurnSkills`: a skill can become user-only mid-turn.
-            const skills = hasClaudeSkillMention(turnInput.message.text)
+            const skills = hasClaudeSkillMention(
+              userTextOfExpandedCitations(turnInput.message.text),
+            )
               ? yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd)
               : undefined;
             if (skills && claudeSkillSteerText(turnInput.message.text, skills) === undefined) {
