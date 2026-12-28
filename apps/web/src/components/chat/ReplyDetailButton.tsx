@@ -52,6 +52,7 @@ export function ReplyDetailButton({
     <Button
       type="button"
       size="xs-pill"
+      variant="info-outline"
       aria-expanded={open}
       onClick={(event) => toggle(event.currentTarget.ownerDocument)}
     >
