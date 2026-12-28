@@ -382,7 +382,8 @@ function SidebarUpdateControl() {
   const everything = useUpdateEverything(
     localUpdateVersion,
     undefined,
-    isConfirmingEverything && action === "download",
+    // The registry lists official releases, which a fork's computers must not move to.
+    isConfirmingEverything && action === "download" && !state?.isForkBuild,
   );
   const checkProviderUpdates = useCheckProviderUpdates();
   const providerCheckFailed = useAtomValue(providerUpdateCheckFailedAtom);

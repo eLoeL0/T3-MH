@@ -2,12 +2,10 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -18,7 +16,6 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import {
   decideForkOffer,
   decodeForkReleaseManifest,
@@ -30,7 +27,7 @@ import {
 import * as ElectronApp from "./ElectronApp.ts";
 import * as ElectronUpdater from "./ElectronUpdater.ts";
 
-const FORK_AUTH_MESSAGE = "Run `gh auth login` with the account Martin invited";
+const FORK_REFUSED_MESSAGE = "GitHub refused the request. Try again later.";
 const FORK_MOVE_TO_APPLICATIONS_MESSAGE = "Move T3 Code to Applications first";
 const FORK_NOT_WRITABLE_MESSAGE = `${FORK_MOVE_TO_APPLICATIONS_MESSAGE}. T3 Code cannot write to the folder it runs from.`;
 const FORK_VERIFICATION_MESSAGE =
@@ -42,7 +39,6 @@ const FORK_DOWNLOAD_MESSAGE = "The update download failed, so T3 Code did not ch
 const MANIFEST_ASSET_NAME = "latest.json";
 const STAGED_DIRECTORY_NAME = ".t3-fork-update";
 const USER_AGENT = "t3-code-desktop";
-const GH_TOKEN_TIMEOUT = Duration.seconds(10);
 
 /** Arguments: pid staged target log. Waits for the app to exit, swaps, and relaunches. */
 export const FORK_SWAP_SCRIPT = `
@@ -85,12 +81,12 @@ fi
 rm -rf "$backup" "$(dirname "$staged")"
 `;
 
-class ForkUpdaterAccessError extends Schema.TaggedError<ForkUpdaterAccessError>()(
-  "ForkUpdaterAccessError",
-  { stage: Schema.Literals(["token", "github"]), cause: Schema.optional(Schema.Defect()) },
+class ForkUpdaterRefusedError extends Schema.TaggedError<ForkUpdaterRefusedError>()(
+  "ForkUpdaterRefusedError",
+  { status: Schema.Number },
 ) {
   override get message(): string {
-    return `The GitHub account has no access to the fork release (${this.stage}).`;
+    return `GitHub refused the fork release request with status ${this.status}.`;
   }
 }
 
@@ -160,13 +156,13 @@ interface ForkOffer {
   readonly zipAsset: GitHubAsset;
 }
 
-const isAccessError = Schema.is(ForkUpdaterAccessError);
+const isRefusedError = Schema.is(ForkUpdaterRefusedError);
 const isInvalidReleaseError = Schema.is(ForkUpdaterInvalidReleaseError);
 const isVerificationError = Schema.is(ForkUpdaterVerificationError);
 const isLocationError = Schema.is(ForkUpdaterLocationError);
 
 function describeCheckFailure(cause: unknown): string {
-  if (isAccessError(cause)) return FORK_AUTH_MESSAGE;
+  if (isRefusedError(cause)) return FORK_REFUSED_MESSAGE;
   if (isInvalidReleaseError(cause) || Schema.isSchemaError(cause)) {
     return FORK_INVALID_RELEASE_MESSAGE;
   }
@@ -175,7 +171,7 @@ function describeCheckFailure(cause: unknown): string {
 
 function describeDownloadFailure(cause: unknown): string {
   if (isLocationError(cause)) return cause.userMessage;
-  if (isAccessError(cause)) return FORK_AUTH_MESSAGE;
+  if (isRefusedError(cause)) return FORK_REFUSED_MESSAGE;
   if (isVerificationError(cause) || isInvalidReleaseError(cause)) {
     return FORK_VERIFICATION_MESSAGE;
   }
@@ -228,7 +224,6 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const httpClient = yield* HttpClient.HttpClient;
-  const shellEnvironment = yield* DesktopShellEnvironment.DesktopShellEnvironment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const path = environment.path;
 
@@ -266,63 +261,26 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
     }
   });
 
-  // The app holds no token: `gh` hands one out for each request, and only this scope sees it.
-  const readToken = Effect.gen(function* () {
-    yield* shellEnvironment.installIntoProcess;
-    const output = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawner.spawn(
-          ChildProcess.make("gh", ["auth", "token", "--hostname", "github.com"], {
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "ignore",
-          }),
-        );
-        return yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(child.stdout)), child.exitCode],
-          { concurrency: 2 },
-        );
-      }),
-    ).pipe(
-      Effect.timeoutOption(GH_TOKEN_TIMEOUT),
-      Effect.mapError((cause) => new ForkUpdaterAccessError({ stage: "token", cause })),
-    );
-    if (Option.isNone(output)) return yield* new ForkUpdaterAccessError({ stage: "token" });
-    const [stdout, exitCode] = output.value;
-    const token = stdout.trim();
-    if (exitCode !== 0 || token.length === 0) {
-      return yield* new ForkUpdaterAccessError({ stage: "token" });
-    }
-    return Redacted.make(token);
-  });
-
-  const authenticatedGet = Effect.fn("ForkUpdater.authenticatedGet")(function* (
-    url: string,
-    accept: string,
-  ) {
-    const token = yield* readToken;
-    return yield* httpClient.execute(
+  const get = (url: string, accept: string) =>
+    httpClient.execute(
       HttpClientRequest.get(url).pipe(
         HttpClientRequest.setHeaders({ accept, "user-agent": USER_AGENT }),
-        HttpClientRequest.bearerToken(token),
       ),
     );
-  });
 
   const requireOk = Effect.fn("ForkUpdater.requireOk")(function* (
     response: HttpClientResponse.HttpClientResponse,
   ) {
     if (response.status === 200) return response;
     if (response.status === 401 || response.status === 403 || response.status === 404) {
-      return yield* new ForkUpdaterAccessError({ stage: "github" });
+      return yield* new ForkUpdaterRefusedError({ status: response.status });
     }
     return yield* new ForkUpdaterRequestError({ status: response.status });
   });
 
-  // GitHub redirects asset downloads to a storage host, so the redirect is followed by hand and
-  // the Authorization header stays behind.
+  // GitHub redirects asset downloads to a storage host. Following by hand keeps the hop on https.
   const fetchAsset = Effect.fn("ForkUpdater.fetchAsset")(function* (assetId: number) {
-    const response = yield* authenticatedGet(
+    const response = yield* get(
       `https://api.github.com/repos/${config.repository}/releases/assets/${assetId}`,
       "application/octet-stream",
     );
@@ -339,7 +297,7 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
   });
 
   const fetchOffer = Effect.gen(function* () {
-    const releaseResponse = yield* authenticatedGet(
+    const releaseResponse = yield* get(
       `https://api.github.com/repos/${config.repository}/releases/latest`,
       "application/vnd.github+json",
     ).pipe(Effect.flatMap(requireOk));

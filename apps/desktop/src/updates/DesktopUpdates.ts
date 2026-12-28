@@ -57,7 +57,7 @@ import {
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
 import { fetchUpstreamReleaseNotice } from "./upstreamRelease.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, isForkReleaseVersion } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -493,6 +493,8 @@ export const make = Effect.gen(function* () {
     environment.path.join(environment.resourcesPath, FORK_UPDATE_CONFIG_FILE),
   );
   const isForkBuild = Option.isSome(forkConfig);
+  // Only the maintainer's own build hears about upstream; published fork releases follow the fork.
+  const canNoticeUpstream = isForkBuild && !isForkReleaseVersion(environment.appVersion);
   const forkStateFields = {
     isForkBuild,
     releasedBy: Option.isSome(forkConfig) ? forkConfig.value.releasedBy : null,
@@ -1123,7 +1125,7 @@ export const make = Effect.gen(function* () {
         ...createBaseUpdateState(channel, disabledReason, manualInstall, environment),
         ...forkStateFields,
         automaticChecksEnabled: settings.automaticUpdateChecksEnabled,
-        upstreamNoticeEnabled: settings.upstreamReleaseNoticeEnabled,
+        upstreamNoticeEnabled: canNoticeUpstream && settings.upstreamReleaseNoticeEnabled,
         // Callers fall back to the channel's reason only when nothing else turns updates off.
         ...(Option.isSome(disabledReason) &&
         disabledReason.value === Option.getOrUndefined(channelBlockedReason(channel))
@@ -1417,7 +1419,7 @@ export const make = Effect.gen(function* () {
   ) {
     if (isForkBuild) {
       const settings = yield* desktopSettings.get;
-      if (settings.upstreamReleaseNoticeEnabled) yield* refreshUpstreamRelease;
+      if (canNoticeUpstream && settings.upstreamReleaseNoticeEnabled) yield* refreshUpstreamRelease;
       if (!settings.automaticUpdateChecksEnabled) return;
     }
     if (!(yield* checkForUpdates(poller))) return;
@@ -1923,13 +1925,14 @@ export const make = Effect.gen(function* () {
     }),
     setUpstreamNotice: Effect.fn("desktop.updates.setUpstreamNotice")(function* (enabled) {
       yield* Effect.annotateCurrentSpan({ enabled });
+      if (!canNoticeUpstream) return yield* Ref.get(updateStateRef);
       yield* desktopSettings.setUpstreamReleaseNotice(enabled);
       yield* updateState((state) => ({
         ...state,
         upstreamNoticeEnabled: enabled,
         upstreamRelease: enabled ? state.upstreamRelease : null,
       }));
-      if (enabled && isForkBuild && (yield* Ref.get(updaterConfiguredRef))) {
+      if (enabled && (yield* Ref.get(updaterConfiguredRef))) {
         yield* refreshUpstreamRelease;
       }
       return yield* Ref.get(updateStateRef);

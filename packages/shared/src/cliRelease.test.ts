@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { cliArchiveTarCommand, newestCliReleaseVersion, parseChecksums } from "./cliRelease.ts";
+import {
+  cliArchiveTarCommand,
+  isForkReleaseVersion,
+  newestCliReleaseVersion,
+  parseChecksums,
+} from "./cliRelease.ts";
 
 describe("cliRelease", () => {
   it("parses sha256sum output including binary-mode markers", () => {
@@ -23,6 +28,15 @@ describe("cliRelease", () => {
       "D:\\Win\\System32\\tar.exe",
     );
     expect(cliArchiveTarCommand("win32", {})).toBe("C:\\Windows\\System32\\tar.exe");
+  });
+
+  it.each([
+    ["0.1.18-martin.22", true],
+    ["0.1.18", false],
+    ["0.1.18-nightly.20261228.1", false],
+    ["0.1.18-martin", false],
+  ])("tells whether fork-release.yml built %s", (version, expected) => {
+    expect(isForkReleaseVersion(version)).toBe(expected);
   });
 
   it("picks the newest non-draft release on the requested channel", () => {

@@ -22,14 +22,12 @@ import { vi } from "vite-plus/test";
 
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as ElectronApp from "./ElectronApp.ts";
 import * as ElectronUpdater from "./ElectronUpdater.ts";
 import * as ForkUpdater from "./ForkUpdater.ts";
 
 vi.mock("node:child_process", { spy: true });
 
-const TOKEN = "gho_secret";
 const ZIP_BYTES = new TextEncoder().encode("the zip archive");
 const ZIP_SHA256 = NodeCrypto.createHash("sha256").update(ZIP_BYTES).digest("hex");
 
@@ -48,7 +46,6 @@ interface FixtureOptions {
   readonly appVersion?: string;
   readonly zipBytes?: Uint8Array<ArrayBuffer>;
   readonly releaseStatus?: number;
-  readonly ghExitCode?: number;
   /** The bundle's folder under the temp root. */
   readonly bundleFolder?: string;
   readonly bundleParentMode?: number;
@@ -109,7 +106,7 @@ const withFixture = <A, E>(
     readonly events: Array<readonly [string, unknown]>;
     readonly requests: Array<HttpClientRequest.HttpClientRequest>;
     readonly quits: () => number;
-    readonly shellEnvironmentInstalls: () => number;
+    readonly commands: Array<string>;
   }) => Effect.Effect<A, E, Scope.Scope | FileSystem.FileSystem>,
 ) =>
   Effect.gen(function* () {
@@ -176,14 +173,13 @@ const withFixture = <A, E>(
       ),
     );
 
+    const commands: Array<string> = [];
     // `ditto` is faked by writing the app the archive would hold.
     const layerSpawner = Layer.succeed(
       ChildProcessSpawner.ChildProcessSpawner,
       ChildProcessSpawner.make((command) => {
         const standard = command as ChildProcess.StandardCommand;
-        if (standard.command === "gh") {
-          return Effect.succeed(processHandle(`${TOKEN}\n`, options.ghExitCode ?? 0));
-        }
+        commands.push(standard.command);
         const lastArg = standard.args.at(-1) ?? "";
         const destination = typeof lastArg === "string" ? lastArg : Redacted.value(lastArg);
         return fileSystem
@@ -193,7 +189,6 @@ const withFixture = <A, E>(
     );
 
     let quits = 0;
-    let shellEnvironmentInstalls = 0;
     const stateDirRoot = path.join(root, "t3-home");
     const layerEnvironment = DesktopEnvironment.layer({
       dirname: "/repo/apps/desktop/src",
@@ -226,16 +221,6 @@ const withFixture = <A, E>(
               layerEnvironment,
               layerHttpClient,
               layerSpawner,
-              Layer.succeed(DesktopShellEnvironment.DesktopShellEnvironment, {
-                installIntoProcess: Effect.sync(() => {
-                  shellEnvironmentInstalls += 1;
-                  return true;
-                }),
-                awaitDiscovery: Effect.succeed(true),
-                awaitUserShellDiscovery: Effect.succeed(true),
-                discoveryFinished: Effect.succeed(true),
-                updates: Stream.empty,
-              }),
             ),
           ),
         ),
@@ -260,7 +245,7 @@ const withFixture = <A, E>(
       events,
       requests,
       quits: () => quits,
-      shellEnvironmentInstalls: () => shellEnvironmentInstalls,
+      commands,
     });
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
@@ -308,39 +293,25 @@ describe("ForkUpdater", () => {
       ),
     );
 
-    it.effect("sends the token to GitHub and never to the storage host", () =>
-      withFixture({}, ({ updater, requests, shellEnvironmentInstalls }) =>
+    // The repository is public, and a friend's Mac may have no GitHub sign-in to offer.
+    it.effect("asks without a GitHub account", () =>
+      withFixture({}, ({ updater, requests, commands }) =>
         Effect.gen(function* () {
           yield* updater.checkForUpdates(false);
-          // A GUI app's PATH lacks Homebrew, so `gh` needs the login shell's PATH first.
-          assert.isAbove(shellEnvironmentInstalls(), 0);
-          for (const request of requests) {
-            const authorization = request.headers["authorization"];
-            if (request.url.startsWith("https://api.github.com/")) {
-              assert.equal(authorization, `Bearer ${TOKEN}`);
-              assert.equal(request.headers["user-agent"], "t3-code-desktop");
-            } else {
-              assert.isUndefined(authorization);
-            }
-          }
-          assert.isTrue(requests.some((request) => request.url.includes("storage.example")));
+          assert.isAbove(requests.length, 0);
+          assert.isTrue(requests.every((request) => !("authorization" in request.headers)));
+          assert.deepEqual(commands, []);
         }),
       ),
     );
 
-    it.effect.each([
-      ["gh is not signed in", { ghExitCode: 1 }],
-      ["the account has no repo access", { releaseStatus: 404 }],
-    ] satisfies ReadonlyArray<readonly [string, FixtureOptions]>)(
-      "tells the user to sign in when %s",
-      ([, options]) =>
-        withFixture(options, ({ updater }) =>
-          Effect.gen(function* () {
-            const error = yield* Effect.flip(updater.checkForUpdates(false));
-            assert.equal(error.message, "Run `gh auth login` with the account Martin invited");
-            assert.notInclude(String(error.message), TOKEN);
-          }),
-        ),
+    it.effect("explains a refused request", () =>
+      withFixture({ releaseStatus: 403 }, ({ updater }) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(updater.checkForUpdates(false));
+          assert.equal(error.message, "GitHub refused the request. Try again later.");
+        }),
+      ),
     );
 
     it.effect("fails on a malformed manifest without an offer", () =>
@@ -356,7 +327,7 @@ describe("ForkUpdater", () => {
 
   describe("downloadUpdate", () => {
     it.effect("verifies, stages the app, and reports progress", () =>
-      withFixture({}, ({ updater, events, stagedDirectory, stateDir, requests }) =>
+      withFixture({}, ({ updater, events, stagedDirectory, stateDir }) =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           yield* updater.checkForUpdates(false);
@@ -370,8 +341,6 @@ describe("ForkUpdater", () => {
             "T3 Code (Open Source).app",
           ]);
           assert.deepEqual(yield* fileSystem.readDirectory(`${stateDir}/fork-update`), []);
-          const zipRequest = requests.find((request) => request.url.endsWith("/zip"));
-          assert.isUndefined(zipRequest?.headers["authorization"]);
         }),
       ),
     );

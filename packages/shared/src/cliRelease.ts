@@ -103,6 +103,11 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
+/** Whether fork-release.yml built this version, as `<upstream version>-martin.<run>`. */
+export function isForkReleaseVersion(version: string): boolean {
+  return /-martin\.\d+$/.test(version);
+}
+
 export function desktopDownloadPage(channel: "latest" | "nightly"): string {
   return channel === "nightly"
     ? "https://t3.codes/download?channel=nightly"

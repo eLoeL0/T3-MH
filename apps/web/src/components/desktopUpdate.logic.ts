@@ -4,7 +4,7 @@ import type {
   DesktopUpdateActionResult,
   DesktopUpdateState,
 } from "@t3tools/contracts/ipc";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, isForkReleaseVersion } from "@t3tools/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -43,7 +43,7 @@ export function getDesktopUpdateReleaseUrl(
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
   // fork-release.yml tags the fork's versions `martin-<version>`.
-  const prefix = /-martin\.\d+$/.test(normalizedVersion) ? "martin-" : "v";
+  const prefix = isForkReleaseVersion(normalizedVersion) ? "martin-" : "v";
   return `${desktopReleaseRepositoryUrl(repository)}/tag/${prefix}${encodeURIComponent(normalizedVersion)}`;
 }
 

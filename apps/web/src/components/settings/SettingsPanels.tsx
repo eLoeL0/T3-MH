@@ -38,7 +38,11 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import {
+  desktopDownloadPage,
+  desktopUpdateChannelOf,
+  isForkReleaseVersion,
+} from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
@@ -426,21 +430,23 @@ function AboutVersionSection() {
               />
             }
           />
-          <SettingsRow
-            title={gt`Notify me about official T3 Code releases`}
-            description={gt`Shows a message when official T3 Code has a new release.`}
-            control={
-              <Switch
-                checked={updateState.upstreamNoticeEnabled}
-                onCheckedChange={(checked) => {
-                  void window.desktopBridge
-                    ?.setUpstreamReleaseNotice(Boolean(checked))
-                    .catch(reportUpdatePreferenceError);
-                }}
-                aria-label={gt`Notify me about official T3 Code releases`}
-              />
-            }
-          />
+          {isForkReleaseVersion(updateState.currentVersion) ? null : (
+            <SettingsRow
+              title={gt`Notify me about official T3 Code releases`}
+              description={gt`Shows a message when official T3 Code has a new release.`}
+              control={
+                <Switch
+                  checked={updateState.upstreamNoticeEnabled}
+                  onCheckedChange={(checked) => {
+                    void window.desktopBridge
+                      ?.setUpstreamReleaseNotice(Boolean(checked))
+                      .catch(reportUpdatePreferenceError);
+                  }}
+                  aria-label={gt`Notify me about official T3 Code releases`}
+                />
+              }
+            />
+          )}
         </>
       ) : hasDesktopBridge ? (
         <SettingsRow

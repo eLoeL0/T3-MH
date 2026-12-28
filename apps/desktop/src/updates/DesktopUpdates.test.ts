@@ -1121,12 +1121,14 @@ describe("describeUpdateErrorCause", () => {
   describe("fork builds", () => {
     const forkUpdateConfig = { repository: "owner/repo", releasedBy: "Martin" };
     const appVersion = "0.1.6-martin.41";
-    const signInMessage = "Run `gh auth login` with the account Martin invited";
+    // The maintainer builds this one locally; fork-release.yml stamps the suffix on the others.
+    const maintainerVersion = "0.1.6";
+    const refusedMessage = "GitHub refused the request. Try again later.";
     const failingCheck = Effect.fail(
       new ElectronUpdater.ElectronUpdaterCheckForUpdatesError({
         channel: null,
-        cause: new Error("gh is not signed in"),
-        userMessage: signInMessage,
+        cause: new Error("status 403"),
+        userMessage: refusedMessage,
       }),
     );
 
@@ -1214,7 +1216,7 @@ describe("describeUpdateErrorCause", () => {
 
           const { state } = yield* updates.check("web-ui");
           assert.equal(state.status, "error");
-          assert.equal(state.message, signInMessage);
+          assert.equal(state.message, refusedMessage);
         }),
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
     });
@@ -1286,7 +1288,11 @@ describe("describeUpdateErrorCause", () => {
     });
 
     it.effect("reports a newer upstream release only while the notice is on", () => {
-      const harness = makeHarness({ forkUpdateConfig, appVersion, upstreamTag: "v0.1.7" });
+      const harness = makeHarness({
+        forkUpdateConfig,
+        appVersion: maintainerVersion,
+        upstreamTag: "v0.1.7",
+      });
 
       return Effect.scoped(
         Effect.gen(function* () {
@@ -1317,7 +1323,7 @@ describe("describeUpdateErrorCause", () => {
     it.effect("only logs a failed upstream release check", () => {
       const harness = makeHarness({
         forkUpdateConfig,
-        appVersion,
+        appVersion: maintainerVersion,
         savedSettings: { upstreamReleaseNoticeEnabled: true },
       });
 
@@ -1335,8 +1341,12 @@ describe("describeUpdateErrorCause", () => {
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
     });
 
-    it.effect("never asks upstream without a fork config", () => {
+    it.effect.each([
+      ["without a fork config", {}],
+      ["from a published fork release", { forkUpdateConfig, appVersion }],
+    ] as const)("never asks upstream %s", ([, options]) => {
       const harness = makeHarness({
+        ...options,
         upstreamTag: "v9.0.0",
         savedSettings: { upstreamReleaseNoticeEnabled: true },
       });
@@ -1346,7 +1356,9 @@ describe("describeUpdateErrorCause", () => {
           const updates = yield* DesktopUpdates.DesktopUpdates;
           yield* updates.configure;
           yield* advance("15 seconds");
+          const state = yield* updates.setUpstreamNotice(true);
           assert.equal(harness.upstreamRequestCount(), 0);
+          assert.isNull(state.upstreamRelease);
         }),
       ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
     });
