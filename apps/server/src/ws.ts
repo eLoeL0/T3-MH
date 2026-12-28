@@ -67,6 +67,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2GetTurnItemResult,
   type OrchestrationV2GetArchivedShellSnapshotInput,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
@@ -252,8 +253,17 @@ import {
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
+import {
+  foldHistoryPageReplies,
+  foldProjectionReplies,
+  foldStreamItemReplies,
+  foldTurnItemReply,
+  isPhoneApp,
+  subscribeFoldedPeerThread,
+} from "./orchestration-v2/phoneReplies.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
+import * as AuthSessions from "./persistence/AuthSessions.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import {
   dispatchErrorCode,
@@ -1589,6 +1599,7 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
       readonly acceptHistoryGap?: boolean;
     },
     preloadAdapter?: ProviderRegistry.ProviderRegistry["Service"]["preloadAdapter"],
+    foldReplies = false,
   ) {
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const dedupeBodies = input.acceptDedupedBodies === true;
@@ -1599,7 +1610,8 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
     // Replay, snapshot, and live tail share one encoder and deduper: each must see every delivered record.
     // Compact after delta encoding: a settling item's final chunk must match its full streamed text.
     const withLiveDedupe = <E, R>(stream: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>) => {
-      const withDeltas = textDeltas ? withLiveTextDeltas(stream) : stream;
+      const folded = foldReplies ? Stream.map(stream, foldStreamItemReplies) : stream;
+      const withDeltas = textDeltas ? withLiveTextDeltas(folded) : folded;
       const compacted = compactItemBodies
         ? Stream.map(withDeltas, compactThreadStreamItemForWire)
         : withDeltas;
@@ -3089,8 +3101,8 @@ export const layerAuthAccessWsRpc = (currentSessionId: AuthSessionId) =>
     }),
   );
 
-export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
-  Effect.gen(function* () {
+const makeOrchestrationReadHandlers = Effect.fn("ws.orchestrationV2.makeOrchestrationReadHandlers")(
+  function* (foldReplies: boolean) {
     const sql = yield* SqlClient.SqlClient;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
@@ -3224,6 +3236,9 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
                     }),
                   )
             ).pipe(
+              Effect.map((projection) =>
+                foldReplies ? foldProjectionReplies(projection) : projection,
+              ),
               Effect.mapError(
                 (cause) =>
                   new OrchestrationV2GetThreadProjectionError({
@@ -3242,7 +3257,9 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
         Stream.unwrap(
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(threadViewers.view(input.threadId)),
-            Effect.andThen(subscribeOrchestrationV2Thread(input, providers.preloadAdapter)),
+            Effect.andThen(
+              subscribeOrchestrationV2Thread(input, providers.preloadAdapter, foldReplies),
+            ),
           ),
         ),
       [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: (input) =>
@@ -3252,8 +3269,11 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
           ),
         ),
     });
-  }),
+  },
 );
+
+export const layerOrchestrationReadWsRpc = (options: { readonly foldReplies: boolean }) =>
+  OrchestrationReadWsRpcGroup.toLayer(makeOrchestrationReadHandlers(options.foldReplies));
 
 export const layerOrchestrationDispatchWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
@@ -3442,7 +3462,8 @@ const layerWsRpc = (
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
   /** A direct connection can upload files above the usual limit. */
-  directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
+  directFileAttachments: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined,
+  foldReplies: boolean,
 ) =>
   Layer.mergeAll(
     layerServerConfigWsRpc({
@@ -3452,7 +3473,7 @@ const layerWsRpc = (
     }),
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
-    layerOrchestrationReadWsRpc,
+    layerOrchestrationReadWsRpc({ foldReplies }),
     layerOrchestrationDispatchWsRpc({
       currentSession,
       clientAnalyticsProps,
@@ -3462,6 +3483,8 @@ const layerWsRpc = (
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
+        const foldItemResult = (result: OrchestrationV2GetTurnItemResult) =>
+          foldReplies && result.item !== null ? { item: foldTurnItemReply(result.item) } : result;
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
@@ -3758,6 +3781,7 @@ const layerWsRpc = (
             nativeChildWork.getNativeChildWork(input),
           [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
             threadManagement.getTurnItem(input).pipe(
+              Effect.map(foldItemResult),
               Effect.mapError(
                 (cause) =>
                   new OrchestrationV2GetThreadProjectionError({
@@ -3946,10 +3970,13 @@ const layerWsRpc = (
                               Effect.ignore,
                             ),
                     ),
-                    Effect.map((result) => ({
-                      ...result,
-                      projection: projectThreadProjectionForWire(result.projection),
-                    })),
+                    Effect.map((result) => {
+                      const projection = projectThreadProjectionForWire(result.projection);
+                      return {
+                        ...result,
+                        projection: foldReplies ? foldProjectionReplies(projection) : projection,
+                      };
+                    }),
                     Effect.catchTags({
                       AttachmentClaimError: (cause) =>
                         new OrchestrationV2ThreadLaunchError({
@@ -4400,14 +4427,19 @@ const layerWsRpc = (
             peerLinks.names.pipe(Effect.map((links) => ({ links }))),
           [WS_METHODS.peerLinksLink]: (input) => peerLinks.link(input),
           [WS_METHODS.peerLinksUnlink]: ({ environmentId }) => peerLinks.unlink(environmentId),
-          [WS_METHODS.peerLinksSubscribeThread]: (input) => peerThreadRelay.subscribe(input),
+          [WS_METHODS.peerLinksSubscribeThread]: (input) =>
+            foldReplies
+              ? subscribeFoldedPeerThread(peerThreadRelay.subscribe, input)
+              : peerThreadRelay.subscribe(input),
           [WS_METHODS.peerLinksThreadHistoryPage]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(peerThreadRelay.historyPage(input)),
+              Effect.map((page) => (foldReplies ? foldHistoryPageReplies(page) : page)),
             ),
           [WS_METHODS.peerLinksThreadItem]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
               Effect.andThen(peerThreadRelay.item(input)),
+              Effect.map(foldItemResult),
             ),
           [WS_METHODS.peerLinksPairClient]: (input) =>
             peerClientPairing.request(input, currentSession),
@@ -5331,22 +5363,31 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
+    const authSessions = yield* AuthSessions.AuthSessionRepository;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
         Effect.provide(
           Layer.merge(
             connection.middleware,
             Layer.unwrap(
-              Effect.map(serverBrowser.profileReporter, (reportProfiles) =>
-                layerWsRpc(
+              Effect.gen(function* () {
+                const reportProfiles = yield* serverBrowser.profileReporter;
+                const { surface } = connection.clientAnalyticsProps;
+                const foldReplies = yield* isPhoneApp(
+                  authSessions,
+                  connection.session.sessionId,
+                  isClientSurface(surface) ? surface : undefined,
+                );
+                return layerWsRpc(
                   connection.session,
                   connection.clientAnalyticsProps,
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
                   connection.directFileAttachments,
-                ),
-              ),
+                  foldReplies,
+                );
+              }),
             ).pipe(
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),

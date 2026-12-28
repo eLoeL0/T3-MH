@@ -69,6 +69,7 @@ import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapte
 import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
+import * as AuthSessions from "../src/persistence/AuthSessions.ts";
 import * as OrchestrationCommandReceipts from "../src/persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
 import * as PullRequestFilesViewed from "../src/persistence/PullRequestFilesViewed.ts";
@@ -264,6 +265,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
   const stageBaseServices = Layer.mergeAll(
     Keybindings.layer,
     DocumentText.layer,
+    AuthSessions.layer,
     OrchestrationEventStore.layer,
     OrchestrationCommandReceipts.layer,
     ProjectStore.layer,

@@ -25,6 +25,7 @@ import {
 } from "@t3tools/contracts/environmentHttp";
 import {
   OrchestrationV2ThreadBoundedSnapshot,
+  OrchestrationV2ThreadDetailSnapshot,
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadStreamItem,
   type OrchestrationV2DomainEvent,
@@ -35,6 +36,8 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
+import { restoreHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
+import { foldReplyDetail } from "@t3tools/shared/replyTags";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
@@ -51,6 +54,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import { subscribeOrchestrationV2Thread } from "../ws.ts";
@@ -63,6 +67,9 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const decodeBounded = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadBoundedSnapshot)),
+);
+const decodeFull = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadDetailSnapshot)),
 );
 const decodeHistoryPage = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.toCodecJson(OrchestrationV2ThreadHistoryPage)),
@@ -79,9 +86,15 @@ const PARENT = ThreadId.make("thread:compact-transport:parent");
 const FORK = ThreadId.make("thread:compact-transport:fork");
 const LONG = ThreadId.make("thread:compact-transport:long");
 const BODIES = ThreadId.make("thread:compact-transport:bodies");
+const PAGED = ThreadId.make("thread:compact-transport:paged");
 const parentRun = RunId.make("run:compact-transport:parent");
 const longRun = RunId.make("run:compact-transport:long");
 const bodiesRun = RunId.make("run:compact-transport:bodies");
+const pagedRun = RunId.make("run:compact-transport:paged");
+
+const WEB_SESSION = AuthSessionId.make("compact-transport");
+const PHONE_SESSION = AuthSessionId.make("compact-transport:phone");
+const REPLY = "**Fixed the import<more> in src/index.ts, broken since the move</more>.**";
 
 const databaseLayer = SqlitePersistence.layerMemory;
 const baseRuntime = ProviderReplayHarness.layerWithRegistry(
@@ -126,16 +139,17 @@ const layerNoopProjectEnrichment = Layer.effect(
 class OrchestrationApi extends HttpApi.make("environment").add(
   EnvironmentHttpApi.groups.orchestration,
 ) {}
-const auth = Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
-  effect.pipe(
-    Effect.provideService(EnvironmentAuthenticatedPrincipal, {
-      sessionId: AuthSessionId.make("compact-transport"),
-      subject: "compact-transport",
-      method: "browser-session-cookie",
-      scopes: new Set([AuthOrchestrationReadScope]),
-    }),
-  ),
-);
+const authAs = (sessionId: AuthSessionId) =>
+  Layer.succeed(EnvironmentAuthenticatedAuth, (effect) =>
+    effect.pipe(
+      Effect.provideService(EnvironmentAuthenticatedPrincipal, {
+        sessionId,
+        subject: "compact-transport",
+        method: "browser-session-cookie",
+        scopes: new Set([AuthOrchestrationReadScope]),
+      }),
+    ),
+  );
 
 function threadCreated(id: ThreadId, at: DateTime.Utc, forkOf?: RunId): OrchestrationV2DomainEvent {
   return {
@@ -321,11 +335,11 @@ function bodiesEvents(at: DateTime.Utc): OrchestrationV2DomainEvent[] {
       prompt: bodiesSubagent(at).prompt,
       result: bodiesSubagent(at).result,
     }),
-    message("reply", "assistant", "Fixed the import."),
+    message("reply", "assistant", REPLY),
     item("reply", 3, {
       type: "assistant_message",
       messageId: MessageId.make(`message:${BODIES}:reply`),
-      text: "Fixed the import.",
+      text: REPLY,
       streaming: false,
     }),
     event("checkpoint-record", {
@@ -416,7 +430,49 @@ const seed = Effect.gen(function* () {
     itemUpdated(LONG, longRun, "result", 92, at, "run_interrupt_result"),
     ...bodiesEvents(at),
   ];
+  // An answer old enough to load from a history page.
+  const pagedMessage = MessageId.make(`message:${PAGED}:reply`);
+  events.push(
+    threadCreated(PAGED, at),
+    runCreated(PAGED, pagedRun, at),
+    ...bodiesEvents(at).flatMap((event) => {
+      const isMessage = event.type === "message.updated" && event.payload.role === "assistant";
+      const isItem =
+        event.type === "turn-item.updated" && event.payload.type === "assistant_message";
+      if (!isMessage && !isItem) return [];
+      const ids = isMessage
+        ? { id: pagedMessage }
+        : { id: TurnItemId.make(`turn-item:${PAGED}:reply`), messageId: pagedMessage };
+      return {
+        ...event,
+        id: EventId.make(`${event.id}:paged`),
+        threadId: PAGED,
+        runId: pagedRun,
+        payload: { ...event.payload, ...ids, threadId: PAGED, runId: pagedRun },
+      } as OrchestrationV2DomainEvent;
+    }),
+    ...Array.from({ length: 90 }, (_, index) =>
+      itemUpdated(PAGED, pagedRun, `tool-${index}`, index + 4, at),
+    ),
+  );
   for (const event of events) yield* projections.apply(event);
+  const authSessions = yield* AuthSessions.AuthSessionRepository;
+  yield* authSessions.create({
+    sessionId: PHONE_SESSION,
+    subject: "compact-transport",
+    scopes: [AuthOrchestrationReadScope],
+    method: "dpop-access-token",
+    client: {
+      label: "T3 Code Mobile",
+      ipAddress: null,
+      userAgent: "T3Code/1 CFNetwork/3860 Darwin/27",
+      deviceType: "mobile",
+      os: "iOS",
+      browser: null,
+    },
+    issuedAt: at,
+    expiresAt: DateTime.add(at, { days: 1 }),
+  });
 });
 
 const TestLayer = Layer.mergeAll(
@@ -426,18 +482,25 @@ const TestLayer = Layer.mergeAll(
   Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
     getEnvironmentId: Effect.succeed(EnvironmentId.make("compact-transport")),
   }),
-  Layer.effectDiscard(seed).pipe(Layer.provide(baseRuntime)),
+  AuthSessions.layer.pipe(Layer.provide(databaseLayer)),
+  Layer.effectDiscard(seed).pipe(
+    Layer.provide(baseRuntime),
+    Layer.provide(AuthSessions.layer.pipe(Layer.provide(databaseLayer))),
+  ),
   OrchestrationEventStore.layer.pipe(Layer.provide(databaseLayer)),
   ProjectStore.layer.pipe(Layer.provide(databaseLayer)),
   layerNoopProjectEnrichment,
 );
 
-const withHttp = <A>(use: (get: (path: string) => Promise<Response>) => Promise<A>) =>
+const withHttp = <A>(
+  use: (get: (path: string) => Promise<Response>) => Promise<A>,
+  sessionId = WEB_SESSION,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<Layer.Success<typeof TestLayer>>();
     const appLayer = HttpApiBuilder.layer(OrchestrationApi).pipe(
       Layer.provide(OrchestrationHttp.layer),
-      Layer.provide(auth),
+      Layer.provide(authAs(sessionId)),
       Layer.provide(Layer.succeedContext(context)),
       Layer.provide(NodeHttpPlatform.layer),
       Layer.provide(Etag.layerWeak),
@@ -600,6 +663,87 @@ it.layer(TestLayer)("compact bounded snapshot transport", (it) => {
           },
           { ...legacy.decoded, turnItemsOmitLocalVisible: undefined },
         );
+      }),
+    );
+  });
+
+  describe("phone app replies", () => {
+    const FOLDED = foldReplyDetail(REPLY);
+    const bodies = (projection: OrchestrationV2ThreadProjection) => ({
+      messages: projection.messages.flatMap((message) =>
+        message.role === "assistant" ? [message.text] : [],
+      ),
+      items: projection.visibleTurnItems.flatMap(({ item }) =>
+        item.type === "assistant_message" ? [item.text] : [],
+      ),
+      turnItems: projection.turnItems.flatMap((item) =>
+        item.type === "assistant_message" ? [item.text] : [],
+      ),
+    });
+    const all = (text: string) => ({ messages: [text], items: [text], turnItems: [text] });
+    const threadPath = (threadId: ThreadId) =>
+      `/api/orchestration/threads/${encodeURIComponent(threadId)}`;
+
+    it("has a fold to test with", () => {
+      assert.include(FOLDED, "<summary>Show more context</summary>");
+    });
+
+    it.effect.each([
+      { client: "phone", sessionId: PHONE_SESSION, text: FOLDED },
+      { client: "web", sessionId: WEB_SESSION, text: REPLY },
+    ])("HTTP: full, bounded and history reads for the $client", ({ sessionId, text }) =>
+      withHttp(async (get) => {
+        const read = async (path: string) => (await get(path)).text();
+        const base = threadPath(BODIES);
+        assert.deepStrictEqual(bodies(decodeFull(await read(base)).projection), all(text));
+        for (const query of ["", "?compactTurnItems=1&dedupeBodies=1&compactIds=1"]) {
+          const snapshot = decodeBounded(await read(`${base}/bounded${query}`));
+          assert.deepStrictEqual(bodies(boundedSnapshotProjection(snapshot)), all(text));
+        }
+
+        const { historyCursor } = decodeBounded(await read(`${threadPath(PAGED)}/bounded`));
+        const page = restoreHistoryPageBodies(
+          decodeHistoryPage(
+            await read(
+              `${threadPath(PAGED)}/history?dedupeBodies=1&cursor=${encodeURIComponent(historyCursor ?? "")}`,
+            ),
+          ),
+        );
+        const reply = page.items.find(({ item }) => item.type === "assistant_message")?.item;
+        assert.strictEqual(reply?.type === "assistant_message" ? reply.text : undefined, text);
+      }, sessionId),
+    );
+
+    it.effect("HTTP: a thread without marked replies is byte-identical for the phone", () =>
+      Effect.gen(function* () {
+        const read = async (get: (path: string) => Promise<Response>) =>
+          (await get(`${threadPath(FORK)}/bounded`)).text();
+        assert.strictEqual(
+          yield* withHttp(read, PHONE_SESSION),
+          yield* withHttp(read, WEB_SESSION),
+        );
+      }),
+    );
+
+    it.effect.each([
+      { client: "phone", foldReplies: true, text: FOLDED },
+      { client: "web", foldReplies: false, text: REPLY },
+    ])("WS: snapshot and live tail for the $client", ({ foldReplies, text }) =>
+      Effect.gen(function* () {
+        for (const mode of [{ acceptBoundedSnapshot: true, acceptCompactTurnItems: true }, {}]) {
+          const [snapshot, message, item] = Array.from(
+            yield* subscribeOrchestrationV2Thread(
+              { threadId: BODIES, ...mode, acceptDedupedBodies: true, acceptTextDeltas: true },
+              undefined,
+              foldReplies,
+            ).pipe(Effect.flatMap(Stream.runCollect)),
+          );
+          if (snapshot?.kind !== "snapshot") throw new Error("No snapshot");
+          assert.deepStrictEqual(bodies(boundedSnapshotProjection(snapshot)), all(text));
+          assert.nestedPropertyVal(message, "event.payload.text", text);
+          // Blank because it equals the message the client just got.
+          assert.nestedPropertyVal(item, "event.payload.textOmitted", true);
+        }
       }),
     );
   });

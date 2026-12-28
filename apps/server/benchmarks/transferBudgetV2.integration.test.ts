@@ -58,6 +58,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ServerConfig from "../src/config.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
+import * as AuthSessions from "../src/persistence/AuthSessions.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
 import * as OrchestrationCommandReceipts from "../src/persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
@@ -254,6 +255,7 @@ const makeLayerServices = (provider: ProviderDriverKind) => {
     layerEnrichment,
     layerRuntime,
     ProjectStore.layer,
+    AuthSessions.layer,
     OrchestrationEventStore.layer,
     Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(EnvironmentId.make("transfer-test")),

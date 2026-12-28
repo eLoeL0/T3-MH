@@ -60,6 +60,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import {
   type ProjectEnrichmentChange,
@@ -173,6 +174,7 @@ const serveOrchestrationHttp = (
             Layer.mergeAll(runtime, CommandReceiptStore.layer, ServerSettings.layerTest({})),
           ),
         ),
+        AuthSessions.layer,
         OrchestrationEventStore.layer,
         ProjectStore.layer,
       ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),

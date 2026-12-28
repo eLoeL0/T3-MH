@@ -23,6 +23,7 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
+import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import {
@@ -34,6 +35,7 @@ import {
   OLDER_THREAD_USER_TURN_LIMIT,
   type DeferredWorkMode,
 } from "./threadHistoryPaging.ts";
+import { foldHistoryPageReplies, foldProjectionReplies, isPhoneApp } from "./phoneReplies.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
@@ -74,6 +76,7 @@ export const layer = HttpApiBuilder.group(
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
     const digest = yield* Digest.Digest;
+    const authSessions = yield* AuthSessions.AuthSessionRepository;
 
     const enrichProjectShells = Effect.fn("http.orchestration.enrichProjectShells")(
       (projects: ReadonlyArray<OrchestrationProjectShell>) =>
@@ -230,7 +233,8 @@ export const layer = HttpApiBuilder.group(
         "threadSnapshot",
         Effect.fn("environment.orchestration.threadSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const { sessionId } = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const foldReplies = yield* isPhoneApp(authSessions, sessionId);
           const body = yield* loadThreadSnapshot(
             args.params.threadId,
             "orchestration_thread_snapshot_failed",
@@ -238,7 +242,9 @@ export const layer = HttpApiBuilder.group(
             Effect.flatMap((snapshot) =>
               encodeThreadSnapshotBody({
                 snapshotSequence: snapshot.snapshotSequence,
-                projection: snapshot.projection,
+                projection: foldReplies
+                  ? foldProjectionReplies(snapshot.projection)
+                  : snapshot.projection,
               }).pipe(
                 // The same defect, and the same empty 500, as a failed response encoding.
                 Effect.catch((cause) =>
@@ -280,7 +286,8 @@ export const layer = HttpApiBuilder.group(
         "threadBoundedSnapshot",
         Effect.fn("environment.orchestration.threadBoundedSnapshot")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const { sessionId } = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const foldReplies = yield* isPhoneApp(authSessions, sessionId);
           const deferWork = args.query.deferWork === "1";
           const compactTurnItems = args.query.compactTurnItems === "1";
           const dedupeBodies = args.query.dedupeBodies === "1";
@@ -301,15 +308,17 @@ export const layer = HttpApiBuilder.group(
             pruneOffWindowMessages,
             detachedPrompt: snapshot.detachedPrompt,
           });
+          const fields = boundedSnapshotResponseFields({
+            bounded,
+            compactTurnItems,
+            dedupeBodies,
+            compactIds,
+            compactItemBodies,
+          });
           const payload = {
             snapshotSequence: snapshot.snapshotSequence,
-            ...boundedSnapshotResponseFields({
-              bounded,
-              compactTurnItems,
-              dedupeBodies,
-              compactIds,
-              compactItemBodies,
-            }),
+            ...fields,
+            ...(foldReplies ? { projection: foldProjectionReplies(fields.projection) } : {}),
           };
           const json = yield* encodeBoundedThreadSnapshotJson(payload).pipe(
             Effect.catch((cause) =>
@@ -343,7 +352,8 @@ export const layer = HttpApiBuilder.group(
         "threadHistoryPage",
         Effect.fn("environment.orchestration.threadHistoryPage")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.identifier);
-          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const { sessionId } = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          const foldReplies = yield* isPhoneApp(authSessions, sessionId);
           const decoded = Result.try(() => decodeThreadHistoryCursor(args.query.cursor));
           if (Result.isFailure(decoded)) {
             const cause = decoded.failure;
@@ -379,9 +389,10 @@ export const layer = HttpApiBuilder.group(
                   args.query.compactItemBodies === "1" ? compactHistoryPageForWire(page) : page;
                 const deduped =
                   args.query.dedupeBodies === "1" ? dedupeHistoryPageBodies(compacted) : compacted;
+                const folded = foldReplies ? foldHistoryPageReplies(deduped) : deduped;
                 return args.query.compactIds === "1"
-                  ? { ...deduped, idTable: true as const }
-                  : deduped;
+                  ? { ...folded, idTable: true as const }
+                  : folded;
               }),
               traceLocalHandlerWork,
               Effect.catch(

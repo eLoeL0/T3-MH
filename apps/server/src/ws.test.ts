@@ -149,6 +149,7 @@ import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
+import { foldReplyDetail } from "@t3tools/shared/replyTags";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as ServerSettings from "./serverSettings.ts";
 
@@ -3253,6 +3254,175 @@ it.effect("subscribeOrchestrationV2Thread emits text-deltas only when opted in",
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+it.effect("a phone gets raw deltas, then the finished reply folded, live and on replay", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = DateTime.makeUnsafe("2026-12-28T00:00:00.000Z");
+    const later = DateTime.makeUnsafe("2026-12-28T00:00:01.000Z");
+    const messageId = MessageId.make("message:phone-fold");
+    const start = "**Fixed the import<more> in src";
+    const full = `${start}/index.ts, broken since the move</more>.**`;
+    const cutOff = `${start}/ind`;
+    const folded = foldReplyDetail(full);
+    assert.include(folded, "<summary>Show more context</summary>");
+
+    const reply = (
+      threadId: ThreadId,
+      text: string,
+      status: "running" | "completed" | "interrupted",
+      at: DateTime.Utc,
+    ) => {
+      const streaming = status === "running";
+      return [
+        {
+          type: "message.updated" as const,
+          occurredAt: at,
+          payload: makeMessage(threadId, messageId, now, { text, streaming, updatedAt: at }),
+        },
+        {
+          type: "turn-item.updated" as const,
+          occurredAt: at,
+          payload: makeTurnItem(threadId, TurnItemId.make("item:phone-fold"), at, {
+            type: "assistant_message",
+            status,
+            startedAt: now,
+            messageId,
+            text,
+            streaming,
+          }),
+        },
+      ];
+    };
+    const subscribe = (
+      threadId: ThreadId,
+      foldReplies: boolean,
+      live: ReadonlyArray<OrchestrationV2StoredEvent>,
+      afterSequence = 0,
+    ) =>
+      subscribeOrchestrationV2Thread(
+        { threadId, afterSequence, acceptTextDeltas: true },
+        undefined,
+        foldReplies,
+      ).pipe(
+        Effect.flatMap(Stream.runCollect),
+        Effect.map((items) => Array.from(items)),
+        provideServiceOverride(ThreadManagement.ThreadManagementService, {
+          ensureLegacyTranscript: () => Effect.void,
+          streamStoredEventsFrom: () => Stream.fromIterable(live),
+        }),
+      );
+    const stored = (
+      threadId: ThreadId,
+      events: ReadonlyArray<ReturnType<typeof reply>[number]>,
+    ): ReadonlyArray<OrchestrationV2StoredEvent> =>
+      events.map((event, index) => ({
+        sequence: index + 1,
+        commandId: null,
+        event: { id: EventId.make(`phone-fold:${index}`), threadId, ...event },
+      }));
+    // Whole reply events by their text, deltas by offset and chunk.
+    const sent = (items: ReadonlyArray<OrchestrationV2ThreadStreamItem>) =>
+      items.map((item) => {
+        if (item.kind === "text-delta") {
+          const done = item.target === "message" && item.done === true;
+          return { offset: item.offset, chunk: item.chunk, done };
+        }
+        if (item.kind !== "event") return item.kind;
+        const { event } = item;
+        if (event.type === "message.updated") return event.payload.text;
+        return event.type === "turn-item.updated" && event.payload.type === "assistant_message"
+          ? event.payload.text
+          : item.kind;
+      });
+
+    const liveThread = ThreadId.make("thread:phone-fold-live");
+    const live = (text: string, status: "completed" | "interrupted") =>
+      stored(liveThread, [
+        ...reply(liveThread, "**Fixed", "running", now),
+        ...reply(liveThread, start, "running", later),
+        ...reply(liveThread, text, status, later),
+      ]);
+    // A flush between the pairs keeps the live coalescer from merging them.
+    const spaced = (events: ReadonlyArray<OrchestrationV2StoredEvent>) =>
+      events.flatMap((event, index) =>
+        index % 2 === 0
+          ? [event]
+          : [
+              event,
+              {
+                ...event,
+                event: {
+                  id: EventId.make(`phone-fold:tool:${index}`),
+                  type: "turn-item.updated" as const,
+                  threadId: liveThread,
+                  occurredAt: later,
+                  payload: makeTurnItem(
+                    liveThread,
+                    TurnItemId.make(`item:phone-fold-tool:${index}`),
+                    now,
+                    { type: "command_execution", title: "Check", input: "pwd", exitCode: 0 },
+                  ),
+                },
+              },
+            ],
+      );
+    const textsOf = (items: ReadonlyArray<OrchestrationV2ThreadStreamItem>) =>
+      sent(items).filter((text) => text !== "event");
+    const growth = {
+      offset: "**Fixed".length,
+      chunk: start.slice("**Fixed".length),
+      done: false,
+    };
+    const lastDelta = (text: string) => ({
+      offset: start.length,
+      chunk: text.slice(start.length),
+      done: true,
+    });
+
+    assert.deepEqual(textsOf(yield* subscribe(liveThread, true, spaced(live(full, "completed")))), [
+      "**Fixed",
+      "**Fixed",
+      growth,
+      folded,
+      folded,
+    ]);
+    assert.deepEqual(
+      textsOf(yield* subscribe(liveThread, false, spaced(live(full, "completed")))),
+      ["**Fixed", "**Fixed", growth, lastDelta(full)],
+    );
+    // An interrupt can leave the mark open: nothing to hide, so the phone gets all of the text.
+    const plain = `${start.replace("<more>", "")}/ind`;
+    assert.deepEqual(
+      textsOf(yield* subscribe(liveThread, true, spaced(live(cutOff, "interrupted")))),
+      ["**Fixed", "**Fixed", growth, plain, plain],
+    );
+
+    const replayThread = ThreadId.make("thread:phone-fold-replay");
+    const sequences: Array<number> = [];
+    for (const [version, event] of [
+      ...reply(replayThread, start, "running", now),
+      ...reply(replayThread, full, "completed", later),
+    ].entries()) {
+      const [row] = yield* sql<{ sequence: number }>`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, actor_kind, payload_json, metadata_json, application_event_version
+        ) VALUES (
+          ${`phone-fold-replay:${version}`}, 'thread', ${replayThread}, ${version}, ${event.type},
+          ${DateTime.formatIso(event.occurredAt)}, 'server',
+          ${JSON.stringify(event.payload)}, '{}', 2
+        ) RETURNING sequence
+      `;
+      sequences.push(row!.sequence);
+    }
+    // The phone left after the first pair, so its copy of the reply is raw and unfinished.
+    const resume = (foldReplies: boolean) =>
+      subscribe(replayThread, foldReplies, [], sequences[1]).pipe(Effect.map(sent));
+    assert.deepEqual(yield* resume(true), [folded, folded]);
+    assert.deepEqual(yield* resume(false), [full, full]);
+  }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
 it.effect(
   "settled reasoning keeps its final chunk as a delta before compaction, live and on replay",
   () =>
@@ -3885,7 +4055,7 @@ const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCalle
   yield* RpcServer.make(Ws.OrchestrationReadWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Ws.layerOrchestrationReadWsRpc,
+        Ws.layerOrchestrationReadWsRpc({ foldReplies: false }),
         RpcAuthorization.layer(scopes),
         RpcInstrumentation.makeRpcInstrumentationLayer({
           userAgent: undefined,
@@ -4920,7 +5090,7 @@ it.effect(
       });
       const client = yield* RpcTest.makeClient(targetedProjectionRpcs).pipe(
         Effect.provide(
-          Ws.layerOrchestrationReadWsRpc.pipe(
+          Ws.layerOrchestrationReadWsRpc({ foldReplies: false }).pipe(
             Layer.provide(services),
             Layer.merge(RpcAuthorization.layer([AuthOrchestrationReadScope])),
           ),
