@@ -152,6 +152,9 @@ const DETAIL_CASES: ReadonlyArray<readonly [source: string, short: string, long:
   ],
   // Tags without a partner lose nothing.
   ["a <more>b\n\nc", "a b\n\nc", "a b\n\nc"],
+  ['It works<swap to=" since 09:40"></swap>.', "It works.", "It works since 09:40."],
+  ['**It<swap to=" now"></swap>** <swap to=" a ">b</swap>c', "**It** bc", "**It now** a c"],
+  ['**Safe:**<swap to=" y"> z</swap>', "**Safe:** z", "**Safe:** y"],
   ['a <swap to="b">c', "a c", "a c"],
   ["a</more> b</swap>", "a b", "a b"],
   ['a <swap to="b', 'a <swap to="b', 'a <swap to="b'],

@@ -222,9 +222,8 @@ const MARKUP_CHARACTER =
 /** Plain attribute text as Markdown that shows it literally. */
 function longWords(to: string, startsBlock: boolean): string {
   const text = to
-    .split("\n")
-    .map((line) => line.trim())
-    .join(" ")
+    .trim()
+    .replace(/\s*\n\s*/g, " ")
     .replace(
       CHARACTER_REFERENCE,
       (reference, name: string | undefined, decimal: string, hex: string, at: number, all) => {
@@ -314,6 +313,8 @@ const HOLDS_BLOCKS = /\n[ \t]*(?:\r?\n|```|~~~)/;
 const ATTACHES = /^[.,;:!?)\]}…»”%]/;
 const OPENS = /[\s([{"'`“„«*_~>]$/;
 const STARTS_WORD = /^(?:[\p{L}\p{N}([{`“„«$@#]|<[^/])/u;
+/** A space here would double another one, or keep the marks before it from opening emphasis. */
+const TAKES_NO_SPACE = /(?:^|[\s([{"'`“„«])[*_~]*$/;
 
 /** How the words on both sides of hidden text meet, so no space is doubled, lost, or left over. */
 function seamOf(
@@ -466,7 +467,12 @@ function cutLines(
     const prefix = line.length === 0 ? "" : line.length === 1 ? line[0]! : null;
     const startsBlock = prefix !== null && BLOCK_PREFIX.test(prefix);
     if (insert !== undefined) {
+      const before = line.slice(-3).join("").slice(-16);
+      if (/^\s/.test(insert) && !TAKES_NO_SPACE.test(before)) line.push(" ");
       line.push(longWords(insert, startsBlock));
+      if (/\s$/.test(insert) && STARTS_WORD.test(markdown.slice(position, position + 2))) {
+        line.push(" ");
+      }
       skipSpace = false;
       continue;
     }
