@@ -176,6 +176,8 @@ import {
   isCodexAudio,
 } from "../../provider/CodexAudio.ts";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import { markCodexReplyDetail } from "../../provider/CodexReply.ts";
+import { SMART_SHORT_REPLIES_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   describeMcpElicitation,
   persistableCodexMcpTool,
@@ -1078,7 +1080,14 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               homeWidgets: input.homeWidgetsAvailable === true,
             },
           )
-        : undefined;
+        : input.smartShortReplies
+          ? {
+              t3_code_smart_replies: {
+                kind: "application" as const,
+                value: SMART_SHORT_REPLIES_INSTRUCTIONS,
+              },
+            }
+          : undefined;
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =
@@ -5379,14 +5388,24 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   return;
                 }
               }
+              const interrupted =
+                update.interrupted ||
+                (update.completed &&
+                  (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(update.turnId));
               const message = {
                 id: update.itemId,
-                text: update.text,
+                text:
+                  finalAnswerItem &&
+                  update.completed &&
+                  !update.discarded &&
+                  !interrupted &&
+                  context.input.smartShortReplies &&
+                  context.subagent === null &&
+                  !isDelegatedAppThread(context.input.appThread)
+                    ? markCodexReplyDetail(update.text)
+                    : update.text,
                 ...(update.discarded ? { discarded: true } : {}),
-                interrupted:
-                  update.interrupted ||
-                  (update.completed &&
-                    (yield* Ref.get(terminalizedNonCompletedNativeTurns)).has(update.turnId)),
+                interrupted,
               };
               const artifacts = yield* buildAgentMessageArtifacts(
                 context,

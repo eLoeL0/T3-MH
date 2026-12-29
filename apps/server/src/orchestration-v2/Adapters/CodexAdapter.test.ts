@@ -1,4 +1,5 @@
 import * as Path from "effect/Path";
+import { hasReplyDetail, replyView } from "@t3tools/shared/replyTags";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -269,6 +270,27 @@ describe("CodexAdapter runtime policy", () => {
           }
         }
       }),
+  );
+
+  it.effect("keeps smart replies independent of the T3 tool connection", () =>
+    Effect.gen(function* () {
+      for (const hasT3Mcp of [true, false]) {
+        const params = yield* CodexAdapter.buildCodexTurnStartParams({
+          nativeThreadId: "native-smart-reply",
+          codexInput: [{ type: "text", text: "What changed?" }],
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          smartShortReplies: true,
+          hasT3Mcp,
+        });
+        const entries = Object.values(params.additionalContext ?? {});
+        assert.lengthOf(
+          entries.filter((entry) => entry.value.includes("### Smart short replies")),
+          1,
+        );
+        if (!hasT3Mcp) assert.lengthOf(entries, 1);
+      }
+    }),
   );
 
   it.effect("derives concrete Codex turn policies from every T3 runtime mode", () =>
@@ -5337,6 +5359,57 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
           ["Checking the files", "CODEX_RECOVERY_OK", "CODEX_RECOVERY_OK", "Checking the files"],
         );
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("folds plain Codex explanations only on opted-in final replies", () =>
+    Effect.gen(function* () {
+      const summary = "Switching months now cancels the previous request.";
+      const detail =
+        " The old response could replace the visible orders after the next request finished. The page then showed January orders under the February heading.";
+      const visible = " Safari remains untested. All 32 tests passed.";
+      const evidence =
+        "I reproduced the issue by delaying the January response and switching to February before the server sent the original results back to the browser. The controlled test now completes the two requests in reverse order and confirms that the last selected month stays visible.";
+      const extra = "## Options\n\n1. Wait. Verify Safari first.\n2. Release now.";
+      const table = "| Month | Orders |\n|---|---|\n| January | 24 |";
+      const code = "```txt\nKeep this literal. The example is part of the output.\n```";
+      const plain = [summary + detail + visible, evidence, table, code, extra].join("\n\n");
+      const { thread, harness } = yield* openCodexHarness({
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              for (const phase of ["commentary", "final_answer"] as const) {
+                yield* controller.emitItem({
+                  phase: "completed",
+                  threadId,
+                  turnId,
+                  item: {
+                    type: "agentMessage",
+                    id: turnId + phase,
+                    text: plain,
+                    phase,
+                    memoryCitation: null,
+                  },
+                });
+              }
+              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+            }),
+        },
+      });
+      yield* thread.turn("Explain.");
+      yield* thread.turn("Explain again.", { smartShortReplies: true });
+      const messages = assistantMessages(harness).map((event) => event.message.text);
+      assert.deepEqual(messages.slice(0, 3), [plain, plain, plain]);
+      const reply = messages[3]!;
+      assert.isTrue(hasReplyDetail(reply));
+      assert.equal(replyView(reply, "long"), plain);
+      const short = replyView(reply, "short");
+      assert.include(short, summary + visible);
+      assert.include(short, "I reproduced the issue.");
+      assert.include(short, table);
+      assert.include(short, code);
+      assert.include(short, extra);
+      assert.notInclude(short, detail);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("marks a reply cut off by Stop interrupted while keeping completed commentary", () =>
