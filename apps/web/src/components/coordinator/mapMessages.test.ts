@@ -101,6 +101,8 @@ function messages(
     projectOf: () => null,
     localServers: new Map(),
     heldKeys: new Set(),
+    now: NOW,
+    lastVisitedAt: () => undefined,
   });
   return mapMessages(mapOf(before), threads, sessions, NOW).map(
     ({ node, up, ask }) =>

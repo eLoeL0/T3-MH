@@ -92,6 +92,7 @@ function build(
     readonly held?: ReadonlyArray<string>;
     readonly servers?: ReadonlyArray<DiscoveredLocalServer>;
     readonly unknownProject?: boolean;
+    readonly visitedAt?: string;
   } = {},
 ): MapSession[] {
   const view = buildInboxView({
@@ -113,6 +114,8 @@ function build(
     projectOf: () => (options.unknownProject ? null : { key: "shop", title: "Shop" }),
     localServers: new Map([[env, options.servers ?? []]]),
     heldKeys: new Set(options.held?.map(key)),
+    now: Date.parse(clock("12:00")),
+    lastVisitedAt: () => options.visitedAt,
   });
 }
 
@@ -158,6 +161,8 @@ describe("which sessions are on the map", () => {
       projectOf: () => null,
       localServers: new Map(),
       heldKeys: new Set(),
+      now: 0,
+      lastVisitedAt: () => undefined,
     });
     expect(sessions.map((session) => session.thread.id)).toEqual(["b", "c", "a"]);
   });
@@ -172,6 +177,57 @@ describe("which sessions are on the map", () => {
       projectKey: "env:project-test",
       projectTitle: "Unknown project",
     });
+  });
+});
+
+describe("snooze and alarm", () => {
+  const asleep = { snoozedAt: at("11:00"), snoozedUntil: at("18:00") };
+  const awake = { snoozedAt: at("10:45"), snoozedUntil: at("11:30") };
+  const nothing = { wakesAt: null, wakeMessage: null, woke: false };
+
+  it.each<
+    [
+      string,
+      Partial<OrchestrationV2ThreadShell>,
+      { readonly statuses?: Record<string, InboxThreadStatus>; readonly visitedAt?: string },
+      Partial<MapSession>,
+    ]
+  >([
+    ["a snoozed one", asleep, {}, { ...nothing, label: "Snoozed", wakesAt: clock("18:00") }],
+    [
+      "one with an alarm that sends a message",
+      { ...asleep, snoozeWakeMessage: "Go on" },
+      {},
+      { label: "Snoozed", wakesAt: clock("18:00"), wakeMessage: "Go on" },
+    ],
+    [
+      "one that still works while its alarm waits",
+      { ...running, ...asleep, snoozeWakeMessage: "Go on" },
+      { statuses: { main: "working" } },
+      { mood: "working", label: "Working", wakesAt: clock("18:00"), wakeMessage: "Go on" },
+    ],
+    [
+      "a snoozed one that asks before its time",
+      { ...asleep, ...running, pendingRuntimeRequest: request("command", "11:10") },
+      { statuses: { main: "approval" } },
+      { ...nothing, mood: "ask", label: "Permission" },
+    ],
+    ["one whose time has come", awake, {}, { ...nothing, mood: "done", label: "Woke", woke: true }],
+    [
+      "one whose time has come, and the user has looked",
+      awake,
+      { visitedAt: clock("11:31") },
+      { ...nothing, mood: "done", label: "Done" },
+    ],
+    [
+      "an ignored one",
+      { ignoredAt: at("11:00") },
+      {},
+      { ...nothing, mood: "idle", label: "Ignored" },
+    ],
+    ["one that was never snoozed", {}, {}, nothing],
+  ])("%s", (_, source, options, expected) => {
+    expect(build([shell("main", source)], options)[0]).toMatchObject(expected);
   });
 });
 

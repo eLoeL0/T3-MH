@@ -5,6 +5,11 @@ import {
   resolveThreadWorkingStartedAt,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import {
+  effectiveIgnored,
+  effectiveSnoozed,
+  threadWokeAt,
+} from "@t3tools/client-runtime/state/thread-settled";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorMap } from "@t3tools/contracts/coordinatorMap";
@@ -48,6 +53,12 @@ export interface MapSession {
   readonly label: string;
   /** Start of the run while it works, when the question came, or when the run ended. */
   readonly since: string | null;
+  /** While it sleeps: when it wakes. */
+  readonly wakesAt: string | null;
+  /** While it sleeps: the message that its alarm sends then. */
+  readonly wakeMessage: string | null;
+  /** Its time has come, and the user has not looked at it since. */
+  readonly woke: boolean;
   readonly progress: {
     readonly done: number;
     readonly running: number;
@@ -73,6 +84,9 @@ export interface MapSessionsInput {
   readonly localServers: ReadonlyMap<EnvironmentId, ReadonlyArray<DiscoveredLocalServer>>;
   /** Sessions whose answer is on hold for Undo, or on its way. */
   readonly heldKeys: ReadonlySet<string>;
+  /** Moves at least each time a snooze ends. */
+  readonly now: number;
+  readonly lastVisitedAt: (key: string, thread: EnvironmentThreadShell) => string | undefined;
 }
 
 const keyOf = (thread: EnvironmentThreadShell) =>
@@ -162,7 +176,9 @@ function moodOf(row: InboxRow): Mood {
   if (isWaitingRow(row)) {
     return { mood: "ask", label: row.reason === "approval" ? "Permission" : "Needs you" };
   }
-  if (row.tab === "later") return { mood: "idle", label: "Snoozed" };
+  if (row.tab === "later") {
+    return { mood: "idle", label: effectiveIgnored(row.thread) ? "Ignored" : "Snoozed" };
+  }
   if (row.activity === "queued") return { mood: "idle", label: "Queued" };
   if (row.activity === "waiting") return { mood: "waiting", label: "Waiting" };
   if (row.activity !== null) return { mood: "working", label: "Working" };
@@ -171,6 +187,23 @@ function moodOf(row: InboxRow): Mood {
     return { mood: "failed", label: "Failed" };
   }
   return { mood: "done", label: "Done" };
+}
+
+function snoozeOf(
+  thread: EnvironmentThreadShell,
+  nowMs: number,
+  lastVisitedAt: string | undefined,
+): Pick<MapSession, "wakesAt" | "wakeMessage" | "woke"> {
+  const now = new Date(nowMs).toISOString();
+  if (effectiveSnoozed(thread, { now })) {
+    const { snoozedUntil, snoozeWakeMessage } = thread;
+    return { wakesAt: snoozedUntil ?? null, wakeMessage: snoozeWakeMessage ?? null, woke: false };
+  }
+  const wokeAt = threadWokeAt(thread, { now });
+  const isSeen =
+    wokeAt === null ||
+    (lastVisitedAt !== undefined && Date.parse(lastVisitedAt) >= Date.parse(wokeAt));
+  return { wakesAt: null, wakeMessage: null, woke: !isSeen };
 }
 
 /** When the question of a session came. A request of a sub-agent shows on its session too. */
@@ -243,6 +276,9 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       : known
         ? moodOf(known)
         : { mood: "idle", label: "Not started" };
+    const snooze = snoozeOf(thread, input.now, input.lastVisitedAt(key, thread));
+    // A question or a new run says more than the wake before it.
+    const woke = snooze.woke && mood === "done";
     const below = descendantsOf(key, childrenByParent);
     const runStart = runStartOf(thread);
     const runStartMs = Date.parse(runStart ?? "");
@@ -255,7 +291,9 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       title: thread.title,
       mood,
       permission: !held && row.reason === "approval",
-      label,
+      label: woke ? "Woke" : label,
+      ...snooze,
+      woke,
       since:
         mood === "working" || mood === "waiting"
           ? runStart
