@@ -15,6 +15,8 @@ interface CoordinatorUiState {
   readonly about: boolean;
   /** Questions the user put to the end of the line, oldest first. */
   readonly later: ReadonlyArray<string>;
+  /** When the last answer went out, so the map goes on to the next question by itself. */
+  readonly answeredAt: number | null;
   /** A card of the map in the hand, outside the map. */
   readonly carry: CoordinatorCarry | null;
 }
@@ -24,5 +26,6 @@ export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
   open: null,
   about: false,
   later: [],
+  answeredAt: null,
   carry: null,
 }));

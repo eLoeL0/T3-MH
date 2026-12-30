@@ -1,0 +1,328 @@
+/* The Coordinator map. Its lines, lights and zoom layers are drawn or switched outside React. */
+[data-coordinator] {
+  --line: light-dark(#d3d3d8, #3b3b41);
+  --line-dim: light-dark(#e3e3e8, #2a2a2f);
+  --line-on: light-dark(#6b6b74, #a1a1ab);
+  --line-wait: light-dark(#efb44c, #8a6420);
+  --line-ask: light-dark(#d98a06, #f0ab2e);
+  --light: light-dark(var(--primary), #8fbdff);
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+  --in-out: cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+/* Torph keeps the line height of its row. */
+[data-coordinator] [torph-root] {
+  display: inline-block;
+}
+
+[data-coordinator] [data-world] {
+  transform-origin: 0 0;
+
+  & [data-lines] path {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: var(--pen, 2);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 220ms;
+  }
+  & [data-lines] path[data-quiet] {
+    stroke: color-mix(in srgb, var(--line) 48%, var(--background));
+  }
+  & [data-lines] path[data-touch] {
+    stroke: transparent;
+    stroke-width: calc(var(--pen, 2) * 8);
+    pointer-events: stroke;
+  }
+  & [data-lines] path[data-wait] {
+    stroke: var(--line-wait);
+  }
+  &[data-focus] [data-lines] path:not([data-way], [data-touch]) {
+    stroke: var(--line-dim);
+  }
+  &[data-focus] [data-lines] path[data-wait] {
+    stroke: color-mix(in srgb, var(--line-wait) 62%, var(--background));
+  }
+
+  /* An open branch draws itself from the session up to the coordinator, then stays. It leaves with
+     a short fade. */
+  & [data-lines] path[data-way] {
+    stroke: var(--line-on);
+    opacity: 0;
+    transition: opacity 160ms;
+  }
+  & [data-lines] path[data-way][pathLength] {
+    stroke-dasharray: 1.02 2;
+    stroke-dashoffset: -1.02;
+    transition:
+      opacity 160ms,
+      stroke-dashoffset 0s 160ms;
+  }
+  & [data-lines] path[data-way="ask"] {
+    stroke: var(--line-ask);
+  }
+  & [data-lines] path[data-way][data-on] {
+    opacity: 1;
+    stroke-dashoffset: 0;
+    transition: opacity 120ms;
+  }
+  & [data-lines] path[data-way][data-on="open"] {
+    stroke-width: calc(var(--pen, 2) + 0.5);
+    transition:
+      opacity 60ms,
+      stroke-dashoffset 460ms var(--in-out);
+  }
+
+  /* What a box in the hand is in line with. */
+  & [data-guide] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: calc(var(--pen, 2) * 0.6px);
+    height: calc(var(--pen, 2) * 0.6px);
+    background: var(--primary);
+    pointer-events: none;
+  }
+
+  & [data-box]:hover {
+    border-color: var(--line-on);
+  }
+  & [data-box="chip"] {
+    border-radius: 11px;
+
+    &:not(:hover, [data-edge]) {
+      border-color: var(--line);
+    }
+  }
+  & [data-box="coord"]:not(:hover, [data-edge]) {
+    border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+  }
+  & [data-box][data-edge="on"] {
+    border-color: var(--line-on);
+  }
+  & [data-box][data-edge="wait"] {
+    border-color: var(--line-wait);
+  }
+  & [data-box][data-edge="ask"],
+  & [data-box][data-edge="wait"]:hover {
+    border-color: var(--line-ask);
+  }
+  & [data-pico] {
+    transition: scale 180ms;
+  }
+  &[data-zoom="far"] [data-pico] {
+    scale: 1.25;
+  }
+
+  & [data-node] {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  & [data-node="head"] {
+    border-radius: 11px;
+  }
+  /* The floor under a faded box is solid, so no line and no light shows through it. */
+  & [data-solid] {
+    background: var(--background);
+  }
+  & [data-node] > * {
+    transition-property: opacity, border-color, background-color, scale;
+  }
+  & [data-node] > :not([data-box="pill"], [data-ping]) {
+    transition-duration: 240ms, 150ms, 150ms, 150ms;
+  }
+  &[data-focus] [data-node]:not([data-on]) > * {
+    opacity: 0.5;
+  }
+  /* What waits for the user stays easy to find, also beside an open branch. */
+  &[data-focus] [data-node][data-calls]:not([data-on]) > * {
+    opacity: 0.78;
+  }
+  &[data-focus] [data-node]:not([data-on]):is(:hover, :focus-within) > * {
+    opacity: 0.85;
+  }
+  & [data-new] {
+    transition: opacity 240ms;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  & [data-layer] {
+    transition: opacity 180ms;
+  }
+  & [data-layer="far"],
+  &[data-zoom="far"] [data-layer="near"] {
+    opacity: 0;
+  }
+  &[data-zoom="far"] [data-layer="far"] {
+    opacity: 1;
+  }
+  & [data-box="card"] [data-layer="far"] {
+    font-size: 21px;
+    line-height: 25px;
+  }
+  & [data-box="chip"] [data-layer="far"] {
+    font-size: 21px;
+  }
+  & [data-box="coord"] [data-layer="far"] {
+    font-size: 23px;
+  }
+  & [data-box="pill"] [data-layer="far"] {
+    font-size: 19px;
+  }
+  &[data-zoom="far"] [data-box="pill"] {
+    border-color: transparent;
+    background: none;
+  }
+
+  /* One light is one message: a bright head and a tail that fades, so a still picture shows the
+     direction too. */
+  & [data-light] {
+    --glow: var(--light);
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  & [data-light][data-ask] {
+    --glow: var(--line-ask);
+  }
+  & [data-light][data-dim="other"] {
+    opacity: 0.35;
+  }
+  /* It would run over the open branch, which belongs to another session. */
+  & [data-light][data-dim="same"] {
+    opacity: 0;
+  }
+  & [data-light] > i {
+    position: absolute;
+    width: var(--size);
+    height: var(--fat);
+    transform-origin: 0 0;
+    will-change: transform;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--glow) var(--a), transparent),
+      color-mix(in srgb, var(--glow) var(--b), transparent)
+    );
+    clip-path: polygon(
+      0 var(--ta),
+      100% var(--tb),
+      100% calc(100% - var(--tb)),
+      0 calc(100% - var(--ta))
+    );
+  }
+  & [data-light] > i:first-child {
+    --a: 74%;
+    --b: 100%;
+    --ta: 8%;
+    --tb: 0%;
+    border-radius: 0 99px 99px 0;
+  }
+  & [data-light] > i:nth-child(2) {
+    --a: 44%;
+    --b: 74%;
+    --ta: 18%;
+    --tb: 8%;
+  }
+  & [data-light] > i:nth-child(3) {
+    --a: 18%;
+    --b: 44%;
+    --ta: 28%;
+    --tb: 18%;
+  }
+  & [data-light] > i:nth-child(4) {
+    --a: 0%;
+    --b: 18%;
+    --ta: 38%;
+    --tb: 28%;
+  }
+  & [data-ping] {
+    position: absolute;
+    inset: 0;
+    border: 1.5px solid var(--light);
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+  }
+  & [data-ping][data-ask] {
+    border-color: var(--line-ask);
+  }
+  &[data-zoom="far"] [data-node="card"]:not([data-solid]) > [data-ping] {
+    display: none;
+  }
+}
+
+/* A mask, not a gradient to transparent: Safari draws a grey band there. */
+[data-coordinator] [data-fade-top] {
+  background: var(--background);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
+}
+
+[data-coordinator] .more-below {
+  mask-image: linear-gradient(to top, transparent, #000 40px);
+}
+/* What was read goes away under the close button, so the button never lies on words. */
+[data-coordinator] .more-above {
+  mask-image: linear-gradient(to bottom, transparent 36px, #000 60px);
+}
+[data-coordinator] .more-above.more-below {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 36px,
+    #000 60px,
+    #000 calc(100% - 40px),
+    transparent
+  );
+}
+[data-coordinator] .bubble-in {
+  transform-origin: left var(--tail, 30px);
+  transition:
+    opacity 200ms 90ms,
+    scale 240ms 90ms var(--out);
+
+  @starting-style {
+    opacity: 0;
+    scale: 0.96;
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: calc(var(--tail, 30px) - 6px);
+    left: -6.5px;
+    width: 12px;
+    height: 12px;
+    rotate: 45deg;
+    border: 1px solid;
+    border-color: inherit;
+    border-width: 0 0 1px 1px;
+    background: inherit;
+  }
+  .bubble[data-side="left"] & {
+    transform-origin: right var(--tail, 30px);
+  }
+  .bubble[data-side="left"] &::before {
+    left: auto;
+    right: -6.5px;
+    border-width: 1px 1px 0 0;
+  }
+  .bubble[data-side="below"] & {
+    transform-origin: top;
+  }
+  .bubble[data-side="below"] &::before {
+    top: -6.5px;
+    left: calc(50% - 6px);
+    border-width: 1px 0 0 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-coordinator] :is(*, ::before, ::after) {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}

@@ -462,7 +462,7 @@ export function useInboxCardModel(
                 void respondToApproval({
                   environmentId,
                   input: { threadId, requestId: approval.requestId, decision },
-                });
+                }).then((result) => reportFailure("Failed to send the answer", result));
                 onActed(decision === "decline" ? "declined" : "approved");
               }),
             ),
@@ -506,7 +506,7 @@ export function useInboxCardModel(
       void respondToUserInput({
         environmentId,
         input: { threadId, requestId: request.requestId, answers: resolved },
-      });
+      }).then((result) => reportFailure("Failed to send the answer", result));
       onActed("sent");
     };
     const advance = (answers: Record<string, PendingUserInputDraftAnswer>) => {
