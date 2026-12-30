@@ -12,6 +12,7 @@ describe("applyForkBrand", () => {
     ["Written by T3 Code: runs", "Written by T3 Code: runs"],
     ["T3 Code (Alpha)", "T3 Code (Alpha)"],
     ["T3 Code · Studio", "T3 Code · Studio"],
+    ["Managed by T3 Code · v1.2", "Managed by M3 Code · v1.2"],
     ["mcp__t3-code__status", "mcp__t3-code__status"],
   ])("%s", (source, shown) => {
     expect(applyForkBrand(source)).toBe(shown);
