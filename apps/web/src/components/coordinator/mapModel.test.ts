@@ -430,10 +430,15 @@ describe("the line of questions", () => {
     },
   );
   const [a, b, c, d] = ["a", "b", "c", "d"].map(key) as [string, string, string, string];
+  const putOff = (keys: ReadonlyArray<string>) =>
+    keys.map((entry) => ({
+      key: entry,
+      since: sessions.find((session) => session.key === entry)!.since,
+    }));
 
   it("starts with the oldest and ends with the ones put off", () => {
     expect(questionLine(sessions, [])).toEqual([b, a, c]);
-    expect(questionLine(sessions, [c, b, d])).toEqual([a, c, b]);
+    expect(questionLine(sessions, putOff([c, b, d]))).toEqual([a, c, b]);
   });
 
   it.each<[string, ReadonlyArray<string>, string | undefined, string | null]>([
@@ -444,12 +449,18 @@ describe("the line of questions", () => {
     ["from one that was answered elsewhere", [b], d, a],
     ["nothing while all are put off", [a, b, c], undefined, null],
   ])("gives %s", (_, later, after, expected) => {
-    expect(nextQuestion(sessions, later, after)).toBe(expected);
+    expect(nextQuestion(sessions, putOff(later), after)).toBe(expected);
+  });
+
+  it("puts off the question, not all later ones of its session", () => {
+    const before = [{ key: b, since: clock("09:00") }];
+    expect(questionLine(sessions, before)).toEqual([b, a, c]);
+    expect(nextQuestion(sessions, before)).toBe(b);
   });
 
   it("gives nothing after the only question", () => {
     const only = sessions.filter((session) => session.key === a);
-    expect(nextQuestion(only, [a], a)).toBeNull();
+    expect(nextQuestion(only, putOff([a]), a)).toBeNull();
   });
 });
 

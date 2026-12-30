@@ -49,6 +49,8 @@ const HEAD_H = 38;
 const CHIP_W = 150;
 const FIRST = 26;
 const GAP = 44;
+/** A dropped box keeps 20 from the others. Closer than this, a card must go around it. */
+const CLOSE = 16;
 /** So many cards stand below each other. The next one starts a new column. */
 const COLUMN_CARDS = 7;
 const SUB_H = 30;
@@ -117,11 +119,16 @@ export function layout(
     return { x: at.x, y: at.y, w: CARD_W, h: heightOf(session) + below };
   };
 
-  /** What the user moved. The boxes of other projects go around it. */
-  const moved = sessions.flatMap((session) => {
+  /** What the user moved. The other boxes go around it. */
+  const moved: Array<{ project: string; id?: string; rect: Rect }> = sessions.flatMap((session) => {
     const own = places[session.id];
-    return own ? [{ project: session.project, rect: blockAt(session, own) }] : [];
+    return own ? [{ project: session.project, id: session.id, rect: blockAt(session, own) }] : [];
   });
+  const coordAt = places["@coord"];
+  if (coordAt) {
+    const rect = { x: coordAt.x, y: coordAt.y, w: COORD_W, h: COORD_H };
+    moved.push({ project: "@coord", rect });
+  }
   const isFree = (rect: Rect, project: string) =>
     !moved.some((other) => other.project !== project && overlaps(rect, other.rect));
 
@@ -139,10 +146,20 @@ export function layout(
         x: at.x + INDENT + column * COLUMN_W,
         y: at.y + HEAD_H + FIRST + down,
       });
-      while (row === COLUMN_CARDS || !isFree(blockAt(session, slot()), id)) {
-        column += 1;
-        row = 0;
-        down = 0;
+      while (true) {
+        const rect = blockAt(session, slot());
+        if (row === COLUMN_CARDS || !isFree(rect, id)) {
+          column += 1;
+          row = 0;
+          down = 0;
+          continue;
+        }
+        const tall = { ...rect, y: rect.y - CLOSE, h: rect.h + 2 * CLOSE };
+        const hit = moved.find(
+          (other) => other.project === id && other.id !== session.id && overlaps(tall, other.rect),
+        );
+        if (!hit) break;
+        down += hit.rect.y + hit.rect.h + GAP - rect.y;
       }
       slots.set(session.id, slot());
       row += 1;
@@ -172,10 +189,10 @@ export function layout(
     const own = places[`project:${id}`];
     let at: Point = own ?? { x: left, y: COORD_H + TRUNK };
     if (!own) {
-      const h = HEAD_H + FIRST + CARD_H;
-      while (!isFree({ ...at, w: COLUMN_W, h }, id)) {
-        at = { x: at.x + COLUMN_W + COLUMN_GAP, y: at.y };
-      }
+      const isTaken = ({ x, y }: Point) =>
+        !isFree({ x, y, w: COLUMN_W, h: HEAD_H }, id) ||
+        !isFree({ x: x + INDENT, y: y + HEAD_H + FIRST, w: CARD_W, h: CARD_H }, id);
+      while (isTaken(at)) at = { x: at.x + COLUMN_W + COLUMN_GAP, y: at.y };
       left = at.x;
       columns.set(id, fill(id, list, at));
     }
@@ -188,8 +205,6 @@ export function layout(
     });
   }
 
-  const coordAt = places["@coord"] ?? { x: last / 2 + RAIL - COORD_W / 2, y: 0 };
-  const coord = { x: coordAt.x, y: coordAt.y, w: COORD_W, h: COORD_H };
   const cards: Record<string, Rect> = {};
   const subs: Record<string, ReadonlyArray<Rect>> = {};
   const sites: Record<string, ReadonlyArray<Rect>> = {};
@@ -207,6 +222,16 @@ export function layout(
     subs[session.id] = rows.slice(0, pills);
     sites[session.id] = rows.slice(pills);
   }
+  const middle = { x: last / 2 + RAIL - COORD_W / 2, y: 0, w: COORD_W, h: COORD_H };
+  const off = coordAt
+    ? { x: coordAt.x - middle.x, y: coordAt.y }
+    : free(middle, [
+        ...heads.map((head) => head.rect),
+        ...Object.values(cards),
+        ...Object.values(subs).flat(),
+        ...Object.values(sites).flat(),
+      ]);
+  const coord = { ...middle, x: middle.x + off.x, y: off.y };
   return withBox({ coord, heads, cards, subs, sites });
 }
 
@@ -438,18 +463,25 @@ function draw(way: Way, radius: number | ReadonlyArray<number> = 16): string {
 }
 
 /** How many boxes a way runs behind. */
-const cuts = (way: Way, boxes: ReadonlyArray<Rect>, air = 5) =>
-  boxes.filter((box) =>
-    way.slice(1).some(([x, y], index) => {
-      const [fromX, fromY] = way[index]!;
-      return (
+function cuts(way: Way, boxes: ReadonlyArray<Rect>, air = 5): number {
+  let count = 0;
+  for (const box of boxes) {
+    for (let index = 1; index < way.length; index++) {
+      const [fromX, fromY] = way[index - 1]!;
+      const [x, y] = way[index]!;
+      if (
         Math.max(fromX, x) > box.x - air &&
         Math.min(fromX, x) < box.x + box.w + air &&
         Math.max(fromY, y) > box.y - air &&
         Math.min(fromY, y) < box.y + box.h + air
-      );
-    }),
-  ).length;
+      ) {
+        count += 1;
+        break;
+      }
+    }
+  }
+  return count;
+}
 
 interface Rail {
   readonly project: string;
@@ -541,18 +573,19 @@ interface Search {
  */
 function best(ways: ReadonlyArray<Way>, { others, rails, from, to, entry }: Search) {
   let found: { way: Way; hidden: number; cost: number } | null = null;
+  const isBeaten = (cost: number) => found !== null && cost >= found.cost;
   for (const way of ways) {
-    const hidden = cuts(way, others) + cuts(way.slice(1), [from]) + cuts(way.slice(0, -1), [to]);
     const fromTop = way.at(-1)![0] === way.at(-2)![0];
     const entryCost = fromTop === (entry === "top") ? 0 : fromTop ? 40 : 80;
-    const cost =
-      hidden * 1e5 +
-      twins(way, rails) * 4000 +
-      cuts(way, others, CLEAR) * 300 +
-      entryCost +
-      costOfLength(way) -
-      (entry === "side" ? (way[1]![1] - way[0]![1]) * 0.5 : 0);
-    if (!found || cost < found.cost) found = { way, hidden, cost };
+    // The map asks for this many times a frame while a box moves, so the cheap part comes first.
+    let cost =
+      entryCost + costOfLength(way) - (entry === "side" ? (way[1]![1] - way[0]![1]) * 0.5 : 0);
+    if (isBeaten(cost)) continue;
+    const hidden = cuts(way, others) + cuts(way.slice(1), [from]) + cuts(way.slice(0, -1), [to]);
+    cost += hidden * 1e5;
+    if (isBeaten(cost)) continue;
+    cost += twins(way, rails) * 4000 + cuts(way, others, CLEAR) * 300;
+    if (!isBeaten(cost)) found = { way, hidden, cost };
   }
   return found!;
 }

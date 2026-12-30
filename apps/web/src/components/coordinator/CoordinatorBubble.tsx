@@ -62,7 +62,9 @@ export function CoordinatorBubble(props: {
   const isCoordinator = open === "@coord";
   const session = sessions.find((entry) => entry.key === open) ?? null;
   const sent = sentKey === open;
-  const asks = session !== null && (sent || (session.mood === "ask" && !about));
+  const isWriting = useCoordinatorUi((state) => state.words[open] !== undefined);
+  // Under the hands of a user who writes, the question stays, also when it is answered elsewhere.
+  const asks = session !== null && (sent || (!about && (session.mood === "ask" || isWriting)));
 
   const askedKey = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the question can be answered in another window or on the phone; then the next one opens before this one paints
@@ -75,10 +77,11 @@ export function CoordinatorBubble(props: {
     askedKey.current = asks ? open : null;
     if (asks || (session !== null && (about || !wasAsking))) return;
     useCoordinatorUi.setState({
-      open: wasAsking ? nextQuestion(sessions, later) : null,
+      // Its session left the map. The next keys are meant for it, not for another question.
+      open: wasAsking && !isWriting ? nextQuestion(sessions, later) : null,
       about: false,
     });
-  }, [about, asks, isCoordinator, later, open, sent, session, sessions]);
+  }, [about, asks, isCoordinator, isWriting, later, open, sent, session, sessions]);
 
   if (session === null && !isCoordinator) return null;
   return (

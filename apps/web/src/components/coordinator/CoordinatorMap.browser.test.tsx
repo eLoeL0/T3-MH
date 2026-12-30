@@ -112,7 +112,14 @@ const stand = () =>
 
 /** The map with a state that keeps its changes, as the server does. */
 async function setup(fixture: Fixture, { isAccepting = true, isFirstVisit = false } = {}) {
-  useCoordinatorUi.setState({ open: null, about: false, later: [], answeredAt: null, carry: null });
+  useCoordinatorUi.setState({
+    open: null,
+    about: false,
+    later: [],
+    words: {},
+    answeredAt: null,
+    carry: null,
+  });
   useSessionAlarmStore.setState({ armed: [], ringing: {} });
   await page.viewport(1200, 800);
   const changes: CoordinatorMapChange[] = [];
@@ -239,6 +246,27 @@ describe("CoordinatorMap", () => {
     expect(useCoordinatorUi.getState().open).toBeNull();
   });
 
+  it("lets a project go when one of its sessions leaves during the drag", async () => {
+    const { screen, changes, show } = await setup(TWO);
+    await using _screen = screen;
+    const head = screen.getByText("Shop", { exact: true }).element();
+    const { x, y } = head.getBoundingClientRect();
+    await pointer("pointerdown", head, x + 4, y + 4);
+    await pointer("pointermove", window, x + 304, y + 104);
+    const held = boxOf("b");
+    await show({ ...TWO, threads: [shell("a", { archivedAt: at("11:00") }), shell("b")] });
+    await pointer("pointerup", window, x + 304, y + 104);
+    expect(changes).toEqual([
+      {
+        type: "place",
+        places: { "project:shop": { x: expect.any(Number), y: expect.any(Number) } },
+      },
+    ]);
+    // Nothing is in the hand any more, so the hand moves nothing.
+    await pointer("pointermove", window, x + 504, y + 104);
+    expect(boxOf("b").x).toBeLessThan(held.x + 100);
+  });
+
   it("jumps into line near another box, and stays free with the command key", async () => {
     const { screen } = await setup(TWO);
     await using _screen = screen;
@@ -313,7 +341,13 @@ describe("CoordinatorMap", () => {
     const openKey = () => useCoordinatorUi.getState().open;
     await vi.waitFor(() => expect(openKey()).not.toBeNull());
     const first = openKey()!;
-    await act(() => useCoordinatorUi.setState({ open: null, later: [first], answeredAt: 1 }));
+    await act(() =>
+      useCoordinatorUi.setState({
+        open: null,
+        later: [{ key: first, since: null }],
+        answeredAt: 1,
+      }),
+    );
     await vi.waitFor(() => expect(openKey()).not.toBeNull(), { timeout: 5000 });
     expect(openKey()).not.toBe(first);
   });

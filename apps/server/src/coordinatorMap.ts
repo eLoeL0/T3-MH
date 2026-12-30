@@ -18,7 +18,6 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "./config.ts";
 
-const MAX_MEMBERS = 500;
 const MAX_PLACES = 1_000;
 const MAX_PLACES_PER_CHANGE = 200;
 
@@ -48,10 +47,7 @@ const overLimit = (
   ) {
     return `One change can move at most ${MAX_PLACES_PER_CHANGE} boxes.`;
   }
-  // A map that is over a limit already can still shrink.
-  if (after.members.length > Math.max(MAX_MEMBERS, before.members.length)) {
-    return `The map holds at most ${MAX_MEMBERS} sessions. Take some off first.`;
-  }
+  // A map that is over the limit already can still shrink.
   const places = Object.keys(after.places).length;
   return places > Math.max(MAX_PLACES, Object.keys(before.places).length)
     ? `The map keeps at most ${MAX_PLACES} moved boxes. Tidy it up first.`

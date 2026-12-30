@@ -50,6 +50,18 @@ describe("applyCoordinatorMapChange", () => {
     });
   });
 
+  it("lets the oldest sessions go when a new one finds the map full", () => {
+    const keys = Array.from({ length: 500 }, (_, index) => `s${index}`);
+    const full = {
+      ...start,
+      members: keys.map((key) => ({ key, addedAt: EARLY })),
+      places: { s0: at(1), s2: at(2), "project:p": at(3) },
+    };
+    const next = applyCoordinatorMapChange(full, { type: "add", keys: ["x", "y"] }, LATE);
+    expect(next.members.map((member) => member.key)).toEqual([...keys.slice(2), "x", "y"]);
+    expect(next.places).toEqual({ s2: at(2), "project:p": at(3) });
+  });
+
   it.each<[string, CoordinatorMap, CoordinatorMapChange]>([
     ["a session that is there", start, { type: "add", keys: ["a"] }],
     ["a session that is not there", start, { type: "remove", keys: ["x"] }],

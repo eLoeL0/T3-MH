@@ -1,4 +1,5 @@
 import {
+  EventId,
   NodeId,
   ProviderSessionId,
   RuntimeRequestId,
@@ -19,6 +20,7 @@ import {
   type FakeDriver,
   type FakeThread,
   installFakeEnvironment,
+  pushThreadEvent,
   rejectPendingCommand,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
@@ -29,7 +31,7 @@ import { cancelLatestInboxSend, useHeldInboxKeys } from "../inbox/inboxSendHold"
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
 import { useCoordinatorUi } from "./coordinatorUi";
-import type { MapMood, MapSession } from "./mapModel";
+import { type MapMood, type MapSession, nextQuestion } from "./mapModel";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
 vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
@@ -182,6 +184,7 @@ function setup(open: FakeThread) {
     open: keyOf(open),
     about: false,
     later: [],
+    words: {},
     answeredAt: null,
     carry: null,
   });
@@ -320,6 +323,89 @@ describe("the bubble of a question", () => {
     expect(dispatchedCommands()).toEqual([]);
   });
 
+  it("keeps own words with their session when its question is answered elsewhere", async () => {
+    const first = asking("cut-a", "Rent a server?");
+    const second = asking("cut-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("rtake ");
+    await screen.rerender(<Map sessions={[session(first, "working"), session(second)]} />);
+    clock.read();
+    await userEvent.keyboard("2 of them");
+    const field = page.getByRole("textbox", { name: "Answer in your own words" });
+    await expect.element(field).toHaveValue("take 2 of them");
+    await expect.element(page.getByText(/does not wait for an answer any more/)).toBeVisible();
+    await expect.element(question("Delete the files?")).not.toBeInTheDocument();
+
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(5_000);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(field).toHaveValue("");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["take 2 of them"]));
+    expect(dispatchedCommands()).toMatchObject([{ threadId: "cut-a" }]);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+  });
+
+  it("opens no other question while the user writes to a session that leaves the map", async () => {
+    const first = asking("gone-a", "Rent a server?");
+    const second = asking("gone-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("r");
+    await screen.rerender(<Map sessions={[session(second)]} />);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+  });
+
+  it("gives the second permission of a session its own time to be read", async () => {
+    const first = permissionThread("two-a", "ls ./docs");
+    const extra = permissionThread("two-b", "rm -rf ./everything");
+    const [request] = first.runtimeRequests!;
+    const last = first.items.at(-1)!;
+    const both: FakeThread = {
+      ...first,
+      items: [
+        ...first.items,
+        { ...extra.items.at(-1)!, threadId: last.threadId, ordinal: last.ordinal + 1 },
+      ],
+      runtimeRequests: [request!, ...extra.runtimeRequests!],
+    };
+    using _environment = installFakeEnvironment([both], { acceptCommands: true });
+    using clock = setup(both);
+    await using _screen = await render(<Map sessions={[session(both)]} />);
+    await expect.element(page.getByText("ls ./docs")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("{ArrowDown}");
+
+    const resolvedAt = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+    await act(() =>
+      pushThreadEvent({
+        id: EventId.make("two-a-answered"),
+        type: "runtime-request.updated",
+        threadId: ThreadId.make("two-a"),
+        occurredAt: resolvedAt,
+        payload: { ...request!, status: "resolved", resolvedAt },
+      }),
+    );
+    await expect.element(page.getByText("rm -rf ./everything")).toBeVisible();
+    // Meant for the first command: nobody can have read the second one yet.
+    await userEvent.keyboard("1");
+    expect(dispatchedCommands()).toEqual([]);
+    clock.read();
+    await userEvent.keyboard("{Enter}");
+    expect(dispatchedCommands()).toEqual([]);
+    await userEvent.keyboard("3");
+    expect(dispatchedCommands()).toMatchObject([
+      { type: "runtime-request.respond", requestId: "two-b-request", decision: "decline" },
+    ]);
+  });
+
   it("puts a question off with L and shows the next one, and Its work leads there and back", async () => {
     const first = asking("later-a", "Rent a server?");
     const second = asking("later-b", "Delete the files?");
@@ -329,7 +415,11 @@ describe("the bubble of a question", () => {
     await expect.element(question("Rent a server?")).toBeVisible();
     await userEvent.keyboard("l");
     await expect.element(question("Delete the files?")).toBeVisible();
-    expect(useCoordinatorUi.getState().later).toEqual([keyOf(first)]);
+    const { later } = useCoordinatorUi.getState();
+    expect(nextQuestion([session(first)], later)).toBeNull();
+    // Its next question was not put off.
+    const again = { ...session(first), since: "2026-03-17T21:00:00.000Z" };
+    expect(nextQuestion([again], later)).toBe(keyOf(first));
 
     await userEvent.click(page.getByRole("button", { name: "Its work" }));
     await expect.element(question("Thread later-b")).toBeVisible();

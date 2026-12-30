@@ -320,22 +320,35 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
   return sessions;
 }
 
-/** The waiting questions, the oldest first. The ones that the user put off are at the end. */
-export function questionLine(
-  sessions: ReadonlyArray<MapSession>,
-  later: ReadonlyArray<string>,
-): string[] {
+/** A question that the user put off. The next question of the same session has another time. */
+export type PutOff = Pick<MapSession, "key" | "since">;
+
+function sortQuestions(sessions: ReadonlyArray<MapSession>, later: ReadonlyArray<PutOff>) {
   const waiting = sessions
     .filter((session) => session.mood === "ask")
     .sort(
       (a, b) =>
         (a.since === null ? Infinity : Date.parse(a.since)) -
           (b.since === null ? Infinity : Date.parse(b.since)) || byKey(a, b),
-    )
-    .map((session) => session.key);
-  const open = new Set(waiting);
-  const putOff = new Set(later.filter((key) => open.has(key)));
-  return [...waiting.filter((key) => !putOff.has(key)), ...putOff];
+    );
+  const isSame = (a: PutOff, b: PutOff) => a.key === b.key && a.since === b.since;
+  return {
+    fresh: waiting
+      .filter((session) => !later.some((entry) => isSame(entry, session)))
+      .map((session) => session.key),
+    putOff: later
+      .filter((entry) => waiting.some((session) => isSame(entry, session)))
+      .map((entry) => entry.key),
+  };
+}
+
+/** The waiting questions, the oldest first. The ones that the user put off are at the end. */
+export function questionLine(
+  sessions: ReadonlyArray<MapSession>,
+  later: ReadonlyArray<PutOff>,
+): string[] {
+  const { fresh, putOff } = sortQuestions(sessions, later);
+  return [...fresh, ...putOff];
 }
 
 /**
@@ -344,12 +357,13 @@ export function questionLine(
  */
 export function nextQuestion(
   sessions: ReadonlyArray<MapSession>,
-  later: ReadonlyArray<string>,
+  later: ReadonlyArray<PutOff>,
   after?: string,
 ): string | null {
-  const line = questionLine(sessions, later);
+  const { fresh, putOff } = sortQuestions(sessions, later);
+  const line = [...fresh, ...putOff];
   const at = after === undefined ? -1 : line.indexOf(after);
-  if (at === -1) return line.find((key) => !later.includes(key)) ?? null;
+  if (at === -1) return fresh[0] ?? null;
   return line.length > 1 ? line[(at + 1) % line.length]! : null;
 }
 

@@ -120,20 +120,24 @@ it.layer(NodeServices.layer)("CoordinatorMapService", (it) => {
         Effect.gen(function* () {
           const service = yield* CoordinatorMap.CoordinatorMapService;
           const some = (from: number, count: number) =>
-            Array.from({ length: count }, (_, index) => `thread-${from + index}`);
-          yield* service.change({ type: "add", keys: some(0, 200) });
-          yield* service.change({ type: "add", keys: some(200, 200) });
-          const full = yield* service.change({ type: "add", keys: some(400, 100) });
-
-          const sessions = yield* Effect.flip(service.change({ type: "add", keys: ["one-more"] }));
-          assert.include(sessions.message, "500 sessions");
-          const boxes = yield* Effect.flip(
-            service.change({
-              type: "place",
-              places: Object.fromEntries(some(0, 201).map((key) => [key, { x: 0, y: 0 }])),
-            }),
+            Object.fromEntries(
+              Array.from({ length: count }, (_, index) => [
+                `project:${from + index}`,
+                { x: 0, y: 0 },
+              ]),
+            );
+          const tooMany = yield* Effect.flip(
+            service.change({ type: "place", places: some(0, 201) }),
           );
-          assert.include(boxes.message, "200 boxes");
+          assert.include(tooMany.message, "200 boxes");
+          yield* Effect.forEach([0, 200, 400, 600, 800], (from) =>
+            service.change({ type: "place", places: some(from, 200) }),
+          );
+          const full = yield* currentMap;
+          const oneMore = yield* Effect.flip(
+            service.change({ type: "place", places: some(1_000, 1) }),
+          );
+          assert.include(oneMore.message, "1000 moved boxes");
           assert.deepStrictEqual(yield* currentMap, full);
         }),
       );

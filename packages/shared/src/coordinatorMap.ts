@@ -4,6 +4,9 @@ import type {
   CoordinatorMapPlace,
 } from "@t3tools/contracts/coordinatorMap";
 
+/** A session that is settled or gone has no card but stays on the map, so the list needs an end. */
+const MOST_MEMBERS = 500;
+
 export const emptyCoordinatorMap: CoordinatorMap = { revision: 0, members: [], places: {} };
 
 const samePlace = (a: CoordinatorMapPlace | undefined, b: CoordinatorMapPlace) =>
@@ -38,6 +41,13 @@ export function applyCoordinatorMapChange(
   const added =
     change.type === "add" ? [...new Set(change.keys)].filter((key) => !onMap.has(key)) : [];
   for (const key of added) onMap.add(key);
+  const members = [...map.members, ...added.map((key) => ({ key, addedAt: now }))];
+  const dropped = members.splice(0, Math.max(0, members.length - MOST_MEMBERS));
+  const places = { ...map.places };
+  for (const { key } of dropped) {
+    onMap.delete(key);
+    delete places[key];
+  }
   // Another window can take a session off while this one still moves it: its place stays gone.
   const placed = Object.entries(change.places ?? {}).filter(
     ([key, place]) =>
@@ -45,8 +55,5 @@ export function applyCoordinatorMapChange(
       !samePlace(map.places[key], place),
   );
   if (added.length === 0 && placed.length === 0) return map;
-  return next({
-    members: [...map.members, ...added.map((key) => ({ key, addedAt: now }))],
-    places: { ...map.places, ...Object.fromEntries(placed) },
-  });
+  return next({ members, places: { ...places, ...Object.fromEntries(placed) } });
 }

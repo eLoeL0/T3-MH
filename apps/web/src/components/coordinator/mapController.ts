@@ -694,7 +694,9 @@ export class MapController {
   /** It lies on no other box, and the map saves its place once. */
   private drop(held: Held) {
     const { goal, open, places } = this.scene;
-    const { kind, id, cards } = held;
+    const { kind, id } = held;
+    // A session can leave the map while its project is in the hand.
+    const cards = held.cards.filter((card) => goal.cards[card]);
     // The user arranges the map now, so no question comes by itself.
     window.clearTimeout(this.nextTimer);
     const head = goal.heads.find((other) => other.id === id);

@@ -136,6 +136,48 @@ describe("layout", () => {
     expect(overlap(cards["b"]!, cards["a2"]!)).toBe(false);
   });
 
+  it.each<[string, Record<string, CoordinatorMapPlace>, LayoutSession[], string, string]>([
+    [
+      "a new card goes below one that was dropped from the list",
+      { b: { x: 48, y: 352, loose: true } },
+      [session("a"), session("b"), session("c")],
+      "b",
+      "c",
+    ],
+    [
+      "a card goes below a moved one when the card above it grows",
+      { c: { x: 48, y: 480 } },
+      [session("a", "one", 2), session("b"), session("c")],
+      "c",
+      "b",
+    ],
+  ])("%s", (_, places, sessions, upper, lower) => {
+    const map = plan(sessions, places);
+    expect(map.cards[lower]).toMatchObject({ x: 48, y: map.cards[upper]!.y + 88 + 44 });
+  });
+
+  it("moves no other box when a card goes only a little to the side or down", () => {
+    const all = [session("a"), session("b"), session("c", "two"), session("d", "three")];
+    const home = plan(all);
+    const { a, b } = home.cards as { a: Rect; b: Rect };
+    for (const place of [{ a: { x: a.x + 85, y: a.y } }, { b: { x: b.x, y: b.y - 24 } }]) {
+      const [[id, to]] = Object.entries(place) as [[string, CoordinatorMapPlace]];
+      const { heads, cards } = plan(all, place);
+      expect(heads).toEqual(home.heads);
+      expect(cards).toEqual({ ...home.cards, [id]: { ...home.cards[id]!, ...to } });
+    }
+  });
+
+  it("keeps the coordinator and the other boxes apart", () => {
+    const two = [session("a"), session("b", "two")];
+    const beside = plan(two, { "@coord": { x: 400, y: 150 } });
+    const under = plan(two, { a: { x: 100, y: 10 } });
+    for (const { coord, heads, cards } of [beside, under]) {
+      const boxes = [...heads.map((head) => head.rect), ...Object.values(cards)];
+      expect(boxes.filter((box) => overlap(box, coord))).toEqual([]);
+    }
+  });
+
   it("moves only the box in the hand, and lets the others stand under it", () => {
     const all = [session("a", "one", 1), session("b", "two", 0, 1), session("c", "three")];
     const home = plan(all, { "project:two": { x: 784, y: 156 }, b: { x: 900, y: 500 } });

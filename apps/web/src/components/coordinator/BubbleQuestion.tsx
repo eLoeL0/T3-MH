@@ -26,7 +26,7 @@ import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { bubbleText, optionText } from "./bubbleLines";
 import { SnoozeButton } from "./coordinatorButtons";
-import { useCoordinatorUi } from "./coordinatorUi";
+import { setWords, useCoordinatorUi } from "./coordinatorUi";
 import { type MapSession, nextQuestion, questionLine } from "./mapModel";
 
 const KEY_GUARD_MS = 600;
@@ -36,8 +36,6 @@ const COMMAND_LINES = 6;
 /** Fewer than fit in a line, so a long command is never cut without a way to see the rest. */
 const COMMAND_LINE_CHARS = 36;
 
-/** What the user wrote but did not send, by session, while the app is open. */
-const drafts = new Map<string, string>();
 /** Outside React: Undo can come before the bubble has closed, and after it. */
 let closing: ReturnType<typeof setTimeout> | undefined;
 
@@ -146,16 +144,11 @@ export function BubbleQuestion(props: {
   const { key, ref } = session;
   const navigate = useNavigate();
   const later = useCoordinatorUi((state) => state.later);
-  const [own, setOwn] = useState(() => drafts.get(key) ?? "");
+  const own = useCoordinatorUi((state) => state.words[key] ?? "");
   const [more, setMore] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const shown = useRef({ questionId: "", at: 0 });
-
-  const writeOwn = (text: string) => {
-    drafts.set(key, text);
-    setOwn(text);
-  };
 
   const closeSoon = () => {
     props.onSent(true);
@@ -169,29 +162,44 @@ export function BubbleQuestion(props: {
   const model = useInboxCardModel(session.row, {
     onActed: (outcome) => {
       // The question comes back after a snooze, and so do the words for it.
-      if (outcome !== "later") writeOwn("");
+      if (outcome !== "later") setWords(key, null);
       closeSoon();
     },
     onSendUndone: () => {
       clearTimeout(closing);
-      writeOwn(own);
+      setWords(key, own || null);
       props.onSent(false);
       useCoordinatorUi.setState({ open: key, about: false, answeredAt: null });
     },
   });
   const line = questionLine(sessions, later);
-  const live = { card: model, index: line.indexOf(key), count: line.length };
+  const live = {
+    card: model,
+    index: line.indexOf(key),
+    count: line.length,
+    /** It was answered elsewhere, or the session went on, while the user wrote. */
+    over: session.mood !== "ask",
+  };
   // The answer changes the session at once. The question stands still until the bubble closes.
   const [pressed, setPressed] = useState<(typeof live & { number: number | null }) | null>(null);
   const {
     card,
     index,
     count,
+    over,
     number: chosen,
   } = sent && pressed ? pressed : { ...live, number: null };
 
-  const options = card?.options ?? [];
-  const questionId = [card?.headline, ...options.map((option) => option.label)].join("\n");
+  const options = over ? [] : (card?.options ?? []);
+  // Every permission of a session has the same headline and options, so its command counts too.
+  const questionId = [
+    over,
+    card?.headline,
+    card?.note,
+    card?.detail,
+    card?.body,
+    ...options.map((option) => option.label),
+  ].join("\n");
   const [cursor, setCursor] = useState({ questionId, at: -1, armed: false });
   const isCurrent = cursor.questionId === questionId && cursor.at !== -1;
   const at = isCurrent
@@ -222,6 +230,11 @@ export function BubbleQuestion(props: {
     if (sent || text === "" || card === null) return;
     setPressed({ ...live, number: null });
     card.reply.run({ text, context: null, attachments: [] });
+    // The Inbox keeps a card open after an answer that nothing waited for.
+    if (over) {
+      setWords(key, null);
+      closeSoon();
+    }
   };
   const snooze = (snoozedUntil: string) => {
     if (sent || card === null) return;
@@ -234,10 +247,13 @@ export function BubbleQuestion(props: {
       useCoordinatorUi.setState({ open: next, about: false });
     }
   };
-  const isLast = count < 2 && later.includes(key);
+  const isLast = count < 2 && nextQuestion(sessions, later) === null;
   const putOff = () => {
     if (sent || isLast) return;
-    const nextLater = [...later.filter((entry) => entry !== key), key];
+    const nextLater = [
+      ...later.filter((entry) => entry.key !== key),
+      { key, since: session.since },
+    ];
     useCoordinatorUi.setState({
       later: nextLater,
       open: nextQuestion(sessions, nextLater, key),
@@ -263,6 +279,7 @@ export function BubbleQuestion(props: {
     // The menu of the times takes the focus a moment after it opens.
     if (document.querySelector('[role="menu"]')) return;
     const pressedKey = event.key.toLowerCase();
+    if (over && pressedKey !== "r") return;
     const number = /^[1-9]$/.test(pressedKey) ? Number(pressedKey) : null;
     if (pressedKey === "arrowdown" || pressedKey === "arrowup") {
       if (options.length === 0) return;
@@ -306,6 +323,9 @@ export function BubbleQuestion(props: {
   }, []);
 
   if (card === null) return null;
+  const note = over
+    ? "This session does not wait for an answer any more. You can still send it your words."
+    : card.note;
   const markdown = {
     cwd: card.cwd,
     threadRef: ref,
@@ -325,9 +345,9 @@ export function BubbleQuestion(props: {
         ) : null}
         <span className="min-w-0 break-words">{words.title}</span>
       </h2>
-      {card.note || card.fields.length > 0 || words.lines.length > 0 ? (
+      {note || card.fields.length > 0 || words.lines.length > 0 ? (
         <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
-          {card.note ? <p className="text-pretty break-words">{card.note}</p> : null}
+          {note ? <p className="text-pretty break-words">{note}</p> : null}
           {card.fields.length > 0 && card.ask === null
             ? card.fields.map((entry) => (
                 <div
@@ -400,7 +420,11 @@ export function BubbleQuestion(props: {
                 ref={field}
                 rows={1}
                 value={own}
-                onChange={(event) => writeOwn(event.target.value)}
+                onChange={(event) => setWords(key, event.target.value)}
+                onFocus={() => setWords(key, own)}
+                onBlur={() => {
+                  if (own.trim() === "") setWords(key, null);
+                }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return;
                   if (event.key === "Escape") {
@@ -408,7 +432,8 @@ export function BubbleQuestion(props: {
                     event.currentTarget.blur();
                   } else if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
-                    if (!event.repeat) sendOwn();
+                    const isRead = pressedAt(event) - shown.current.at >= KEY_GUARD_MS;
+                    if (!event.repeat && isRead) sendOwn();
                   }
                 }}
                 placeholder="Answer in your own words"
@@ -423,7 +448,7 @@ export function BubbleQuestion(props: {
                     readText={() => own}
                     onArmed={(text) => {
                       // Text typed while the alarm was being set stays.
-                      if (drafts.get(key) === text) writeOwn("");
+                      if (useCoordinatorUi.getState().words[key] === text) setWords(key, null);
                       setPressed({ ...live, number: null });
                       closeSoon();
                     }}
@@ -462,72 +487,74 @@ export function BubbleQuestion(props: {
           <ChatMarkdown className="text-xs text-muted-foreground" text={message} {...markdown} />
         </div>
       ) : null}
-      <div className="-mx-1.5 -mb-1.5 flex flex-wrap items-center gap-0.5">
-        <Button size="xs" variant="ghost-muted" disabled={isLast} onClick={putOff}>
-          <ListEndIcon />
-          Later
-          <Kbd className="max-sm:hidden">L</Kbd>
-        </Button>
-        <SnoozeButton
-          environmentId={ref.environmentId}
-          disabledReason={card.later.disabledReason}
-          open={snoozing}
-          onOpenChange={setSnoozing}
-          onSnooze={snooze}
-        />
-        {hasMore ? (
+      {over ? null : (
+        <div className="-mx-1.5 -mb-1.5 flex flex-wrap items-center gap-0.5">
+          <Button size="xs" variant="ghost-muted" disabled={isLast} onClick={putOff}>
+            <ListEndIcon />
+            Later
+            <Kbd className="max-sm:hidden">L</Kbd>
+          </Button>
+          <SnoozeButton
+            environmentId={ref.environmentId}
+            disabledReason={card.later.disabledReason}
+            open={snoozing}
+            onOpenChange={setSnoozing}
+            onSnooze={snooze}
+          />
+          {hasMore ? (
+            <Button
+              size="xs"
+              variant="ghost-muted"
+              aria-expanded={more}
+              data-pressed={more || undefined}
+              onClick={() => setMore(!more)}
+            >
+              <FileTextIcon />
+              More
+              <Kbd className="max-sm:hidden">O</Kbd>
+            </Button>
+          ) : null}
           <Button
             size="xs"
             variant="ghost-muted"
-            aria-expanded={more}
-            data-pressed={more || undefined}
-            onClick={() => setMore(!more)}
+            onClick={() => useCoordinatorUi.setState({ about: true })}
           >
-            <FileTextIcon />
-            More
-            <Kbd className="max-sm:hidden">O</Kbd>
+            <ListChecksIcon />
+            Its work
           </Button>
-        ) : null}
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          onClick={() => useCoordinatorUi.setState({ about: true })}
-        >
-          <ListChecksIcon />
-          Its work
-        </Button>
-        {count > 1 ? (
-          <span className="ml-auto flex items-center text-xs text-muted-foreground tabular-nums">
-            <SharedTooltipTrigger
-              label="Question before (K)"
-              render={
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-label="Question before"
-                  onClick={() => move(-1)}
-                />
-              }
-            >
-              <ChevronLeftIcon />
-            </SharedTooltipTrigger>
-            {index + 1} of {count}
-            <SharedTooltipTrigger
-              label="Next question (J)"
-              render={
-                <Button
-                  size="xs"
-                  variant="ghost-muted"
-                  aria-label="Next question"
-                  onClick={() => move(1)}
-                />
-              }
-            >
-              <ChevronRightIcon />
-            </SharedTooltipTrigger>
-          </span>
-        ) : null}
-      </div>
+          {count > 1 ? (
+            <span className="ml-auto flex items-center text-xs text-muted-foreground tabular-nums">
+              <SharedTooltipTrigger
+                label="Question before (K)"
+                render={
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    aria-label="Question before"
+                    onClick={() => move(-1)}
+                  />
+                }
+              >
+                <ChevronLeftIcon />
+              </SharedTooltipTrigger>
+              {index + 1} of {count}
+              <SharedTooltipTrigger
+                label="Next question (J)"
+                render={
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    aria-label="Next question"
+                    onClick={() => move(1)}
+                  />
+                }
+              >
+                <ChevronRightIcon />
+              </SharedTooltipTrigger>
+            </span>
+          ) : null}
+        </div>
+      )}
     </article>
   );
 }
