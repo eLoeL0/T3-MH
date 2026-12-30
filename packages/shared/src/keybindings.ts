@@ -194,6 +194,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+alt+3", command: "usage.period.month", when: "usagePageOpen && isMac" },
   { key: "mod+alt+4", command: "usage.period.quarter", when: "usagePageOpen && isMac" },
   { key: "mod+alt+shift+i", command: "inbox.open", when: "!terminalFocus" },
+  { key: "mod+alt+shift+c", command: "coordinator.open", when: "!terminalFocus" },
   { key: "j", command: "inbox.next", when: INBOX_PAGE_WHEN },
   { key: "k", command: "inbox.previous", when: INBOX_PAGE_WHEN },
   { key: "arrowdown", command: "inbox.selectNext", when: INBOX_PAGE_WHEN },

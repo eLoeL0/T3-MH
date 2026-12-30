@@ -14,6 +14,7 @@ import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { setFileDragActive } from "../Sidebar.logic";
 import { toastManager } from "../ui/toast";
 import { stackedThreadToast } from "../ui/toastHelpers";
+import { SidebarCoordinatorReturn } from "./SidebarCoordinatorReturn";
 
 const isActivationPlatform = Schema.is(DesktopAppActivationPlatform);
 
@@ -98,6 +99,7 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
+      data-coordinator-return=""
       onDragEnter={onDragOver}
       onDragOver={onDragOver}
       onDragLeave={(event) => {
@@ -124,6 +126,7 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
       }}
     >
       {props.children}
+      <SidebarCoordinatorReturn />
       {isActive ? (
         <div
           aria-hidden

@@ -36,6 +36,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "coordinator"
   | "archive"
   | "delete";
 
@@ -104,6 +105,8 @@ export function buildDraftActionMenuItems(
 }
 
 export interface ThreadActionMenuState {
+  /** Whether the Coordinator map holds the thread. Absent where the thread cannot go on one. */
+  readonly onCoordinatorMap?: boolean;
   readonly canOperate: boolean;
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
@@ -172,6 +175,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "coordinator",
     "share-guest",
     "copy",
     "copy-path",
@@ -366,6 +370,22 @@ function lockForReadOnly(
   });
 }
 
+function coordinatorItems(
+  state: Pick<ThreadActionMenuState, "onCoordinatorMap">,
+  resolve: MessageResolver,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  if (state.onCoordinatorMap === undefined) return [];
+  return [
+    {
+      id: "coordinator",
+      label: state.onCoordinatorMap
+        ? resolve(msg("Take it back from the coordinator"))
+        : resolve(msg("Give it to the coordinator")),
+      icon: "network",
+    },
+  ];
+}
+
 /**
  * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
  * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
@@ -417,6 +437,7 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    ...coordinatorItems(state, resolve).map(({ icon: _icon, ...item }) => item),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -605,6 +626,7 @@ export function buildThreadActionMenuItems(
     ...(state.grouped !== undefined
       ? buildGroupMenuItems({ grouped: state.grouped, groups: state.groups ?? [] }, resolve)
       : []),
+    ...coordinatorItems(state, resolve),
     {
       id: "rename",
       label: resolve(msg("Rename thread")),

@@ -8506,6 +8506,127 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("counts the tasks of the latest run on every shell path", () =>
+    Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:shell-tasks");
+      yield* store.apply(
+        threadCreatedEvent(
+          "event:shell-tasks:thread",
+          makeThread(threadId, now, {
+            projectId: ProjectId.make("project:shell-tasks"),
+            title: "Tasks",
+          }),
+        ),
+      );
+      const run = (ordinal: number, status: "running" | "completed") => {
+        const runId = RunId.make(`run:shell-tasks:${ordinal}`);
+        const payload = {
+          ...makeRun(threadId, runId, now, {
+            ordinal,
+            userMessageId: MessageId.make(`message:shell-tasks:${ordinal}`),
+            rootNodeId: NodeId.make(`node:shell-tasks:${ordinal}`),
+          }),
+          status,
+          completedAt: status === "completed" ? now : null,
+        };
+        return store.apply({
+          id: EventId.make(`event:shell-tasks:run:${ordinal}:${status}`),
+          type: "run.updated",
+          threadId,
+          runId,
+          driver,
+          providerInstanceId,
+          occurredAt: now,
+          payload,
+        });
+      };
+      let plans = 0;
+      const plan = (
+        payload:
+          | { readonly kind: "proposed_plan"; readonly markdown: string }
+          | {
+              readonly kind: "todo_list";
+              readonly steps: ReadonlyArray<"pending" | "running" | "completed">;
+              readonly reportedBy?: number;
+            },
+        name: string,
+        ordinal: number,
+      ) => {
+        const base = {
+          id: PlanId.make(`plan:shell-tasks:${name}`),
+          threadId,
+          runId: RunId.make(`run:shell-tasks:${ordinal}`),
+          nodeId: NodeId.make(`node:shell-tasks:${name}`),
+          status: "active" as const,
+        };
+        plans += 1;
+        return store.apply({
+          id: EventId.make(`event:shell-tasks:plan:${plans}`),
+          type: "plan.updated",
+          threadId,
+          runId: base.runId,
+          nodeId: base.nodeId,
+          driver,
+          occurredAt: now,
+          payload:
+            payload.kind === "proposed_plan"
+              ? { ...base, ...payload }
+              : {
+                  ...base,
+                  kind: "todo_list",
+                  steps: payload.steps.map((status, index) => ({
+                    id: `step-${index}`,
+                    text: `Step ${index}`,
+                    status,
+                  })),
+                  ...(payload.reportedBy === undefined
+                    ? {}
+                    : { reportedByRunId: RunId.make(`run:shell-tasks:${payload.reportedBy}`) }),
+                },
+        });
+      };
+      const progress = Effect.gen(function* () {
+        const listed = (yield* store.getShellSnapshot()).threads.find(
+          (thread) => thread.id === threadId,
+        );
+        const single = yield* store.getThreadShell(threadId);
+        const memory = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(threadId),
+        );
+        return [listed, single, memory].map((shell) => shell?.taskProgress);
+      });
+      const everywhere = <A>(value: A) => [value, value, value];
+      const steps = ["completed", "completed", "running", "pending", "pending"] as const;
+
+      yield* run(1, "running");
+      yield* plan({ kind: "proposed_plan", markdown: "1. Plan" }, "proposed", 1);
+      assert.deepStrictEqual(yield* progress, everywhere(undefined));
+
+      yield* plan({ kind: "todo_list", steps }, "first", 1);
+      assert.deepStrictEqual(yield* progress, everywhere({ done: 2, running: 1, total: 5 }));
+
+      // Nothing closes a list when its run ends, but nothing of it runs any more.
+      yield* run(1, "completed");
+      assert.deepStrictEqual(yield* progress, everywhere({ done: 2, running: 0, total: 5 }));
+
+      yield* run(2, "running");
+      assert.deepStrictEqual(yield* progress, everywhere(undefined));
+
+      // The new run goes on with the list of the run before it.
+      yield* plan({ kind: "todo_list", steps, reportedBy: 2 }, "first", 1);
+      assert.deepStrictEqual(yield* progress, everywhere({ done: 2, running: 1, total: 5 }));
+
+      // Its id sorts before the older list, so ids cannot decide which one is newer.
+      yield* plan({ kind: "todo_list", steps: ["running"] }, "a-second", 2);
+      assert.deepStrictEqual(yield* progress, everywhere({ done: 0, running: 1, total: 1 }));
+
+      yield* plan({ kind: "todo_list", steps: [] }, "a-second", 2);
+      assert.deepStrictEqual(yield* progress, everywhere(undefined));
+    }),
+  );
+
   it.effect("reads a run's turn-start items by thread and run, not by walking thread history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;

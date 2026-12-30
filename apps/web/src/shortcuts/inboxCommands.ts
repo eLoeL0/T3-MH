@@ -59,7 +59,8 @@ const POPUP_SELECTOR =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-slot$="popup"]';
 const CONTROL_SELECTOR = "button, a[href], [role='button'], [role='menuitem']";
 
-function claimsKey(event: KeyboardEvent): boolean {
+/** Whether a plain key belongs to the page, not to a dialog, a menu or a focused control. */
+export function claimsKey(event: KeyboardEvent): boolean {
   if (event.isComposing || isCommandPaletteOpen() || isModelPickerOpen()) return false;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest(POPUP_SELECTOR)) return false;

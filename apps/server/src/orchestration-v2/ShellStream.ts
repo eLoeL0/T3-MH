@@ -659,8 +659,6 @@ export function isNonShellThreadEvent(event: OrchestrationV2StoredEvent["event"]
       return event.payload.kind !== "root_turn" || event.payload.runId !== null;
     case "provider-turn.updated":
       return true;
-    case "plan.updated":
-      return event.payload.kind !== "proposed_plan";
     default:
       return false;
   }
@@ -677,6 +675,8 @@ export function isSubagentTranscriptEvent(event: OrchestrationV2StoredEvent["eve
       return !turnItemCanChangeUserWait(event.payload);
     case "message.updated":
       return true;
+    case "plan.updated":
+      return event.payload.kind !== "proposed_plan";
     default:
       return false;
   }

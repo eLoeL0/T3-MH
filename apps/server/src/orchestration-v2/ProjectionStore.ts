@@ -80,6 +80,7 @@ import {
   type OrchestrationV2TurnItem,
   inboxSummaryOf,
   type OrchestrationV2ProviderFailure,
+  type OrchestrationV2TaskProgress,
   type OrchestrationV2ThreadReport,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -1964,6 +1965,7 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly latest_assistant_json: string | null;
+  readonly newest_task_list_json: string | null;
   readonly has_actionable_proposed_plan: number;
 };
 
@@ -2084,6 +2086,60 @@ function threadReportOf(
     ...(agentReportAsksUser(tail) ? { asksUser: true as const } : {}),
     ...(agentReportWaitsOnWork(tail) ? { waitsOnWork: true as const } : {}),
     at: message.at,
+  };
+}
+
+const decodeNewestTaskList = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      runId: Schema.NullOr(RunId),
+      done: Schema.Int,
+      running: Schema.Int,
+      total: Schema.Int,
+    }),
+  ),
+);
+
+/** Only the latest run's list counts. An ended run leaves tasks marked running that no longer run. */
+function taskProgressOf(
+  list: (OrchestrationV2TaskProgress & { readonly runId: RunId | null }) | null,
+  latestRun: { readonly id: RunId | null; readonly status: OrchestrationV2ShellThreadStatus },
+): OrchestrationV2TaskProgress | null {
+  if (list === null || list.total === 0 || latestRun.id === null || list.runId !== latestRun.id) {
+    return null;
+  }
+  const live = ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES.some(
+    (status) => status === latestRun.status,
+  );
+  return { done: list.done, running: live ? list.running : 0, total: list.total };
+}
+
+function newestTaskListOf(
+  projection: Pick<OrchestrationV2ThreadProjection, "plans" | "runs" | "turnItems">,
+) {
+  const runOrdinals = new Map(projection.runs.map((run) => [run.id, run.ordinal]));
+  const itemOrdinals = new Map(
+    projection.turnItems.flatMap((item) =>
+      item.type === "todo_list" ? [[item.planId, item.ordinal] as const] : [],
+    ),
+  );
+  const runOrdinal = (runId: RunId | null) =>
+    runId === null ? -1 : (runOrdinals.get(runId) ?? -1);
+  const newest = projection.plans
+    .flatMap((plan) => (plan.kind === "todo_list" && plan.status !== "superseded" ? [plan] : []))
+    .toSorted(
+      (left, right) =>
+        runOrdinal(right.runId) - runOrdinal(left.runId) ||
+        (itemOrdinals.get(right.id) ?? -1) - (itemOrdinals.get(left.id) ?? -1),
+    )[0];
+  if (newest === undefined) return null;
+  const count = (status: (typeof newest.steps)[number]["status"]) =>
+    newest.steps.filter((step) => step.status === status).length;
+  return {
+    runId: newest.reportedByRunId ?? newest.runId,
+    done: count("completed"),
+    running: count("running"),
+    total: newest.steps.length,
   };
 }
 
@@ -2758,6 +2814,10 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
+  const taskProgress = taskProgressOf(newestTaskListOf(projection), {
+    id: latestRun?.id ?? null,
+    status: latestRun?.status ?? "idle",
+  });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -2858,6 +2918,7 @@ export function threadShellFromProjection(
         ? null
         : { text: latestAssistantMessage.text, at: latestAssistantMessage.updatedAt },
     ),
+    ...(taskProgress === null ? {} : { taskProgress }),
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
     hasActionableProposedPlan: projection.plans.some(
@@ -3057,6 +3118,7 @@ type ShellThreadState = {
   readonly usageLimitResetAt: OrchestrationV2ThreadShell["usageLimitResetAt"];
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestReport: OrchestrationV2ThreadReport | null;
+  readonly taskProgress: OrchestrationV2TaskProgress | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
@@ -3162,6 +3224,7 @@ function shellFromState(input: {
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
     latestVisibleMessage: null,
     latestReport: input.state.latestReport,
+    ...(input.state.taskProgress === null ? {} : { taskProgress: input.state.taskProgress }),
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
@@ -13819,6 +13882,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       LIMIT 1
                     )`
               } AS latest_assistant_json,
+              ${
+                awarenessOnly
+                  ? sql`NULL`
+                  : sql`(
+                      SELECT json_object(
+                        'runId', COALESCE(json_extract(list.payload_json, '$.reportedByRunId'), list.run_id),
+                        'done', (SELECT COUNT(*) FROM json_each(list.payload_json, '$.steps') step
+                          WHERE json_extract(step.value, '$.status') = 'completed'),
+                        'running', (SELECT COUNT(*) FROM json_each(list.payload_json, '$.steps') step
+                          WHERE json_extract(step.value, '$.status') = 'running'),
+                        'total', json_array_length(list.payload_json, '$.steps')
+                      )
+                      FROM orchestration_v2_projection_plans list
+                      WHERE list.thread_id = t.thread_id
+                        AND list.kind = 'todo_list' AND list.status <> 'superseded'
+                        AND json_valid(list.payload_json)
+                      -- Plan ids are random, so the order of their first write says which is newest.
+                      ORDER BY list.rowid DESC
+                      LIMIT 1
+                    )`
+              } AS newest_task_list_json,
               EXISTS (
                 SELECT 1
                 FROM orchestration_v2_projection_plans plan
@@ -14665,6 +14749,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.latest_assistant_json === null
               ? null
               : Option.getOrNull(decodeLatestAssistant(row.latest_assistant_json)),
+          ),
+          taskProgress: taskProgressOf(
+            row.newest_task_list_json === null
+              ? null
+              : Option.getOrNull(decodeNewestTaskList(row.newest_task_list_json)),
+            { id: latestRunId, status: latestRunStatus },
           ),
           latestUserMessageAt:
             row.latest_user_message_at === null

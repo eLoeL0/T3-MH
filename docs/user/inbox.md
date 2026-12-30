@@ -17,7 +17,8 @@ threads.
 
 Each row has two lines: the thread title, then what the agent did or wants from
 you. A thread stays in Needs you until you mark it done, the same way an
-unsettled thread stays in the sidebar. Urgent threads sit above the rest under
+unsettled thread stays in the sidebar. A thread on the
+[Coordinator](./coordinator.md) map asks you there instead. Urgent threads sit above the rest under
 their own heading.
 
 ## File tasks

@@ -120,6 +120,19 @@ describe("subagent shell events", () => {
         parentEvent("plan.updated", { kind: "todo_list" }),
         subagents,
       ),
+    ).toBe(true);
+    expect(
+      shouldPublishShellApplicationEvent(
+        {
+          sequence: 1,
+          event: {
+            threadId: ThreadId.make("child"),
+            type: "plan.updated",
+            payload: { kind: "todo_list" },
+          },
+        } as ApplicationStoredEvent,
+        subagents,
+      ),
     ).toBe(false);
     expect(
       shouldPublishShellApplicationEvent(
@@ -938,6 +951,18 @@ describe("skipUnchangedThreadShells", () => {
         updated(5, shell("a", { updatedAt: at(400) })),
       ]);
       expect(sent).toEqual([1, 2, 4, 5]);
+    }),
+  );
+
+  it.effect("sends a changed task count and skips a change that only words a task", () =>
+    Effect.gen(function* () {
+      const progress = (done: number) => ({ taskProgress: { done, running: 1, total: 5 } });
+      const sent = yield* run([
+        updated(1, shell("a", { updatedAt: at(0), ...progress(1) })),
+        updated(2, shell("a", { updatedAt: at(100), ...progress(1) })),
+        updated(3, shell("a", { updatedAt: at(200), ...progress(2) })),
+      ]);
+      expect(sent).toEqual([1, 3]);
     }),
   );
 });

@@ -81,6 +81,7 @@ vi.mock(import("./useInboxView"), async () => {
       );
       return { ...view, needsYou: view.needsYou.filter((row) => !held.has(row.key)) };
     },
+    useAllInboxView: () => mocks.view,
   };
 });
 vi.mock(import("../../state/entities"), async (original) => ({

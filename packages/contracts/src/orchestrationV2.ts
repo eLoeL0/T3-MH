@@ -2960,6 +2960,13 @@ export const OrchestrationV2ThreadReport = Schema.Struct({
 });
 export type OrchestrationV2ThreadReport = typeof OrchestrationV2ThreadReport.Type;
 
+export const OrchestrationV2TaskProgress = Schema.Struct({
+  done: NonNegativeInt,
+  running: NonNegativeInt,
+  total: NonNegativeInt,
+});
+export type OrchestrationV2TaskProgress = typeof OrchestrationV2TaskProgress.Type;
+
 export const OrchestrationV2ThreadShell = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -3017,6 +3024,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   /** Absent from older servers. */
   latestReport: Schema.optional(Schema.NullOr(OrchestrationV2ThreadReport)),
+  /** The todo list of the latest run. Absent without one, or from older servers. */
+  taskProgress: Schema.optional(Schema.NullOr(OrchestrationV2TaskProgress)),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
   latestUserAuthoredMessageAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3132,6 +3141,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestReport: OrchestrationV2ThreadShell.fields.latestReport,
+  taskProgress: OrchestrationV2ThreadShell.fields.taskProgress,
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
   latestUserAuthoredMessageAt: OrchestrationV2ThreadShell.fields.latestUserAuthoredMessageAt,
   hasActionableProposedPlan: Schema.optionalKey(

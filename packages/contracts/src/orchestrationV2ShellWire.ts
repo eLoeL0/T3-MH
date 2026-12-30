@@ -99,6 +99,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   pendingGuestMessageCount: { default: 0 },
   latestVisibleMessage: "null",
   latestReport: "keep",
+  taskProgress: "keep",
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",
   hasActionableProposedPlan: { default: false },

@@ -4,7 +4,11 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { act, render } from "../../../test/render";
-import { THREAD_CONTEXT_DROP_EVENT, useThreadContextDrop } from "./threadContextDrag";
+import {
+  dropThreadContext,
+  threadContextDropTargetProps,
+  useThreadContextDrop,
+} from "./threadContextDrag";
 
 const ENVIRONMENT_ID = "environment-local" as EnvironmentId;
 
@@ -13,39 +17,53 @@ const ENVIRONMENT_ID = "environment-local" as EnvironmentId;
 const ComposerDropTarget = memo(function ComposerDropTarget({
   draftKey,
   drafts,
+  points,
 }: {
   draftKey: string;
   drafts: Map<string, Array<ThreadId>>;
+  points: Array<{ x: number; y: number }>;
 }) {
   const targetRef = useRef<HTMLDivElement | null>(null);
-  useThreadContextDrop(targetRef, ENVIRONMENT_ID, draftKey, (refs, isActive) => {
+  useThreadContextDrop(targetRef, ENVIRONMENT_ID, draftKey, (refs, isActive, point) => {
     if (!isActive()) return;
+    points.push(point);
     drafts.get(draftKey)?.push(...refs.map((ref) => ref.threadId));
   });
-  return <div data-drop-target ref={targetRef} />;
+  return (
+    <div
+      ref={targetRef}
+      style={{ position: "fixed", inset: 0 }}
+      {...threadContextDropTargetProps()}
+    />
+  );
 });
 
 describe("useThreadContextDrop", () => {
-  it("drops into the last rendered thread's draft when the memoized target is reused", async () => {
+  it("drops where the pointer let go, into the last rendered thread's draft", async () => {
     const drafts = new Map<string, Array<ThreadId>>([
       ["thread-a", []],
       ["thread-b", []],
     ]);
 
-    await using screen = await render(<ComposerDropTarget draftKey="thread-a" drafts={drafts} />);
-    await screen.rerender(<ComposerDropTarget draftKey="thread-b" drafts={drafts} />);
+    const points: Array<{ x: number; y: number }> = [];
+
+    await using screen = await render(
+      <ComposerDropTarget draftKey="thread-a" drafts={drafts} points={points} />,
+    );
+    await screen.rerender(
+      <ComposerDropTarget draftKey="thread-b" drafts={drafts} points={points} />,
+    );
 
     const dropped: ScopedThreadRef = {
       environmentId: ENVIRONMENT_ID,
       threadId: "thread-dropped" as ThreadId,
     };
-    const target = screen.container.querySelector("[data-drop-target]");
-    expect(target).not.toBeNull();
     await act(() => {
-      target!.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: [dropped] }));
+      expect(dropThreadContext({ x: 40, y: 60 }, [dropped])).toBe(true);
     });
 
     expect(drafts.get("thread-b")).toEqual(["thread-dropped"]);
     expect(drafts.get("thread-a")).toEqual([]);
+    expect(points).toEqual([{ x: 40, y: 60 }]);
   });
 });

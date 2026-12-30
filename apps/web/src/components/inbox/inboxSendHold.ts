@@ -53,6 +53,16 @@ function markSending(key: string, sending: boolean) {
   else sendingKeys.delete(key);
 }
 
+/** Keeps the row `key` in `useHeldInboxKeys()` until the server has answered. */
+export function whileInboxSends<T>(key: string, sending: Promise<T>): Promise<T> {
+  markSending(key, true);
+  publish();
+  return sending.finally(() => {
+    markSending(key, false);
+    publish();
+  });
+}
+
 /** The free corner under the card's side panel, when the deck shows one. */
 function inboxToastCorner(): HTMLElement | null {
   const anchor = document.querySelector<HTMLElement>("[data-inbox-toast-corner]");
@@ -93,12 +103,7 @@ export function holdInboxSend(input: {
         });
   const timer = setTimeout(() => {
     if (entry === null || !release(entry)) return;
-    markSending(input.key, true);
-    publish();
-    void input.send().finally(() => {
-      markSending(input.key, false);
-      publish();
-    });
+    void whileInboxSends(input.key, input.send());
   }, INBOX_SEND_HOLD_MS);
   entry = { key: input.key, timer, toastId, toasts, onUndo: input.onUndo };
   heldSends.push(entry);

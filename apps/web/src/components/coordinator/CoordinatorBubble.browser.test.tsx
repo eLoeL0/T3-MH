@@ -1,0 +1,568 @@
+import {
+  EventId,
+  NodeId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import {
+  dispatchedCommands,
+  ENVIRONMENT_ID,
+  type FakeDriver,
+  type FakeThread,
+  installFakeEnvironment,
+  pushThreadEvent,
+  rejectPendingCommand,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { act, fakeTimers, render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { makeThreadFixture } from "../../test-fixtures";
+import { cancelLatestInboxSend, useHeldInboxKeys } from "../inbox/inboxSendHold";
+import { toastManager } from "../ui/toast";
+import { CoordinatorBubble } from "./CoordinatorBubble";
+import { useCoordinatorUi } from "./coordinatorUi";
+import { type MapMood, type MapSession, nextQuestion } from "./mapModel";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
+vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    original<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+const keyOf = (thread: FakeThread) => `${ENVIRONMENT_ID}:${thread.id}`;
+
+/** A thread whose last message is this report. */
+function reporting(name: string, text: string): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  return {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.type === "assistant_message" ? { ...item, text } : item,
+    ),
+  };
+}
+
+const asking = (name: string, question: string) =>
+  reporting(
+    name,
+    `**${question}**\n\nEvery night we copy data.\n\n## Options\n1. Yes, rent it (recommended)\n2. Leave it out`,
+  );
+
+/** A thread that waits for a permission to run `command`. */
+function permissionThread(name: string, command: string): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const requestId = RuntimeRequestId.make(`${name}-request`);
+  const nodeId = NodeId.make(`${name}-node`);
+  const last = thread.items.at(-1)!;
+  return {
+    ...thread,
+    items: [
+      ...thread.items,
+      {
+        ...last,
+        id: `${name}-approval`,
+        nodeId,
+        ordinal: last.ordinal + 1,
+        type: "approval_request",
+        requestId,
+        requestKind: "command",
+        prompt: command,
+      } as unknown as OrchestrationV2TurnItem,
+    ],
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "command",
+        status: "pending",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("provider-session"),
+        },
+        createdAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+        resolvedAt: null,
+      },
+    ],
+  };
+}
+
+function session(fake: FakeThread, mood: MapMood = "ask"): MapSession {
+  const permission = fake.runtimeRequests !== undefined;
+  const thread = makeThreadFixture({
+    environmentId: ENVIRONMENT_ID,
+    id: ThreadId.make(fake.id),
+    title: fake.title,
+    hasPendingApprovals: permission,
+  });
+  const key = keyOf(fake);
+  const isAsking = mood === "ask";
+  return {
+    key,
+    ref: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+    projectKey: "project",
+    projectTitle: "render",
+    title: thread.title,
+    mood,
+    permission: isAsking && permission,
+    label: isAsking ? "Needs you" : "Working",
+    since: null,
+    wakesAt: null,
+    wakeMessage: null,
+    woke: false,
+    progress: null,
+    summary: "",
+    row: {
+      key,
+      thread,
+      tab: isAsking ? "needs-you" : "in-progress",
+      reason: isAsking ? (permission ? "approval" : "completed") : null,
+      activity: isAsking ? null : "working",
+      urgent: false,
+      score: 0,
+      unread: false,
+      filed: false,
+      queuePosition: null,
+      summary: "",
+    },
+    thread,
+    subs: [],
+    sites: [],
+  };
+}
+
+function Map(props: { readonly sessions: ReadonlyArray<MapSession> }) {
+  const open = useCoordinatorUi((state) => state.open);
+  return (
+    <AppAtomRegistryProvider>
+      <div className="relative h-150">
+        {open === null ? (
+          <p>No bubble</p>
+        ) : (
+          <CoordinatorBubble
+            key={open}
+            open={open}
+            sessions={props.sessions}
+            onSize={() => undefined}
+          />
+        )}
+      </div>
+    </AppAtomRegistryProvider>
+  );
+}
+
+/** The answers that the server does not have yet. Their questions stay out of the line. */
+function OnTheWay() {
+  return <p>On the way: {useHeldInboxKeys().size}</p>;
+}
+
+const show = (key: string | null) => act(() => useCoordinatorUi.setState({ open: key }));
+const question = (name: string) => page.getByRole("heading", { name });
+const sentTexts = () =>
+  dispatchedCommands().flatMap((command) =>
+    command.type === "message.dispatch" ? [command.text.split("\n\n[")[0]] : [],
+  );
+
+/** Resets the shared store. The clock stands still until the test moves it. */
+function setup(open: FakeThread) {
+  useCoordinatorUi.setState({
+    open: keyOf(open),
+    about: false,
+    later: [],
+    words: {},
+    answeredAt: null,
+    carry: null,
+  });
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  let at = 0;
+  return {
+    /** The time in which a question can be read. */
+    read: () => void now.mockReturnValue((at += 700)),
+    [Symbol.dispose]: () => now.mockRestore(),
+  };
+}
+
+describe("the bubble of a question", () => {
+  it("sends the pressed option once, and a fast second key does not answer the next question", async () => {
+    const first = asking("pick-a", "Rent a server?");
+    const second = asking("pick-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using _clock = setup(first);
+    await using _screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await expect.element(page.getByText("Every night we copy data.")).toBeVisible();
+    await expect.element(page.getByText("1 of 2")).toBeVisible();
+
+    // Pressed before anybody could read it.
+    await userEvent.keyboard("2");
+    expect(cancelLatestInboxSend()).toBeNull();
+
+    // Its clock starts at 0 too.
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("22");
+    await act(() => vi.advanceTimersByTimeAsync(220));
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(useCoordinatorUi.getState().answeredAt).not.toBeNull();
+
+    await show(keyOf(second));
+    await expect.element(question("Delete the files?")).toBeVisible();
+    await userEvent.keyboard("1");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["Option 2: Leave it out"]));
+    expect(cancelLatestInboxSend()).toBeNull();
+  });
+
+  it("sends own words, and Undo opens the question again with them", async () => {
+    const thread = asking("words-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+
+    await userEvent.keyboard("r");
+    // A number in the field is a word, and Esc leaves the field but not the words.
+    await userEvent.keyboard("2 servers{Escape}");
+    const field = page.getByRole("textbox", { name: "Answer in your own words" });
+    await expect.element(field).toHaveValue("2 servers");
+    await expect.element(field).not.toHaveFocus();
+    await userEvent.keyboard("r{Enter}");
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+
+    await act(() => cancelLatestInboxSend());
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await expect.element(field).toHaveValue("2 servers");
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it("sends the decision on a permission, and says so when it did not arrive", async () => {
+    const thread = permissionThread("allow-a", "rm -rf ./old-test-files");
+    using _environment = installFakeEnvironment([thread]);
+    using clock = setup(thread);
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    await using _screen = await render(
+      <>
+        <Map sessions={[session(thread)]} />
+        <OnTheWay />
+      </>,
+    );
+    await expect.element(page.getByText("rm -rf ./old-test-files")).toBeVisible();
+    await expect.element(page.getByText("Recommended")).not.toBeInTheDocument();
+    clock.read();
+
+    await userEvent.keyboard("3");
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(dispatchedCommands()).toMatchObject([
+      { type: "runtime-request.respond", requestId: "allow-a-request", decision: "decline" },
+    ]);
+    // A slow server must not bring the answered question back.
+    await expect.element(page.getByText("On the way: 1")).toBeVisible();
+    await rejectPendingCommand("The session is gone");
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })),
+    );
+    await expect.element(page.getByText("On the way: 0")).toBeVisible();
+  });
+
+  it("asks with the words that stand with the options, and keeps the rest under More", async () => {
+    const thread = reporting(
+      "words-b",
+      "**SHOP > SERVER > READY TO RENT**\n\n---\n\n**The new server is ready.**\n\n## Options\n\nThe old one is **full**.\n\n**Rent the new one?**\n\n1. Rent it: It costs 40 € a month. (recommended)\n2. Leave it out",
+    );
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent the new one?")).toBeVisible();
+    await expect.element(page.getByText("The old one is full.")).toBeVisible();
+    await expect.element(page.getByText("It costs 40 € a month.", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("SHOP > SERVER")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("o");
+    await expect.element(page.getByText("SHOP > SERVER > READY TO RENT")).toBeVisible();
+    await expect.element(page.getByText("The new server is ready.")).toBeVisible();
+
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("1");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() =>
+      expect(sentTexts()).toEqual(["Option 1: Rent it: It costs 40 € a month."]),
+    );
+  });
+
+  it("goes on without sending when the question was answered elsewhere, then closes", async () => {
+    const first = asking("else-a", "Rent a server?");
+    const second = asking("else-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using _clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+
+    await screen.rerender(<Map sessions={[session(first, "working"), session(second)]} />);
+    await expect.element(question("Delete the files?")).toBeVisible();
+    // Its session left the map.
+    await screen.rerender(<Map sessions={[session(first, "working")]} />);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(cancelLatestInboxSend()).toBeNull();
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it("keeps own words with their session when its question is answered elsewhere", async () => {
+    const first = asking("cut-a", "Rent a server?");
+    const second = asking("cut-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("rtake ");
+    await screen.rerender(<Map sessions={[session(first, "working"), session(second)]} />);
+    clock.read();
+    await userEvent.keyboard("2 of them");
+    const field = page.getByRole("textbox", { name: "Answer in your own words" });
+    await expect.element(field).toHaveValue("take 2 of them");
+    await expect.element(page.getByText(/does not wait for an answer any more/)).toBeVisible();
+    await expect.element(question("Delete the files?")).not.toBeInTheDocument();
+
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(5_000);
+    await userEvent.keyboard("{Enter}");
+    await expect.element(field).toHaveValue("");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["take 2 of them"]));
+    expect(dispatchedCommands()).toMatchObject([{ threadId: "cut-a" }]);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+  });
+
+  it("opens no other question while the user writes to a session that leaves the map", async () => {
+    const first = asking("gone-a", "Rent a server?");
+    const second = asking("gone-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("r");
+    await screen.rerender(<Map sessions={[session(second)]} />);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+  });
+
+  it("gives the second permission of a session its own time to be read", async () => {
+    const first = permissionThread("two-a", "ls ./docs");
+    const extra = permissionThread("two-b", "rm -rf ./everything");
+    const [request] = first.runtimeRequests!;
+    const last = first.items.at(-1)!;
+    const both: FakeThread = {
+      ...first,
+      items: [
+        ...first.items,
+        { ...extra.items.at(-1)!, threadId: last.threadId, ordinal: last.ordinal + 1 },
+      ],
+      runtimeRequests: [request!, ...extra.runtimeRequests!],
+    };
+    using _environment = installFakeEnvironment([both], { acceptCommands: true });
+    using clock = setup(both);
+    await using _screen = await render(<Map sessions={[session(both)]} />);
+    await expect.element(page.getByText("ls ./docs")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("{ArrowDown}");
+
+    const resolvedAt = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+    await act(() =>
+      pushThreadEvent({
+        id: EventId.make("two-a-answered"),
+        type: "runtime-request.updated",
+        threadId: ThreadId.make("two-a"),
+        occurredAt: resolvedAt,
+        payload: { ...request!, status: "resolved", resolvedAt },
+      }),
+    );
+    await expect.element(page.getByText("rm -rf ./everything")).toBeVisible();
+    // Meant for the first command: nobody can have read the second one yet.
+    await userEvent.keyboard("1");
+    expect(dispatchedCommands()).toEqual([]);
+    clock.read();
+    await userEvent.keyboard("{Enter}");
+    expect(dispatchedCommands()).toEqual([]);
+    await userEvent.keyboard("3");
+    expect(dispatchedCommands()).toMatchObject([
+      { type: "runtime-request.respond", requestId: "two-b-request", decision: "decline" },
+    ]);
+  });
+
+  it("puts a question off with L and shows the next one, and Its work leads there and back", async () => {
+    const first = asking("later-a", "Rent a server?");
+    const second = asking("later-b", "Delete the files?");
+    using _environment = installFakeEnvironment([first, second], { acceptCommands: true });
+    using _clock = setup(first);
+    await using screen = await render(<Map sessions={[session(first), session(second)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await userEvent.keyboard("l");
+    await expect.element(question("Delete the files?")).toBeVisible();
+    const { later } = useCoordinatorUi.getState();
+    expect(nextQuestion([session(first)], later)).toBeNull();
+    // Its next question was not put off.
+    const again = { ...session(first), since: "2026-03-17T21:00:00.000Z" };
+    expect(nextQuestion([again], later)).toBe(keyOf(first));
+
+    await userEvent.click(page.getByRole("button", { name: "Its work" }));
+    await expect.element(question("Thread later-b")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Back to the question" }));
+    await expect.element(question("Delete the files?")).toBeVisible();
+
+    await screen.rerender(<Map sessions={[session(second)]} />);
+    await userEvent.keyboard("l");
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(dispatchedCommands()).toEqual([]);
+  });
+});
+
+describe("snooze and alarm", () => {
+  const commandsOf = (type: string) =>
+    dispatchedCommands().filter((command) => command.type === type);
+
+  it("snoozes with S and a preset, and keeps the other keys away from the question", async () => {
+    const thread = asking("sleep-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("s");
+    const forever = page.getByRole("menuitem", { name: "Indefinitely" });
+    await expect.element(forever).toBeVisible();
+    await userEvent.keyboard("2");
+    expect(cancelLatestInboxSend()).toBeNull();
+
+    await userEvent.click(forever);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(useCoordinatorUi.getState().answeredAt).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toMatchObject([
+        { type: "thread.snooze", threadId: "sleep-a", snoozedUntil: INDEFINITE_SNOOZE_UNTIL },
+      ]),
+    );
+  });
+
+  it("does not snooze a permission, and says why", async () => {
+    const thread = permissionThread("sleep-b", "rm -rf ./old-test-files");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    const snooze = page.getByRole("button", { name: "Snooze" });
+    await expect.element(snooze).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("s");
+    await userEvent.hover(snooze);
+    await expect.element(page.getByText("Answer the request first.")).toBeVisible();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it("sends own words later as an alarm, and forgets the draft", async () => {
+    const thread = asking("alarm-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Set alarm" })).not.toBeInTheDocument();
+    await userEvent.keyboard("rAsk me again");
+    await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(useCoordinatorUi.getState().answeredAt).not.toBeNull();
+    expect(dispatchedCommands()).toMatchObject([
+      { type: "thread.snooze", threadId: "alarm-a", wakeMessage: "Ask me again" },
+    ]);
+
+    await show(keyOf(thread));
+    await expect
+      .element(page.getByRole("textbox", { name: "Answer in your own words" }))
+      .toHaveValue("");
+  });
+
+  it("sets an alarm from the session part", async () => {
+    const thread = asking("alarm-b", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ about: true });
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
+    await userEvent.type(
+      page.getByRole("textbox", { name: "Message to send when it wakes" }),
+      "Look at the prices",
+    );
+    await userEvent.click(
+      page.getByRole("group", { name: "Alarm" }).getByRole("button", { name: "Set alarm" }),
+    );
+    await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toMatchObject([
+        { type: "thread.snooze", threadId: "alarm-b", wakeMessage: "Look at the prices" },
+      ]),
+    );
+  });
+
+  it("wakes a sleeping session, and says so when it did not work", async () => {
+    const thread = asking("wake-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ about: true });
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const asleep: MapSession = {
+      ...session(thread, "idle"),
+      label: "Snoozed",
+      wakesAt: INDEFINITE_SNOOZE_UNTIL,
+    };
+    await using _screen = await render(<Map sessions={[asleep]} />);
+    await expect.element(page.getByRole("button", { name: "Snooze" })).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Wake now" }));
+    await vi.waitFor(() => expect(commandsOf("thread.unsnooze")).toHaveLength(1));
+    await rejectPendingCommand("The server is busy");
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })),
+    );
+  });
+
+  it("marks a woken session as seen when it opens", async () => {
+    const thread: FakeThread = { ...asking("woke-a", "Rent a server?"), woke: true };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ open: null });
+    const base = session(thread, "done");
+    const snoozed = {
+      snoozedAt: "2026-03-17T19:12:28.000Z",
+      snoozedUntil: "2026-03-17T20:12:28.000Z",
+    };
+    const woken: MapSession = {
+      ...base,
+      label: "Woke",
+      woke: true,
+      thread: { ...base.thread, ...snoozed },
+    };
+    await using _screen = await render(<Map sessions={[woken]} />);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(commandsOf("thread.visit")).toEqual([]);
+    await show(keyOf(thread));
+    await vi.waitFor(() =>
+      expect(commandsOf("thread.visit")).toMatchObject([
+        { threadId: "woke-a", visitedAt: snoozed.snoozedUntil },
+      ]),
+    );
+  });
+});

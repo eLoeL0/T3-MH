@@ -664,6 +664,7 @@ describe("parseAgentReport", () => {
         { number: 1, text: "Ship it", cost: null, recommended: true },
         { number: 2, text: "Change the error text first", cost: null, recommended: false },
       ],
+      ask: null,
     });
   });
 

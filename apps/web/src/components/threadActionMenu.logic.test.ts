@@ -114,4 +114,17 @@ describe("buildSidebarThreadMenuItems", () => {
       "delete",
     ]);
   });
+
+  it.each([
+    [undefined, null],
+    [false, "Give it to the coordinator"],
+    [true, "Take it back from the coordinator"],
+  ])("offers the coordinator's map only where there is one (on the map: %s)", (state, label) => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      confirmsDelete: true,
+      ...(state === undefined ? {} : { onCoordinatorMap: state }),
+    });
+    expect(items.find((item) => item.id === "coordinator")?.label ?? null).toBe(label);
+  });
 });
