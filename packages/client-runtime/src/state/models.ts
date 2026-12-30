@@ -16,6 +16,7 @@ import type {
   OrchestrationV2ProviderGoal,
   OrchestrationV2RunStatus,
   OrchestrationV2ProviderFailureClass,
+  OrchestrationV2TaskProgress,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -246,6 +247,8 @@ export interface EnvironmentThreadShell {
     readonly waitsOnWork?: true;
     readonly at: string;
   } | null;
+  /** The todo list of the latest run. */
+  readonly taskProgress?: OrchestrationV2TaskProgress | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
   readonly pendingUserInputAt?: string | null;
@@ -458,6 +461,7 @@ export function presentThreadShell(
             ...(thread.latestReport.waitsOnWork === true ? { waitsOnWork: true as const } : {}),
             at: iso(thread.latestReport.at),
           },
+    ...(thread.taskProgress == null ? {} : { taskProgress: thread.taskProgress }),
     hasPendingApprovals:
       thread.pendingRuntimeRequest !== null &&
       thread.pendingRuntimeRequest.kind !== "user_input" &&
