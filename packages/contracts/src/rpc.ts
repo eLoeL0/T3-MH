@@ -507,6 +507,7 @@ import {
   HomeWidgetListInput,
   HomeWidgetListResult,
 } from "./homeWidget.ts";
+import { CoordinatorMap, CoordinatorMapChange, CoordinatorMapError } from "./coordinatorMap.ts";
 import {
   SecretRequestAnswerInput,
   SecretRequestError,
@@ -727,6 +728,8 @@ export const WS_METHODS = {
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
+  coordinatorMapSubscribe: "coordinatorMap.subscribe",
+  coordinatorMapChange: "coordinatorMap.change",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2727,6 +2730,19 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const WsCoordinatorMapSubscribeRpc = Rpc.make(WS_METHODS.coordinatorMapSubscribe, {
+  payload: Schema.Struct({}),
+  success: CoordinatorMap,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsCoordinatorMapChangeRpc = Rpc.make(WS_METHODS.coordinatorMapChange, {
+  payload: CoordinatorMapChange,
+  success: CoordinatorMap,
+  error: Schema.Union([CoordinatorMapError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2919,6 +2935,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,
+  WsCoordinatorMapSubscribeRpc,
+  WsCoordinatorMapChangeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
