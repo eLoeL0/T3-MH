@@ -27,6 +27,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
 import { Route as ChatInboxRouteImport } from './routes/_chat.inbox'
+import { Route as ChatCoordinatorRouteImport } from './routes/_chat.coordinator'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -147,6 +148,11 @@ const ChatIssuesRoute = ChatIssuesRouteImport.update({
 const ChatInboxRoute = ChatInboxRouteImport.update({
   id: '/inbox',
   path: '/inbox',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatCoordinatorRoute = ChatCoordinatorRouteImport.update({
+  id: '/coordinator',
+  path: '/coordinator',
   getParentRoute: () => ChatRoute,
 } as any)
 const ThreadsEnvironmentIdThreadIdRoute =
@@ -328,6 +334,7 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/coordinator': typeof ChatCoordinatorRoute
   '/inbox': typeof ChatInboxRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -378,6 +385,7 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/coordinator': typeof ChatCoordinatorRoute
   '/inbox': typeof ChatInboxRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
@@ -431,6 +439,7 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
+  '/_chat/coordinator': typeof ChatCoordinatorRoute
   '/_chat/inbox': typeof ChatInboxRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
@@ -485,6 +494,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/coordinator'
     | '/inbox'
     | '/issues'
     | '/new'
@@ -535,6 +545,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/coordinator'
     | '/inbox'
     | '/issues'
     | '/new'
@@ -587,6 +598,7 @@ export interface FileRouteTypes {
     | '/pair'
     | '/welcome'
     | '/wrapped'
+    | '/_chat/coordinator'
     | '/_chat/inbox'
     | '/_chat/issues'
     | '/_chat/new'
@@ -770,6 +782,13 @@ declare module '@tanstack/react-router' {
       path: '/inbox'
       fullPath: '/inbox'
       preLoaderRoute: typeof ChatInboxRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/coordinator': {
+      id: '/_chat/coordinator'
+      path: '/coordinator'
+      fullPath: '/coordinator'
+      preLoaderRoute: typeof ChatCoordinatorRouteImport
       parentRoute: typeof ChatRoute
     }
     '/threads/$environmentId/$threadId': {
@@ -1066,6 +1085,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 )
 
 interface ChatRouteChildren {
+  ChatCoordinatorRoute: typeof ChatCoordinatorRoute
   ChatInboxRoute: typeof ChatInboxRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
@@ -1081,6 +1101,7 @@ interface ChatRouteChildren {
 }
 
 const ChatRouteChildren: ChatRouteChildren = {
+  ChatCoordinatorRoute: ChatCoordinatorRoute,
   ChatInboxRoute: ChatInboxRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,

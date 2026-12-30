@@ -3,13 +3,24 @@ import { type RefObject, useEffect, useEffectEvent, useSyncExternalStore } from 
 
 import type { ThreadContextDropRef } from "./threadContextDrop.logic";
 
-export const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
+const THREAD_CONTEXT_DROP_EVENT = "t3-thread-context-drop";
 
+interface ThreadContextDrop {
+  readonly refs: ReadonlyArray<ThreadContextDropRef>;
+  readonly point: { x: number; y: number };
+}
+
+/** `environmentId` is null for a target that takes threads of every environment. */
 export function useThreadContextDrop(
   targetRef: RefObject<EventTarget | null>,
-  environmentId: EnvironmentId,
+  environmentId: EnvironmentId | null,
   targetKey: string,
-  onDrop: (refs: ReadonlyArray<ThreadContextDropRef>, isActive: () => boolean) => void,
+  onDrop: (
+    refs: ReadonlyArray<ThreadContextDropRef>,
+    isActive: () => boolean,
+    /** Where the pointer let go, in client pixels. */
+    point: { x: number; y: number },
+  ) => void,
 ) {
   const handleDrop = useEffectEvent(onDrop);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes the target element to thread-context drop events and marks old drops inactive
@@ -17,8 +28,10 @@ export function useThreadContextDrop(
     const target = targetRef.current;
     if (!target) return;
     let active = true;
-    const listener = (event: Event) =>
-      handleDrop((event as CustomEvent<ReadonlyArray<ThreadContextDropRef>>).detail, () => active);
+    const listener = (event: Event) => {
+      const { refs, point } = (event as CustomEvent<ThreadContextDrop>).detail;
+      handleDrop(refs, () => active, point);
+    };
     target.addEventListener(THREAD_CONTEXT_DROP_EVENT, listener);
     return () => {
       active = false;
@@ -97,7 +110,8 @@ export function dropThreadContext(
 ): boolean {
   const target = findDropTarget(point);
   if (!target || threads.length === 0) return false;
-  target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));
+  const detail: ThreadContextDrop = { refs: threads, point };
+  target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail }));
   return true;
 }
 

@@ -156,6 +156,7 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { CoordinatorRowButton, CoordinatorRowMark } from "./CoordinatorRowControls";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -2242,6 +2243,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {pinIndicator}
             <SessionGridMemberMarker threadKey={threadKey} />
+            <CoordinatorRowMark thread={thread} />
             <SessionAlarmMarker threadKey={threadKey} />
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2359,6 +2361,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     )}
                   >
                     <SessionGridMemberButton threadKey={threadKey} />
+                    {props.preview ? null : <CoordinatorRowButton thread={thread} />}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         open={snoozeMenuOpen}
@@ -2478,6 +2481,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   label for the wider row controls. */}
               {pinIndicator}
               <SessionGridMemberMarker threadKey={threadKey} />
+              <CoordinatorRowMark thread={thread} />
               <SessionAlarmMarker threadKey={threadKey} />
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
@@ -2541,6 +2545,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       </SharedTooltipTrigger>
                     ) : null}
                     <SessionGridMemberButton threadKey={threadKey} />
+                    {props.preview ? null : <CoordinatorRowButton thread={thread} />}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
                         open={snoozeMenuOpen}

@@ -39,6 +39,7 @@ export function isShellLessPage(pathname: string) {
 const isImporterPage = (pathname: string) => /^\/welcome\/?$/.test(pathname);
 
 let mainAppHref: string | null = null;
+let threadsHref: string | null = null;
 interface AppModalReturnLocation {
   readonly href: string;
   readonly historyIndex: number;
@@ -79,6 +80,7 @@ function dismissAppModalEntries(keys: readonly string[]) {
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   appModalReturnLocations = [];
+  threadsHref = null;
   const record = () => {
     const { pathname } = router.state.location;
     if (isShellLessPage(pathname)) return;
@@ -124,7 +126,9 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       threadTarget: resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}),
       isImporterOverAppModal: isOverAppModal && isImporterPage(pathname),
     });
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (isSidebarUtilityPage(pathname)) return;
+    mainAppHref = href;
+    if (pathname !== "/inbox" && pathname !== "/coordinator") threadsHref = href;
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -149,6 +153,12 @@ export function getAppModalReturnThreadTarget() {
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: mainAppHref ?? "/" });
+}
+
+/** Leaves the Inbox or the Coordinator for the last thread, whatever was open between. */
+export function useNavigateToThreads() {
+  const navigate = useNavigate();
+  return () => navigate({ href: threadsHref ?? "/" });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

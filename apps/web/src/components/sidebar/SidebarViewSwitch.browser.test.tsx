@@ -17,11 +17,13 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { makeThreadFixture } from "../../test-fixtures";
 import { InboxTabs } from "../inbox/InboxTabs";
-import { useInboxView } from "../inbox/useInboxView";
+import { useCoordinatorUi } from "../coordinator/coordinatorUi";
+import { useAllInboxView, useInboxView } from "../inbox/useInboxView";
 import { SidebarProvider } from "../ui/sidebar";
+import { startMainAppLocationTracking } from "./mainAppLocation";
 import { SidebarViewSwitch } from "./SidebarViewSwitch";
 
 // The socket is the only fake layer for the app tests, as in test/appScenarios.renders.tsx.
@@ -36,9 +38,64 @@ vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async
 // The real view by default; the tab tests swap in a fixed view.
 vi.mock(import("../inbox/useInboxView"), async (original) => {
   const actual = await original();
-  return { useInboxView: vi.fn(actual.useInboxView) };
+  return {
+    useInboxView: vi.fn(actual.useInboxView),
+    useAllInboxView: vi.fn(actual.useAllInboxView),
+  };
 });
 const realUseInboxView = vi.mocked(useInboxView).getMockImplementation()!;
+const realUseAllInboxView = vi.mocked(useAllInboxView).getMockImplementation()!;
+
+const coordinator = vi.hoisted(() => ({
+  supported: false,
+  keys: [] as ReadonlyArray<string>,
+  listeners: new Set<() => void>(),
+}));
+// The map lives on a server; this one serves the keys that `onMap` puts on it.
+vi.mock(import("../coordinator/useCoordinatorMap"), async () => {
+  const { useSyncExternalStore } = await import("react");
+  const useKeys = () =>
+    useSyncExternalStore(
+      (listener) => {
+        coordinator.listeners.add(listener);
+        return () => void coordinator.listeners.delete(listener);
+      },
+      () => coordinator.keys,
+    );
+  return {
+    useCoordinatorMap: () => ({
+      supported: coordinator.supported,
+      map: {
+        revision: 0,
+        members: useKeys().map((key) => ({ key, addedAt: "2026-01-01T00:00:00.000Z" })),
+        places: {},
+      },
+      change: (change) => {
+        if (change.type === "add") publishMap([...coordinator.keys, ...change.keys]);
+        if (change.type === "remove")
+          publishMap(coordinator.keys.filter((key) => !change.keys.includes(key)));
+      },
+    }),
+    useIsOnMap: (threadKey) => useKeys().includes(threadKey),
+  };
+});
+
+function publishMap(keys: ReadonlyArray<string>) {
+  coordinator.keys = keys;
+  for (const listener of coordinator.listeners) listener();
+}
+
+/** A server with a map that holds these threads, until disposed. */
+function onMap(...ids: ReadonlyArray<string>): Disposable {
+  coordinator.supported = true;
+  publishMap(ids.map((id) => `${ENVIRONMENT_ID}:${id}`));
+  return {
+    [Symbol.dispose]: () => {
+      coordinator.supported = false;
+      publishMap([]);
+    },
+  };
+}
 
 // Installed before the app starts, which discovers its environment on load.
 const THREADS = ["thread-a", "thread-b"].map((name) => threadWithHistory(name, 1));
@@ -68,8 +125,12 @@ function row(id: string, urgent = false): InboxRow {
 /** Serves a fixed view until disposed: `using _view = fixedView(...)`. */
 function fixedView(view: InboxView): Disposable {
   vi.mocked(useInboxView).mockImplementation(() => view);
+  vi.mocked(useAllInboxView).mockImplementation(() => view);
   return {
-    [Symbol.dispose]: () => void vi.mocked(useInboxView).mockImplementation(realUseInboxView),
+    [Symbol.dispose]: () => {
+      vi.mocked(useInboxView).mockImplementation(realUseInboxView);
+      vi.mocked(useAllInboxView).mockImplementation(realUseAllInboxView);
+    },
   };
 }
 
@@ -121,6 +182,7 @@ describe("SidebarViewSwitch", () => {
       </SidebarProvider>,
       { router: "/environment-a/thread-a" },
     );
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(screen.router!) };
     await expect
       .element(page.getByRole("button", { name: "Threads" }))
       .toHaveAttribute("aria-pressed", "true");
@@ -143,8 +205,50 @@ describe("SidebarViewSwitch", () => {
       </SidebarProvider>,
       { router: "/inbox" },
     );
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(screen.router!) };
     await userEvent.click(page.getByRole("button", { name: "Threads" }));
     await vi.waitFor(() => expect(screen.router!.state.location.pathname).toBe("/"));
+  });
+
+  it("goes from Threads to the Inbox to the Coordinator and back to the thread", async () => {
+    using _view = fixedView(view);
+    using _map = onMap();
+    await using screen = await render(
+      <SidebarProvider>
+        <SidebarViewSwitch />
+      </SidebarProvider>,
+      { router: "/environment-a/thread-a" },
+    );
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(screen.router!) };
+    for (const [name, path] of [
+      ["Inbox", "/inbox"],
+      ["Coordinator", "/coordinator"],
+      ["Threads", "/environment-a/thread-a"],
+    ] as const) {
+      const button = page.getByRole("button", { name });
+      await userEvent.click(button);
+      await vi.waitFor(() => expect(screen.router!.state.resolvedLocation?.pathname).toBe(path));
+      await expect.element(button).toHaveAttribute("aria-pressed", "true");
+    }
+  });
+
+  it("counts only the questions of threads on the map, and hides without one", async () => {
+    using _view = fixedView({
+      ...view,
+      needsYou: [row("a"), { ...row("b"), reason: "finished" }, row("c")],
+    });
+    const map = onMap("a", "b");
+    await using _screen = await render(
+      <SidebarProvider>
+        <SidebarViewSwitch />
+      </SidebarProvider>,
+      { router: "/inbox" },
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Coordinator" }))
+      .toHaveTextContent("Coordinator1");
+    await act(() => map[Symbol.dispose]());
+    await expect.element(page.getByRole("button", { name: "Coordinator" })).not.toBeInTheDocument();
   });
 });
 
@@ -177,5 +281,85 @@ describe("Sidebar in Inbox mode", () => {
       expect(threadRow(shown)?.querySelector("[aria-current]")).not.toBeNull(),
     );
     expect(threadRow(THREADS[0]!.id)?.querySelector("[aria-current]") ?? null).toBeNull();
+  });
+
+  it("lights up the row of the card that is open on the map", async () => {
+    using _map = onMap();
+    using _open = {
+      [Symbol.dispose]: () => useCoordinatorUi.setState({ open: null }),
+    };
+    const shown = THREADS[0]!.id;
+    const { screen } = await mountApp("/coordinator");
+    await using _app = screen;
+    await vi.waitFor(() => expect(threadRow(shown)).not.toBeNull());
+    expect(threadRow(shown)?.querySelector("[aria-current]") ?? null).toBeNull();
+    await act(() => useCoordinatorUi.setState({ open: `${ENVIRONMENT_ID}:${shown}` }));
+    await vi.waitFor(() =>
+      expect(threadRow(shown)?.querySelector("[aria-current]")).not.toBeNull(),
+    );
+  });
+
+  it("gives a thread to the coordinator, and Needs you leaves it out until it comes back", async () => {
+    using _map = onMap();
+    const { screen } = await mountApp("/inbox");
+    await using _app = screen;
+    await expect.element(tabButton("needs-you")).toHaveTextContent("Needs you2");
+    const id = THREADS[0]!.id;
+    const give = threadRow(id)!.querySelector<HTMLButtonElement>(
+      '[aria-label="Give it to the coordinator"]',
+    )!;
+    await act(() => give.click());
+    await expect.element(tabButton("needs-you")).toHaveTextContent("Needs you1");
+    expect(threadRow(id)?.querySelector('[aria-label="With the coordinator"]')).not.toBeNull();
+    // It finished without a question, so the coordinator holds nothing that waits.
+    expect(document.body.textContent).not.toContain("with the coordinator.");
+
+    await act(() => publishMap([]));
+    await expect.element(tabButton("needs-you")).toHaveTextContent("Needs you2");
+  });
+
+  it("the Inbox says how many questions are with the coordinator, also when it is empty", async () => {
+    using _map = onMap("a", "b");
+    vi.mocked(useAllInboxView).mockImplementation(() => ({
+      needsYou: [row("a"), row("b"), row("c")],
+      inProgress: [],
+      later: [],
+      done: [],
+    }));
+    vi.mocked(useInboxView).mockImplementation(() => ({
+      needsYou: [],
+      inProgress: [],
+      later: [],
+      done: [],
+    }));
+    using _view = {
+      [Symbol.dispose]: () => {
+        vi.mocked(useInboxView).mockImplementation(realUseInboxView);
+        vi.mocked(useAllInboxView).mockImplementation(realUseAllInboxView);
+      },
+    };
+    const { screen, router } = await mountApp("/inbox");
+    await using _app = screen;
+    await expect
+      .element(page.getByText("2 more questions are with the coordinator."))
+      .toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Go there" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/coordinator"));
+  });
+
+  it("shows where to let go only while a card of the map is in the hand", async () => {
+    using _map = onMap();
+    using _carry = { [Symbol.dispose]: () => useCoordinatorUi.setState({ carry: null }) };
+    const { screen } = await mountApp("/coordinator");
+    await using _app = screen;
+    await vi.waitFor(() =>
+      expect(document.querySelector("[data-coordinator-return]")).not.toBeNull(),
+    );
+    const carry = { key: `${ENVIRONMENT_ID}:thread-a`, x: 0, y: 0, over: false };
+    expect(document.body.textContent).not.toContain("to take it back");
+    await act(() => useCoordinatorUi.setState({ carry }));
+    await expect.element(page.getByText("Drop here to take it back")).toBeVisible();
+    await act(() => useCoordinatorUi.setState({ carry: { ...carry, over: true } }));
+    await expect.element(page.getByText("Let go to take it back")).toBeVisible();
   });
 });

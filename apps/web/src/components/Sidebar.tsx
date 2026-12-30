@@ -98,7 +98,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useStore } from "zustand";
-import { type HistoryState, useMatches, useRouter, useLocation } from "@tanstack/react-router";
+import { type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
 
 import {
   isAtomCommandInterrupted,
@@ -121,6 +121,9 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { useSidebarRowThreadRef } from "./sidebar/useSidebarRowThreadRef";
+import { canGoOnMap } from "./sidebar/coordinatorRow.logic";
+import { useCoordinatorMap } from "./coordinator/useCoordinatorMap";
 import {
   pickableProjectGroups,
   projectDisplayNamesByKey,
@@ -332,7 +335,6 @@ import {
   SidebarDividersSchema,
 } from "./sidebar/sidebarDividers";
 import { SidebarViewSwitch } from "./sidebar/SidebarViewSwitch";
-import { useInboxSelection } from "./inbox/inboxSelection";
 import {
   isCustomGridPreset,
   isGridActive,
@@ -1121,8 +1123,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
-  const isInboxRoute = useLocation({ select: (location) => location.pathname === "/inbox" });
-  const inboxThreadRef = useInboxSelection((state) => state.threadRef);
+  const coordinator = useCoordinatorMap();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -1340,8 +1341,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
-  // In the Inbox, the thread of the card on screen takes the open thread's place in the list.
-  const rowThreadRef = isInboxRoute ? inboxThreadRef : routeThreadRef;
+  const rowThreadRef = useSidebarRowThreadRef(routeThreadRef);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3816,6 +3816,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        const onCoordinatorMap = coordinator.map.members.some((member) => member.key === threadKey);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
@@ -3848,6 +3849,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 // With Labs off, an open window still offers its way back.
                 canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
                 isPoppedOut: wasPoppedOut,
+                ...(coordinator.supported && (onCoordinatorMap || canGoOnMap(thread))
+                  ? { onCoordinatorMap }
+                  : {}),
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
@@ -3897,6 +3901,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else popOutThread(threadRef, messages);
+            return;
+          case "coordinator":
+            coordinator.change({ type: onCoordinatorMap ? "remove" : "add", keys: [threadKey] });
             return;
           case "settle":
             attemptSettle(threadRef);

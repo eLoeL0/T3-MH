@@ -843,6 +843,16 @@ describe("Inbox shortcuts", () => {
     );
   });
 
+  it.each([
+    ["MacIntel", { key: "Ç", code: "KeyC", metaKey: true, altKey: true, shiftKey: true }],
+    ["Linux", { key: "C", code: "KeyC", ctrlKey: true, altKey: true, shiftKey: true }],
+  ] as const)("opens the Coordinator from anywhere on %s", (platform, overrides) => {
+    assert.strictEqual(
+      resolveShortcutCommand(event(overrides), DEFAULT_RESOLVED_KEYBINDINGS, { platform }),
+      "coordinator.open",
+    );
+  });
+
   it("does not take the DevTools chord", () => {
     assert.notStrictEqual(
       resolveShortcutCommand(

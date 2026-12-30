@@ -88,6 +88,7 @@ import {
   UserPlusIcon,
   WorkflowIcon,
   InboxIcon,
+  NetworkIcon,
   LayoutGridIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -271,6 +272,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useCoordinatorMap } from "./coordinator/useCoordinatorMap";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -437,6 +439,7 @@ function OpenCommandPaletteDialog(props: {
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
+  const { supported: hasCoordinator } = useCoordinatorMap();
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();
@@ -2113,6 +2116,19 @@ function OpenCommandPaletteDialog(props: {
       },
     },
   );
+  if (hasCoordinator) {
+    actionItems.push({
+      kind: "action",
+      value: "action:coordinator",
+      searchTerms: ["coordinator", "map", "sessions", "questions", "needs you"],
+      title: gt`Open Coordinator`,
+      icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "coordinator.open",
+      run: async () => {
+        await navigate({ to: "/coordinator" });
+      },
+    });
+  }
   if (pathname === "/inbox") {
     for (const action of INBOX_PALETTE_ACTIONS) {
       actionItems.push({

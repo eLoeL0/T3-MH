@@ -36,6 +36,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | "coordinator"
   | "archive"
   | "delete";
 
@@ -155,6 +156,8 @@ export type SidebarThreadMenuState = Omit<
   "canFind" | "autoSettleEnabled" | "groups" | "supports"
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
+  /** Whether the Coordinator map holds the thread. Absent where the thread cannot go on one. */
+  readonly onCoordinatorMap?: boolean;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
 };
@@ -172,6 +175,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "coordinator",
     "share-guest",
     "copy",
     "copy-path",
@@ -416,6 +420,16 @@ export function buildSidebarThreadMenuItems(
       : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
+      : []),
+    ...(state.onCoordinatorMap !== undefined
+      ? [
+          {
+            id: "coordinator" as const,
+            label: state.onCoordinatorMap
+              ? resolve(msg("Take it back from the coordinator"))
+              : resolve(msg("Give it to the coordinator")),
+          },
+        ]
       : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [

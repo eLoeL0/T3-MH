@@ -16,6 +16,8 @@ import { useQuietThreadShell } from "../../state/entities";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { ThreadVisitWatermark } from "../chat/ThreadVisitWatermark";
+import { CoordinatorInboxLine } from "../coordinator/CoordinatorInboxLine";
+import { useIsOnMap } from "../coordinator/useCoordinatorMap";
 import { Button } from "../ui/button";
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Kbd } from "../ui/kbd";
@@ -130,6 +132,7 @@ export function InboxPage() {
   const heldShell = useQuietThreadShell(
     held ? scopeThreadRef(held.row.thread.environmentId, held.row.thread.id) : null,
   );
+  const heldOnMap = useIsOnMap(held?.row.key ?? "");
   const deck = tab === "needs-you";
   const cardOpen = deck || search.thread !== undefined;
   const wantedKey = search.thread ?? listKey ?? held?.row.key ?? null;
@@ -138,6 +141,7 @@ export function InboxPage() {
     liveIndex === -1 &&
     held !== null &&
     !held.dismissed &&
+    !heldOnMap &&
     held.row.key === wantedKey &&
     heldShell !== null &&
     heldShell.archivedAt === null &&
@@ -306,6 +310,7 @@ export function InboxPage() {
           onNewTask={() => setNewTaskOpen(true)}
           onOpenThread={openThread}
         />
+        {deck ? <CoordinatorInboxLine /> : null}
         {selected && cardOpen ? (
           <InboxVisit
             key={selected.key}
