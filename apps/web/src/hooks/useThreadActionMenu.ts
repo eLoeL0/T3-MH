@@ -5,7 +5,11 @@ import {
   useSetThreadGroups,
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  isOnCoordinatorMap,
+  useCoordinatorMapControl,
+} from "../components/coordinator/useCoordinatorMap";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -22,6 +26,7 @@ import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
+import { canGoOnMap } from "../components/sidebar/coordinatorRow.logic";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
 import {
   buildThreadActionMenuItems,
@@ -106,6 +111,7 @@ export function useThreadActionMenu(input: {
     turnThreadIntoProject,
   } = useThreadActions();
   const setThreadGroups = useSetThreadGroups();
+  const coordinator = useCoordinatorMapControl();
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
@@ -148,6 +154,8 @@ export function useThreadActionMenu(input: {
     const groups = joinableGroups([thread]);
     // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
     const wasPoppedOut = isThreadPoppedOut(threadRef);
+    const threadKey = scopedThreadKey(threadRef);
+    const onCoordinatorMap = isOnCoordinatorMap(threadKey);
     const items = buildThreadActionMenuItems(
       {
         canOperate: readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope),
@@ -174,6 +182,9 @@ export function useThreadActionMenu(input: {
         canContinueElsewhere:
           threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+        ...(coordinator.supported && (onCoordinatorMap || canGoOnMap(thread))
+          ? { onCoordinatorMap }
+          : {}),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
       m,
@@ -331,6 +342,9 @@ export function useThreadActionMenu(input: {
         }
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "coordinator":
+          coordinator.change({ type: onCoordinatorMap ? "remove" : "add", keys: [threadKey] });
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

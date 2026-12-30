@@ -339,9 +339,10 @@ describe("CoordinatorMap", () => {
         shell("b", { ...asleep, snoozeWakeMessage: "Go on" }),
         shell("c", { ...asleep, snoozeWakeMessage: "Go on" }),
         shell("d", { snoozedAt: at("10:45"), snoozedUntil: at("11:30") }),
+        shell("e", { ...asleep, snoozedUntil: at("15:00") }),
       ],
-      members: ["a", "b", "c", "d"],
-      statuses: { c: "input" },
+      members: ["a", "b", "c", "d", "e"],
+      statuses: { c: "input", e: "working" },
     });
     await using _screen = screen;
     const hasMessage = (id: string) =>
@@ -357,6 +358,9 @@ describe("CoordinatorMap", () => {
     expect(near("c").textContent).not.toContain("Snoozed");
     expect(hasMessage("c")).toBe(true);
     expect(near("d").textContent).toMatch(/Woke$/);
+    // Its run goes on, so the card says both.
+    expect(near("e").textContent).toMatch(/Working.*3h$/);
+    expect(near("e").querySelector('[aria-label="Snoozed"]')).not.toBeNull();
     expect(opacity("a")).toBeLessThan(1);
     expect(opacity("d")).toBe(1);
   });

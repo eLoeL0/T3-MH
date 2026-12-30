@@ -17,6 +17,7 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  onMap: false,
   latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
   show: vi.fn<
@@ -44,6 +45,14 @@ vi.mock("../components/ThreadGroupDialog", () => ({
   openThreadGroupDialog: vi.fn(),
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),
+}));
+vi.mock("../components/coordinator/useCoordinatorMap", () => ({
+  useCoordinatorMapControl: () => ({
+    supported: true,
+    change: (change: { readonly type: string; readonly keys: ReadonlyArray<string> }) =>
+      recordEffect(`${change.type} ${change.keys.join()}`),
+  }),
+  isOnCoordinatorMap: () => state.onMap,
 }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
@@ -187,6 +196,7 @@ beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
   state.latestRun = null;
+  state.onMap = false;
   state.completed = deferred<void>();
   state.show.mockReset().mockResolvedValue(null);
 });
@@ -257,5 +267,21 @@ describe("thread menu snooze", () => {
     createMenu().openMenu(position);
     await state.completed.promise;
     expect(state.effects).toEqual(["snoozeThread"]);
+  });
+});
+
+describe("thread menu coordinator", () => {
+  it.each([
+    [true, "Take it back from the coordinator", "remove secondary:thread"],
+    [false, "Give it to the coordinator", "add secondary:thread"],
+  ])("on the map: %s", async (onMap, label, effect) => {
+    state.onMap = onMap;
+    state.show.mockResolvedValue("coordinator");
+    createMenu().openMenu(position);
+    await state.completed.promise;
+    expect(state.show.mock.calls[0]?.[0].find((item) => item.id === "coordinator")?.label).toBe(
+      label,
+    );
+    expect(state.effects).toEqual([effect]);
   });
 });

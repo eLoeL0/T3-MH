@@ -154,8 +154,18 @@ export function StatusLabel({
       <span className="empty:hidden">
         <Since session={session} />
       </span>
-      {hasMessage && !isAsleep(session) ? (
-        <AlarmClockIcon {...messageSign} className="size-3.5 shrink-0 text-warning-foreground" />
+      {session.wakesAt !== null && !isAsleep(session) ? (
+        <span className="ml-1 inline-flex items-center gap-1 text-muted-foreground">
+          {hasMessage ? (
+            <AlarmClockIcon
+              {...messageSign}
+              className="size-3.5 shrink-0 text-warning-foreground"
+            />
+          ) : (
+            <ClockIcon role="img" aria-label="Snoozed" className="size-3.5 shrink-0" />
+          )}
+          <SnoozeWakeLabel snoozedUntil={session.wakesAt} />
+        </span>
       ) : null}
       <AlarmBell sessionKey={session.key} canStop={canStopAlarm} className="size-4" />
     </span>
