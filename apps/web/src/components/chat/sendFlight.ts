@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 
+import { holdServerData } from "../../rpc/atomRegistry";
 import { DRAFT_HERO_TRANSITION_ANIMATION_ID } from "./draftHeroTransition";
 import { createSendGlass, type ComposerGlass } from "./sendFlightGlass";
 import { planSendGoo, type Box, type Corners } from "./sendFlightGoo";
@@ -8,6 +9,8 @@ import type { TimelineViewport } from "./timelineViewport";
 
 /** After a hitch the message flies on from where it was, it does not jump. */
 const LONGEST_STEP_MS = 34;
+/** Server data waits for the message no longer than this, however slowly it flies. */
+const LONGEST_HOLD_MS = 2 * SEND_FLIGHT_MS;
 /** A copy of a very long text costs more than one frame. */
 const LONGEST_TEXT = 20_000;
 /** The padding of a message, which stays around a text that opens on the way. */
@@ -123,14 +126,14 @@ export function prepareSendFlight(input: SendFlightInput): SendFlight | null {
   const typedEndScroll = editor.scrollTop;
   const scrollBefore = scroller?.scrollTop ?? 0;
 
-  const launch = (messageId: string, releaseEnd: (() => void) | undefined) => {
+  const launch = (messageId: string, release: () => void) => {
     const findBubble = () =>
       canvas.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(messageId)}"] [data-user-message-bubble]`,
       );
     const bubble = findBubble();
     if (!bubble || (scroller && !scroller.isConnected)) {
-      releaseEnd?.();
+      release();
       return;
     }
     handOvers.get(overlay)?.();
@@ -362,7 +365,7 @@ export function prepareSendFlight(input: SendFlightInput): SendFlight | null {
       for (const fade of fades) fade.cancel();
       for (const { element } of olderRows) element.style.translate = "";
       shown.style.opacity = "";
-      releaseEnd?.();
+      release();
     };
 
     /** False when the message has lost its place, for example after a switch to another thread. */
@@ -454,12 +457,17 @@ export function prepareSendFlight(input: SendFlightInput): SendFlight | null {
 
   const takeOff = (messageId: string, showMessage: () => void) => {
     const releaseEnd = viewport?.holdEnd();
+    const releaseServerData = holdServerData(LONGEST_HOLD_MS);
+    const release = () => {
+      releaseEnd?.();
+      releaseServerData();
+    };
     flushSync(showMessage);
     flushSync(publishComposerHeight);
     // A tall message folds when its size is observed, after this task and before the next paint.
     const laidOut = new view.ResizeObserver(() => {
       laidOut.disconnect();
-      launch(messageId, releaseEnd);
+      launch(messageId, release);
     });
     laidOut.observe(canvas);
   };

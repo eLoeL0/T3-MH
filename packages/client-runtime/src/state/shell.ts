@@ -134,14 +134,18 @@ export function createEnvironmentShellAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentShells.EnvironmentShells | R, E>,
 ) {
   const stateAtom = Atom.family((environmentId: EnvironmentId) =>
-    runtime.atom(
-      Stream.unwrap(
-        Effect.map(EnvironmentShells.EnvironmentShells, (shells) => shells.changes(environmentId)),
-      ),
-      {
-        initialValue: EMPTY_SHELL_STATE,
-      },
-    ),
+    runtime
+      .atom(
+        Stream.unwrap(
+          Effect.map(EnvironmentShells.EnvironmentShells, (shells) =>
+            shells.changes(environmentId),
+          ),
+        ),
+        {
+          initialValue: EMPTY_SHELL_STATE,
+        },
+      )
+      .pipe(Atom.withLabel(`environment-shell-state:${environmentId}`)),
   );
 
   const stateValueAtom = Atom.family((environmentId: EnvironmentId) =>
