@@ -47,10 +47,21 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
 import { useCoordinatorUi } from "./coordinatorUi";
-import { MapController, placesOf, type Held, type MapMemory } from "./mapController";
+import { MapController, type Held, type MapMemory } from "./mapController";
 import { CarryGhost, MapHoverCard } from "./mapHover";
 import { closeHover, hoverLine, leaveHover } from "./mapHoverStore";
-import { branch, layout, MOST, rectOf, shownOf, trunk, twig, way, type Rect } from "./mapLayout";
+import {
+  branch,
+  inHand,
+  layout,
+  MOST,
+  rectOf,
+  shownOf,
+  trunk,
+  twig,
+  way,
+  type Rect,
+} from "./mapLayout";
 import { mapMessages } from "./mapMessages";
 import { nextQuestion, questionLine, type MapSession } from "./mapModel";
 import {
@@ -140,7 +151,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const carry = useCoordinatorUi((state) => state.carry);
   const later = useCoordinatorUi((state) => state.later);
 
-  const goal = layout(
+  const home = layout(
     sessions.map((session) => ({
       id: session.key,
       project: session.projectKey,
@@ -148,9 +159,10 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
       sites: session.sites.length,
     })),
     heights,
-    held ? { ...places, ...placesOf(held, places) } : places,
+    places,
     wide,
   );
+  const goal = held ? inHand(home, held.kind, held.id, held.to) : home;
   const [shown, setShown] = useState(goal);
   const plan = held ? goal : shown;
   const open = wanted !== null && rectOf(goal, wanted) ? wanted : null;

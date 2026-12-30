@@ -5,6 +5,7 @@ import {
   blockOf,
   branch,
   CARD_W,
+  inHand,
   focus,
   free,
   layout,
@@ -70,7 +71,7 @@ const overlap = (a: Rect, b: Rect) =>
 const isStraight = (line: string) => new Set(corners(line).map(([x]) => x)).size === 1;
 
 describe("layout", () => {
-  it.each([1, 6, 30])("runs no way behind a card with %i sessions", (count) => {
+  it.each([1, 6, 30, 60])("runs no way behind a card with %i sessions", (count) => {
     const result = plan(crowd(count));
     const hidden = result.heads.flatMap((head) =>
       head.cards.flatMap((id) => {
@@ -90,6 +91,67 @@ describe("layout", () => {
       ["late", ["a", "c"]],
       ["early", ["b"]],
     ]);
+  });
+
+  it("starts a new column after seven cards, and the next project makes room", () => {
+    const nine = Array.from({ length: 9 }, (_, index) => session(`s${index}`));
+    const { cards, heads } = plan([...nine, session("b", "two")]);
+    expect(cards["s6"]).toMatchObject({ x: cards["s0"]!.x });
+    expect(cards["s7"]).toEqual({ ...cards["s0"]!, x: cards["s0"]!.x + 328 });
+    expect(cards["s8"]).toEqual({ ...cards["s1"]!, x: cards["s0"]!.x + 328 });
+    expect(heads.map((head) => head.rect.x)).toEqual([0, 2 * 328 + 64]);
+  });
+
+  it("leads every card of a second column over the first card", () => {
+    const map = plan(Array.from({ length: 14 }, (_, index) => session(`s${index}`, "one", 2)));
+    const across = ["s7", "s10", "s13"].map((id) => corners(branch(map, map.heads[0]!, id))[2]![1]);
+    expect(new Set(across).size).toBe(1);
+    expect(across[0]).toBeLessThan(map.cards["s0"]!.y);
+  });
+
+  it.each([
+    ["a new project", ["one", "two", "three"], 1, { x: 2 * 392, y: 156 }],
+    ["a second column", ["one", "two"], 9, { x: 392, y: 156 }],
+    ["a long column", ["one", "two"], 6, { x: 10, y: 700 }],
+    ["a column that is full", ["one", "two"], 9, { x: 10, y: 700 }],
+  ])("%s goes around a project that the user moved", (_, projects, count, place) => {
+    const { cards, heads } = plan(
+      projects.flatMap((project) =>
+        Array.from({ length: project === "one" ? count : 2 }, (__, index) =>
+          session(`${project}${index}`, project),
+        ),
+      ),
+      { "project:two": place },
+    );
+    expect(heads[1]!.rect).toMatchObject(place);
+    const boxes = [...heads.map((head) => head.rect), ...Object.values(cards)];
+    const hits = boxes.flatMap((a, index) => boxes.slice(index + 1).filter((b) => overlap(a, b)));
+    expect(hits).toEqual([]);
+  });
+
+  it("puts a new project beside a card that was dropped on its place", () => {
+    const loose = { a2: { x: 420, y: 240, loose: true as const } };
+    const { cards, heads } = plan([session("a"), session("a2"), session("b", "two")], loose);
+    expect(heads[1]!.rect.x).toBe(2 * 392);
+    expect(overlap(cards["b"]!, cards["a2"]!)).toBe(false);
+  });
+
+  it("moves only the box in the hand, and lets the others stand under it", () => {
+    const all = [session("a", "one", 1), session("b", "two", 0, 1), session("c", "three")];
+    const home = plan(all, { "project:two": { x: 784, y: 156 }, b: { x: 900, y: 500 } });
+    const to = { x: 1176, y: 160 };
+    const { heads, cards, sites, coord } = inHand(home, "head", "two", to);
+    expect(heads[1]!.rect).toMatchObject(to);
+    expect(cards["b"]).toMatchObject({ x: 900 + 392, y: 504 });
+    expect(sites["b"]![0]!.x).toBe(home.sites["b"]![0]!.x + 392);
+    expect([heads[0], heads[2], cards["c"], coord]).toEqual([
+      home.heads[0],
+      home.heads[2],
+      home.cards["c"],
+      home.coord,
+    ]);
+    expect(inHand(home, "card", "a", { x: 5, y: 6 }).cards["a"]).toMatchObject({ x: 5, y: 6 });
+    expect(inHand(home, "coord", "@coord", { x: 5, y: 6 }).coord).toMatchObject({ x: 5, y: 6 });
   });
 
   it("keeps the gap of a moved card, and leaves none for a loose card or one that left", () => {
@@ -240,6 +302,27 @@ describe("where to look", () => {
 });
 
 describe("branch", () => {
+  it("leaves the lines of a project alone when another one stands below it", () => {
+    const all = [
+      ...Array.from({ length: 9 }, (_, index) => session(`s${index}`)),
+      session("b", "b"),
+    ];
+    const home = plan(all);
+    const under = plan(all, { "project:b": { x: 0, y: 1300 } });
+    const lines = (map: Plan) => map.heads[0]!.cards.map((id) => branch(map, map.heads[0]!, id));
+    expect(lines(under)).toEqual(lines(home));
+
+    // Its own line comes past both columns, not along one of their rails.
+    const points = corners(trunk(under, "b"));
+    const down = points.slice(1).filter(([x, y], index) => {
+      const [fromX, fromY] = points[index]!;
+      return x === fromX && Math.abs(y - fromY) > 16 && Math.min(y, fromY) < 1200;
+    });
+    expect(down.length).toBeGreaterThan(0);
+    const rails = [RAIL, RAIL + 328];
+    expect(down.filter(([x]) => rails.some((rail) => Math.abs(x - rail) < 14))).toEqual([]);
+  });
+
   it("goes around a card that was put between a project and its session", () => {
     const map = plan([session("a"), session("wall", "two")], {
       a: { x: 700, y: 500 },

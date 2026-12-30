@@ -377,9 +377,10 @@ export const SubPill = memo(function SubPill({
           {words}
         </span>
       </Near>
-      <Far className="items-center gap-2 px-1 whitespace-nowrap">
+      {/* It ends before the line of the next column. */}
+      <Far className="right-auto w-64 items-center gap-2 px-1">
         <BotIcon className="size-5 shrink-0" />
-        {name}
+        <span className="min-w-0 truncate">{name}</span>
       </Far>
     </button>
   );

@@ -116,7 +116,7 @@ const placeKeyOf = ({ kind, id }: Pick<Held, "kind" | "id">) =>
   kind === "head" ? `project:${id}` : id;
 
 /** The places that change if the box is let go where it is now. */
-export function placesOf(held: Held, places: Places): Record<string, CoordinatorMapPlace> {
+function placesOf(held: Held, places: Places): Record<string, CoordinatorMapPlace> {
   const key = placeKeyOf(held);
   const next = { [key]: { ...places[key], ...held.to } };
   for (const id of held.cards) {

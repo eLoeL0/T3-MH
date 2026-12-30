@@ -49,6 +49,8 @@ const HEAD_H = 38;
 const CHIP_W = 150;
 const FIRST = 26;
 const GAP = 44;
+/** So many cards stand below each other. The next one starts a new column. */
+const COLUMN_CARDS = 7;
 const SUB_H = 30;
 const SUB_X = 40;
 const SUB_TOP = 16;
@@ -71,6 +73,20 @@ export function union(list: ReadonlyArray<Rect>): Rect {
   };
 }
 
+const overlaps = (a: Rect, b: Rect) =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+const withBox = (plan: Omit<Plan, "box">): Plan => ({
+  ...plan,
+  box: union([
+    plan.coord,
+    ...plan.heads.map((head) => head.rect),
+    ...Object.values(plan.cards),
+    ...Object.values(plan.subs).flat(),
+    ...Object.values(plan.sites).flat(),
+  ]),
+});
+
 /** The box of a card or of the coordinator. */
 export const rectOf = (plan: Plan, id: string): Rect | undefined =>
   id === "@coord" ? plan.coord : plan.cards[id];
@@ -91,59 +107,137 @@ export function layout(
     if (list) list.push(session);
     else projects.set(session.project, [session]);
   }
-  const middle = ((projects.size - 1) * (COLUMN_W + COLUMN_GAP)) / 2 + RAIL;
-  const coordAt = places["@coord"] ?? { x: middle - COORD_W / 2, y: 0 };
+  const heightOf = (session: LayoutSession) => heights[session.id] ?? CARD_H;
+  const pillsOf = ({ id, subs }: LayoutSession) =>
+    subs > MOST ? shownOf(subs, wide[id] ?? false) + 1 : subs;
+  /** A card with everything that hangs below it. */
+  const blockAt = (session: LayoutSession, at: Point): Rect => {
+    const rows = pillsOf(session) + session.sites;
+    const below = rows > 0 ? SUB_TOP + rows * (SUB_H + SUB_GAP) - SUB_GAP : 0;
+    return { x: at.x, y: at.y, w: CARD_W, h: heightOf(session) + below };
+  };
+
+  /** What the user moved. The boxes of other projects go around it. */
+  const moved = sessions.flatMap((session) => {
+    const own = places[session.id];
+    return own ? [{ project: session.project, rect: blockAt(session, own) }] : [];
+  });
+  const isFree = (rect: Rect, project: string) =>
+    !moved.some((other) => other.project !== project && overlaps(rect, other.rect));
+
+  const slots = new Map<string, Point>();
+  /** Puts the cards of a project below it, and returns how many columns they need. */
+  const fill = (id: string, list: ReadonlyArray<LayoutSession>, at: Point) => {
+    let column = 0;
+    let row = 0;
+    let down = 0;
+    for (const session of list) {
+      // A moved card keeps its old place free, so the others stay where they are.
+      // A card dropped in from the list never had one.
+      if (places[session.id]?.loose) continue;
+      const slot = () => ({
+        x: at.x + INDENT + column * COLUMN_W,
+        y: at.y + HEAD_H + FIRST + down,
+      });
+      while (row === COLUMN_CARDS || !isFree(blockAt(session, slot()), id)) {
+        column += 1;
+        row = 0;
+        down = 0;
+      }
+      slots.set(session.id, slot());
+      row += 1;
+      down += blockAt(session, slot()).h + GAP;
+    }
+    return column + 1;
+  };
+
+  const columns = new Map<string, number>();
+  for (const [id, list] of projects) {
+    const own = places[`project:${id}`];
+    if (!own) continue;
+    columns.set(id, fill(id, list, own));
+    const below = list.flatMap((session) =>
+      places[session.id] ? [] : [blockAt(session, slots.get(session.id)!)],
+    );
+    for (const rect of [{ x: own.x, y: own.y, w: COLUMN_W, h: HEAD_H }, ...below]) {
+      moved.push({ project: id, rect });
+    }
+  }
+
+  const heads: Head[] = [];
+  let left = 0;
+  let last = 0;
+  for (const [id, list] of projects) {
+    last = left;
+    const own = places[`project:${id}`];
+    let at: Point = own ?? { x: left, y: COORD_H + TRUNK };
+    if (!own) {
+      const h = HEAD_H + FIRST + CARD_H;
+      while (!isFree({ ...at, w: COLUMN_W, h }, id)) {
+        at = { x: at.x + COLUMN_W + COLUMN_GAP, y: at.y };
+      }
+      left = at.x;
+      columns.set(id, fill(id, list, at));
+    }
+    // A moved project keeps its old place free too.
+    left += columns.get(id)! * COLUMN_W + COLUMN_GAP;
+    heads.push({
+      id,
+      rect: { x: at.x, y: at.y, w: COLUMN_W, h: HEAD_H },
+      cards: list.map((session) => session.id),
+    });
+  }
+
+  const coordAt = places["@coord"] ?? { x: last / 2 + RAIL - COORD_W / 2, y: 0 };
   const coord = { x: coordAt.x, y: coordAt.y, w: COORD_W, h: COORD_H };
   const cards: Record<string, Rect> = {};
   const subs: Record<string, ReadonlyArray<Rect>> = {};
   const sites: Record<string, ReadonlyArray<Rect>> = {};
-  const heads = [...projects].map(([id, list], index): Head => {
-    const at = places[`project:${id}`] ?? {
-      x: index * (COLUMN_W + COLUMN_GAP),
-      y: COORD_H + TRUNK,
-    };
-    let y = at.y + HEAD_H + FIRST;
-    for (const session of list) {
-      const own = places[session.id];
-      const h = heights[session.id] ?? CARD_H;
-      const card = { x: own?.x ?? at.x + INDENT, y: own?.y ?? y, w: CARD_W, h };
-      cards[session.id] = card;
-      const pills =
-        session.subs > MOST ? shownOf(session.subs, wide[session.id] ?? false) + 1 : session.subs;
-      const rows = Array.from({ length: pills + session.sites }, (_, row) => ({
-        x: card.x + SUB_X,
-        y: card.y + h + SUB_TOP + row * (SUB_H + SUB_GAP),
-        w: CARD_W - SUB_X,
-        h: SUB_H,
-      }));
-      subs[session.id] = rows.slice(0, pills);
-      sites[session.id] = rows.slice(pills);
-      // A moved card keeps its old place free, so the others stay where they are.
-      // A card dropped in from the list never had one.
-      if (!own?.loose) {
-        y += h + (rows.length ? SUB_TOP + rows.length * (SUB_H + SUB_GAP) - SUB_GAP : 0) + GAP;
-      }
-    }
-    return {
-      id,
-      rect: { x: at.x, y: at.y, w: COLUMN_W, h: HEAD_H },
-      cards: list.map((session) => session.id),
-    };
+  for (const session of [...projects.values()].flat()) {
+    const at = places[session.id] ?? slots.get(session.id)!;
+    const card = { x: at.x, y: at.y, w: CARD_W, h: heightOf(session) };
+    const pills = pillsOf(session);
+    const rows = Array.from({ length: pills + session.sites }, (_, row) => ({
+      x: card.x + SUB_X,
+      y: card.y + card.h + SUB_TOP + row * (SUB_H + SUB_GAP),
+      w: CARD_W - SUB_X,
+      h: SUB_H,
+    }));
+    cards[session.id] = card;
+    subs[session.id] = rows.slice(0, pills);
+    sites[session.id] = rows.slice(pills);
+  }
+  return withBox({ coord, heads, cards, subs, sites });
+}
+
+/** The plan with one box in the hand, and with all that hangs on it. The others stay. */
+export function inHand(plan: Plan, kind: "card" | "head" | "coord", id: string, to: Point): Plan {
+  const head = kind === "head" ? plan.heads.find((other) => other.id === id) : undefined;
+  const from = head?.rect ?? rectOf(plan, id);
+  if (!from) return plan;
+  const shift = (rect: Rect): Rect => ({
+    ...rect,
+    x: rect.x + to.x - from.x,
+    y: rect.y + to.y - from.y,
   });
-  return {
-    coord,
-    heads,
-    cards,
-    subs,
-    sites,
-    box: union([
-      coord,
-      ...heads.map((head) => head.rect),
-      ...Object.values(cards),
-      ...Object.values(subs).flat(),
-      ...Object.values(sites).flat(),
-    ]),
-  };
+  if (kind === "coord") return withBox({ ...plan, coord: shift(plan.coord) });
+  const along = head?.cards ?? [id];
+  const rows = (all: Plan["subs"]) => ({
+    ...all,
+    ...Object.fromEntries(along.map((card) => [card, (all[card] ?? []).map(shift)])),
+  });
+  return withBox({
+    ...plan,
+    heads: plan.heads.map((other) =>
+      other === head ? { ...head, rect: shift(head.rect) } : other,
+    ),
+    cards: {
+      ...plan.cards,
+      ...Object.fromEntries(along.map((card) => [card, shift(plan.cards[card]!)])),
+    },
+    subs: rows(plan.subs),
+    sites: rows(plan.sites),
+  });
 }
 
 /** The plan at part `t` of the way from one plan to the next. */
@@ -358,6 +452,7 @@ const cuts = (way: Way, boxes: ReadonlyArray<Rect>, air = 5) =>
   ).length;
 
 interface Rail {
+  readonly project: string;
   readonly x: number;
   readonly from: number;
   readonly to: number;
@@ -374,21 +469,51 @@ const twins = (way: Way, rails: ReadonlyArray<Rail>) =>
     }),
   ).length;
 
+/** The column of its project that a card stands in, or -1. */
+function columnOf(head: Head, card: Rect, near: number): number {
+  const off = card.x - head.rect.x - INDENT;
+  const column = Math.round(off / COLUMN_W);
+  return Math.abs(off - column * COLUMN_W) < near ? column : -1;
+}
+
+const allRails = new WeakMap<Plan, ReadonlyArray<Rail>>();
+
+/** The lines down each column of the other projects. */
 function railsOf(plan: Plan, exceptProject: string): ReadonlyArray<Rail> {
+  let rails = allRails.get(plan);
+  if (!rails) allRails.set(plan, (rails = plan.heads.flatMap((head) => findRails(plan, head))));
+  return rails.filter((rail) => rail.project !== exceptProject);
+}
+
+function findRails(plan: Plan, head: Head): Rail[] {
+  const x = head.rect.x + RAIL;
+  const end = head.rect.y + head.rect.h;
   const low = plan.coord.y + plan.coord.h + FAN + 40;
-  return plan.heads
-    .filter((head) => head.id !== exceptProject)
-    .map((head) => {
-      const end = head.rect.y + head.rect.h;
-      const onRail = head.cards
-        .map((id) => plan.cards[id]!)
-        .filter((card) => card.y > end && Math.abs(card.x - head.rect.x - INDENT) < 40);
-      return {
-        x: head.rect.x + RAIL,
-        from: Math.min(head.rect.y, low),
-        to: Math.max(end, ...onRail.map((card) => card.y + port(card.h))),
-      };
-    });
+  const ends = new Map([[0, end]]);
+  for (const id of head.cards) {
+    const card = plan.cards[id]!;
+    const column = card.y > end ? columnOf(head, card, 40) : -1;
+    if (column >= 0) {
+      ends.set(column, Math.max(ends.get(column) ?? end, card.y + port(card.h)));
+    }
+  }
+  // Its own line comes straight down to it, unless something stands above it.
+  const above: Way = [
+    [x, low],
+    [x, head.rect.y],
+  ];
+  const own = new Set(head.cards);
+  const others = [
+    ...plan.heads.filter((other) => other !== head).map(chipOf),
+    ...Object.entries(plan.cards).flatMap(([id, card]) => (own.has(id) ? [] : [card])),
+  ];
+  const top = head.rect.y > low && cuts(above, others) === 0 ? low : head.rect.y;
+  return [...ends].map(([column, to]) => ({
+    project: head.id,
+    x: x + column * COLUMN_W,
+    from: column === 0 ? top : end,
+    to,
+  }));
 }
 
 /** The length of a way, where each corner costs as much as 24 units. */
@@ -576,6 +701,19 @@ export function branch(plan: Plan, head: Head, id: string): string {
   ];
   const rails = railsOf(plan, head.id);
   const ways: Way[] = [];
+  if (columnOf(head, card, 0.5) > 0 && mid - y > FIRST) {
+    // A later column: over the first cards, then down on a rail of its own.
+    const over = y + FIRST / 2;
+    const rail = card.x - INDENT + RAIL;
+    const across: Way = [
+      [x, y],
+      [x, over],
+      [rail, over],
+      [rail, mid],
+      [card.x, mid],
+    ];
+    if (cuts(across, others) + twins(across, rails) === 0) return draw(across);
+  }
   if (mid - y >= 14) {
     const down: Way = [
       [x, y],
