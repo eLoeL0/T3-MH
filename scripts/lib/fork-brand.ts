@@ -5,7 +5,7 @@
  * Kept as is: upstream's own name, and text that other versions or machines compare against.
  */
 const UPSTREAM_NAME =
-  /(?<![Oo]fficial |Written by |Added by )T3([ -])Code(?! \((?:Alpha|Dev)\)| · (?!v)| link\b)/g;
+  /(?<![Oo]fficial |original project, |Written by |Added by )T3([ -])Code(?! \((?:Alpha|Dev)\)| · (?!v)| link\b)/g;
 
 export const applyForkBrand = (text: string) => text.replace(UPSTREAM_NAME, "M3$1Code");
 

@@ -2,6 +2,7 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
+import { ForkCreditNotice } from "./ForkCreditNotice";
 import { NotificationSettings } from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -1006,7 +1007,7 @@ export function GeneralSettingsPanel() {
     : SYSTEM_LANGUAGE;
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer banner={<ForkCreditNotice />}>
       <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
         <SettingsRow

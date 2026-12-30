@@ -8,6 +8,7 @@ describe("applyForkBrand", () => {
     ["Der T3-Code-Server", "Der M3-Code-Server"],
     ["Official T3 Code has a new release", "Official T3 Code has a new release"],
     ["about official T3 Code releases", "about official T3 Code releases"],
+    ["a fork of the original project, T3 Code.", "a fork of the original project, T3 Code."],
     ["# Added by T3 Code", "# Added by T3 Code"],
     ["Written by T3 Code: runs", "Written by T3 Code: runs"],
     ["T3 Code (Alpha)", "T3 Code (Alpha)"],
