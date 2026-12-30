@@ -163,6 +163,11 @@ export interface AgentReport {
   /** The bullets under `## Decided myself`: choices the agent made without asking. */
   readonly decided: ReadonlyArray<string>;
   readonly options: ReadonlyArray<AgentReportOption>;
+  /** The words between the options heading and the first option, when they end with a question. */
+  readonly ask: {
+    readonly lines: ReadonlyArray<string>;
+    readonly question: string;
+  } | null;
 }
 
 const MAX_REPORT_OPTIONS = 9;
@@ -177,6 +182,8 @@ const TRAILING_PILL = new RegExp(
 );
 const ANY_HEADING = /^#{1,6}\s/;
 const NUMBERED_LINE = /^\s*\d+[.)]\s+(.*)$/;
+const PANEL_TAG = /^<\/?panel\b[^>]*>$/i;
+const QUESTION_END = /\?[)\]"'”’»]*$/;
 const RECOMMENDED = /\(recommended\)/i;
 const FENCE = /^\s*(?:```|~~~)/;
 // oxlint-disable-next-line t3code/no-em-dash-copy -- the syntax the brief teaches, never shown as copy
@@ -262,6 +269,11 @@ function decidedSection(lines: ReadonlyArray<string>): {
   return { start, end, items };
 }
 
+function readAsk(words: ReadonlyArray<string>): AgentReport["ask"] {
+  const question = stripInlineMarkdown(stripReplyTags(words.at(-1) ?? ""));
+  return QUESTION_END.test(question) ? { lines: words.slice(0, -1), question } : null;
+}
+
 function reportField(line: string): AgentReport["fields"][number] | null {
   const trimmed = line.trim();
   const label = FIELD_LABELS.find((candidate) => trimmed.startsWith(`${candidate}:`));
@@ -295,6 +307,7 @@ export function parseAgentReport(markdown: string): AgentReport {
   }
   let optionsEnd = lines.length;
   const options: AgentReportOption[] = [];
+  const beforeOptions: string[] = [];
   if (optionsStart !== -1) {
     for (let index = optionsStart + 1; index < lines.length; index++) {
       const line = lines[index]!;
@@ -303,7 +316,14 @@ export function parseAgentReport(markdown: string): AgentReport {
         break;
       }
       const match = NUMBERED_LINE.exec(line);
-      if (match === null || options.length >= MAX_REPORT_OPTIONS) continue;
+      if (match === null) {
+        const words = line.trim();
+        if (options.length === 0 && words.length > 0 && !PANEL_TAG.test(words)) {
+          beforeOptions.push(words);
+        }
+        continue;
+      }
+      if (options.length >= MAX_REPORT_OPTIONS) continue;
       const recommended = RECOMMENDED.test(match[1]!);
       const text = match[1]!
         .replaceAll(/\s*\(recommended\)(?=\s*[,.;:!?])/gi, "")
@@ -322,7 +342,14 @@ export function parseAgentReport(markdown: string): AgentReport {
       !(optionsStart !== -1 && index >= optionsStart && index < optionsEnd) &&
       !(decided !== null && index >= decided.start && index < decided.end),
   );
-  const shared = { status, headline, headlineReliability, decided: decided?.items ?? [], options };
+  const shared = {
+    status,
+    headline,
+    headlineReliability,
+    decided: decided?.items ?? [],
+    options,
+    ask: options.length > 0 ? readAsk(beforeOptions) : null,
+  };
   // Only a status word marks the new format, so an old reply with a rule or a label keeps its body.
   if (status === null) {
     return { ...shared, fields: [], body: bodyLines.join("\n").trim(), details: null };
@@ -363,7 +390,7 @@ const LIST_MARK = /^\s*(?:[-*+•]|\d+[.)])\s+/;
 const DROPPED_LINE = /^\s*(?:#{1,6}\s|\||(?:[-*_]\s*){3,}$)/;
 const SENTENCE = /^.*?[.!?…](?=\s|$)/;
 
-function stripInlineMarkdown(text: string): string {
+export function stripInlineMarkdown(text: string): string {
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(\*\*|~~|\*|`)(\S(?:.*?\S)?)\1/g, "$2")
@@ -398,8 +425,6 @@ function firstPlainParagraph(body: string): string {
   }
   return paragraph.join(" ");
 }
-
-const QUESTION_END = /\?[)\]"'”’»]*$/;
 
 /** The short view of the end of a reply. A `</more>` without its start ends a hidden part. */
 function shortTail(markdown: string): string {

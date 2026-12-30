@@ -51,7 +51,7 @@ import {
   inboxRowFailed,
 } from "./InboxCard";
 import { pickInboxPrompts } from "./inboxPrompts";
-import { holdInboxSend } from "./inboxSendHold";
+import { holdInboxSend, whileInboxSends } from "./inboxSendHold";
 import type { InboxReplyMessage } from "./InboxReplyComposer";
 
 const APPROVAL_HEADLINES: Record<ProviderRequestKind, string> = {
@@ -195,6 +195,12 @@ export function useInboxCardModel(
     void operation.then((result) => reportFailure(failureTitle, result));
   };
 
+  /** The answer to a request goes out at once: the agent stands still until it has it. */
+  const sendNow = (answer: Promise<AtomCommandResult<unknown, unknown>>) =>
+    void whileInboxSends(row.key, answer).then((result) =>
+      reportFailure("Failed to send the answer", result),
+    );
+
   /** `what` names the answer in the toast: "Option 2" or "Reply". */
   const sendReply = (
     text: string,
@@ -267,6 +273,7 @@ export function useInboxCardModel(
           ),
     status: null,
     headlineReliability: null,
+    ask: null,
     facts: NO_FACTS,
     fields: [],
     decided: [],
@@ -459,10 +466,12 @@ export function useInboxCardModel(
         ? numbered(
             APPROVAL_DECISIONS.map(({ label, decision }) =>
               option(label, () => {
-                void respondToApproval({
-                  environmentId,
-                  input: { threadId, requestId: approval.requestId, decision },
-                }).then((result) => reportFailure("Failed to send the answer", result));
+                sendNow(
+                  respondToApproval({
+                    environmentId,
+                    input: { threadId, requestId: approval.requestId, decision },
+                  }),
+                );
                 onActed(decision === "decline" ? "declined" : "approved");
               }),
             ),
@@ -503,10 +512,12 @@ export function useInboxCardModel(
     const submitAll = (answers: Record<string, PendingUserInputDraftAnswer>) => {
       const resolved = buildPendingUserInputAnswers(request.questions, answers);
       if (resolved === null) return;
-      void respondToUserInput({
-        environmentId,
-        input: { threadId, requestId: request.requestId, answers: resolved },
-      }).then((result) => reportFailure("Failed to send the answer", result));
+      sendNow(
+        respondToUserInput({
+          environmentId,
+          input: { threadId, requestId: request.requestId, answers: resolved },
+        }),
+      );
       onActed("sent");
     };
     const advance = (answers: Record<string, PendingUserInputDraftAnswer>) => {
@@ -611,6 +622,7 @@ export function useInboxCardModel(
       status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
       headlineReliability: report.headlineReliability,
+      ask: report.ask,
       decided: report.decided,
       facts: { filesChanged, runMs: runMs(thread.latestRun) },
       fields: report.fields,

@@ -80,6 +80,25 @@ describe("parseAgentReport", () => {
     expect(report).toMatchObject({ status: null, fields: [], details: null, body });
   });
 
+  it.each([
+    [
+      "the question that ends the words before the options",
+      '<panel color="info">\n\nOne **website** is dead.\n\nIt <warn>turns red</warn> soon.\n\n**Email `them`?**\n\n1. Yes (recommended)\n2. No\n\n</panel>',
+      {
+        lines: ["One **website** is dead.", "It <warn>turns red</warn> soon."],
+        question: "Email them?",
+      },
+    ],
+    ["a question alone", "**Go on?**\n1. Yes", { lines: [], question: "Go on?" }],
+    ["no question among the words", "Pick one.\n1. Yes", null],
+    ["no words", "1. Yes\n\n**Really?**", null],
+    ["no options", "**Go on?**", null],
+  ])("reads %s", (_name, section, ask) => {
+    const report = parseAgentReport(`**A > B**\n\n---\n\nBody.\n\n## Options\n${section}`);
+    expect(report.ask).toEqual(ask);
+    expect(report.body).toBe("---\n\nBody.");
+  });
+
   it("reads only the labels that start the body", () => {
     const report = parseAgentReport("**Done: x**\n\nDid: a.\nPlain line.\nRisk: late.");
     expect(report.fields).toEqual([{ label: "Did", text: "a." }]);
