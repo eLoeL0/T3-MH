@@ -6,7 +6,7 @@ import { InboxIcon, MessagesSquareIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { useCoordinatorMap } from "../coordinator/useCoordinatorMap";
+import { useCoordinatorMapControl } from "../coordinator/useCoordinatorMap";
 import { useInboxView } from "../inbox/useInboxView";
 import { useSidebar } from "../ui/sidebar";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -20,7 +20,7 @@ type SidebarView = "threads" | "inbox" | "coordinator";
 export function SidebarViewSwitch() {
   const navigate = useNavigate();
   const navigateToThreads = useNavigateToThreads();
-  const { supported: hasCoordinator } = useCoordinatorMap();
+  const { supported: hasCoordinator } = useCoordinatorMapControl();
   const { isMobile, setOpenMobile } = useSidebar();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const view: SidebarView = useLocation({

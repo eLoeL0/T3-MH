@@ -62,6 +62,13 @@ const memberKeysAtom = Atom.make(
   (get): ReadonlySet<string> => new Set(get(mapAtom)?.members.map((member) => member.key)),
 ).pipe(Atom.withLabel("web-coordinator-map-members"));
 
+const isMap = (map: CoordinatorMap | null) => map !== null;
+
+/** Re-renders only when the server starts or stops to keep a map, not on each change of it. */
+export function useCoordinatorMapControl() {
+  return { supported: useAtomValue(mapAtom, isMap), change };
+}
+
 export function useCoordinatorMap(): {
   /** False without a connected server that keeps a map; `map` is then empty. */
   readonly supported: boolean;
@@ -72,6 +79,10 @@ export function useCoordinatorMap(): {
   const map = useAtomValue(mapAtom);
   return { supported: map !== null, map: map ?? emptyCoordinatorMap, change };
 }
+
+/** For handlers: whether the thread is on the map right now. */
+export const isOnCoordinatorMap = (threadKey: string): boolean =>
+  appAtomRegistry.get(memberKeysAtom).has(threadKey);
 
 /** Re-renders only when this thread goes on or off the map. */
 export function useIsOnMap(threadKey: string): boolean {

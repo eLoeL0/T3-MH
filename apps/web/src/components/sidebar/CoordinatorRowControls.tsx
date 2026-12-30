@@ -7,7 +7,7 @@ import type { SyntheticEvent } from "react";
 import { cn } from "~/lib/utils";
 
 import type { SidebarThreadSummary } from "../../types";
-import { useCoordinatorMap, useIsOnMap } from "../coordinator/useCoordinatorMap";
+import { useCoordinatorMapControl, useIsOnMap } from "../coordinator/useCoordinatorMap";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { canGoOnMap } from "./coordinatorRow.logic";
 
@@ -15,7 +15,7 @@ const stopRowPropagation = (event: SyntheticEvent) => event.stopPropagation();
 
 function useRowOnMap(thread: SidebarThreadSummary) {
   const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
-  const { supported, change } = useCoordinatorMap();
+  const { supported, change } = useCoordinatorMapControl();
   const onMap = useIsOnMap(threadKey);
   const mapOpen = useLocation({ select: (location) => location.pathname === "/coordinator" });
   return {

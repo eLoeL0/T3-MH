@@ -272,7 +272,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
-import { useCoordinatorMap } from "./coordinator/useCoordinatorMap";
+import { useCoordinatorMapControl } from "./coordinator/useCoordinatorMap";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -439,7 +439,7 @@ function OpenCommandPaletteDialog(props: {
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const { supported: hasCoordinator } = useCoordinatorMap();
+  const { supported: hasCoordinator } = useCoordinatorMapControl();
   const { openChildSearch, setOpen } = props;
   const { environments } = useEnvironments();
   const setEnvironmentPinned = useSetEnvironmentPinned();

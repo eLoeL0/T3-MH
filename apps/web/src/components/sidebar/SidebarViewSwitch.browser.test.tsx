@@ -1,6 +1,7 @@
 import type { InboxRow, InboxView } from "@t3tools/client-runtime/state/inbox";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorMapChange } from "@t3tools/contracts/coordinatorMap";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -62,7 +63,16 @@ vi.mock(import("../coordinator/useCoordinatorMap"), async () => {
       },
       () => coordinator.keys,
     );
+  const change = (next: CoordinatorMapChange) => {
+    if (next.type === "add") publishMap([...coordinator.keys, ...next.keys]);
+    if (next.type === "remove")
+      publishMap(coordinator.keys.filter((key) => !next.keys.includes(key)));
+  };
   return {
+    useCoordinatorMapControl: () => {
+      useKeys();
+      return { supported: coordinator.supported, change };
+    },
     useCoordinatorMap: () => ({
       supported: coordinator.supported,
       map: {
@@ -70,11 +80,7 @@ vi.mock(import("../coordinator/useCoordinatorMap"), async () => {
         members: useKeys().map((key) => ({ key, addedAt: "2026-01-01T00:00:00.000Z" })),
         places: {},
       },
-      change: (change) => {
-        if (change.type === "add") publishMap([...coordinator.keys, ...change.keys]);
-        if (change.type === "remove")
-          publishMap(coordinator.keys.filter((key) => !change.keys.includes(key)));
-      },
+      change,
     }),
     useIsOnMap: (threadKey) => useKeys().includes(threadKey),
   };

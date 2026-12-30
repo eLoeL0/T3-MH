@@ -123,7 +123,7 @@ import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import { useSidebarRowThreadRef } from "./sidebar/useSidebarRowThreadRef";
 import { canGoOnMap } from "./sidebar/coordinatorRow.logic";
-import { useCoordinatorMap } from "./coordinator/useCoordinatorMap";
+import { isOnCoordinatorMap, useCoordinatorMapControl } from "./coordinator/useCoordinatorMap";
 import {
   pickableProjectGroups,
   projectDisplayNamesByKey,
@@ -1123,7 +1123,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
-  const coordinator = useCoordinatorMap();
+  const coordinator = useCoordinatorMapControl();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -3816,7 +3816,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
-        const onCoordinatorMap = coordinator.map.members.some((member) => member.key === threadKey);
+        const onCoordinatorMap = isOnCoordinatorMap(threadKey);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildSidebarThreadMenuItems(
