@@ -172,7 +172,7 @@ export function StatusLabel({
   );
 }
 
-export function Segments({ progress }: { readonly progress: NonNullable<MapSession["progress"]> }) {
+function Segments({ progress }: { readonly progress: NonNullable<MapSession["progress"]> }) {
   const { done, running, total } = progress;
   return (
     <span aria-hidden className="flex h-1 flex-1 items-stretch gap-0.5">
