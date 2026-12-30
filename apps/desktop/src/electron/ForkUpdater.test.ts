@@ -46,6 +46,8 @@ interface FixtureOptions {
   readonly appVersion?: string;
   readonly zipBytes?: Uint8Array<ArrayBuffer>;
   readonly releaseStatus?: number;
+  /** GitHub knows the repository under a new name. */
+  readonly repositoryMoved?: boolean;
   /** The bundle's folder under the temp root. */
   readonly bundleFolder?: string;
   readonly bundleParentMode?: number;
@@ -135,7 +137,13 @@ const withFixture = <A, E>(
         Effect.sync(() => {
           requests.push(request);
           const respond = (response: Response) => HttpClientResponse.fromWeb(request, response);
-          switch (request.url) {
+          const oldApi = "https://api.github.com/repos/owner/repo/";
+          const newApi = "https://api.github.com/repositories/7/";
+          if (options.repositoryMoved && request.url.startsWith(oldApi)) {
+            const location = request.url.replace(oldApi, newApi);
+            return respond(new Response(null, { status: 301, headers: { location } }));
+          }
+          switch (request.url.replace(newApi, oldApi)) {
             case "https://api.github.com/repos/owner/repo/releases/latest":
               return respond(
                 Response.json(
@@ -326,6 +334,23 @@ describe("ForkUpdater", () => {
   });
 
   describe("downloadUpdate", () => {
+    it.effect("downloads from a repository that has a new name", () =>
+      withFixture({ repositoryMoved: true }, ({ updater, events, requests }) =>
+        Effect.gen(function* () {
+          yield* updater.checkForUpdates(false);
+          yield* updater.downloadUpdate;
+          assert.deepEqual(events.at(-1), ["update-downloaded", { version: MANIFEST.version }]);
+          const assetRequests = requests.filter((request) =>
+            request.url.startsWith("https://api.github.com/repositories/7/releases/assets/"),
+          );
+          assert.deepEqual(
+            assetRequests.map((request) => request.headers["accept"]),
+            ["application/octet-stream", "application/octet-stream"],
+          );
+        }),
+      ),
+    );
+
     it.effect("verifies, stages the app, and reports progress", () =>
       withFixture({}, ({ updater, events, stagedDirectory, stateDir }) =>
         Effect.gen(function* () {
@@ -437,20 +462,21 @@ describe("ForkUpdater", () => {
   });
 
   describe("swap script", () => {
-    const runSwap = (input: { readonly stagedExists: boolean }) =>
+    const runSwap = (input: { readonly stagedExists: boolean; readonly newName?: string }) =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3 fork swap " });
-        const target = path.join(root, "T3 Code (Open Source).app");
+        const old = path.join(root, "T3 Code (Open Source).app");
+        const target = input.newName === undefined ? old : path.join(root, input.newName);
         const stagedDirectory = path.join(root, ".t3-fork-update");
         const staged = path.join(stagedDirectory, "T3 Code (Open Source).app");
         const log = path.join(root, "swap.log");
         const bin = path.join(root, "bin");
         const opened = path.join(root, "opened");
 
-        yield* fileSystem.makeDirectory(target);
-        yield* fileSystem.writeFileString(path.join(target, "version"), "old");
+        yield* fileSystem.makeDirectory(old);
+        yield* fileSystem.writeFileString(path.join(old, "version"), "old");
         yield* fileSystem.makeDirectory(stagedDirectory);
         if (input.stagedExists) {
           yield* fileSystem.makeDirectory(staged);
@@ -487,8 +513,9 @@ describe("ForkUpdater", () => {
                   "t3-fork-swap",
                   String(deadPid),
                   staged,
-                  target,
+                  old,
                   log,
+                  target,
                 ],
                 {
                   env: { PATH: `${bin}:/usr/bin:/bin` },
@@ -518,6 +545,16 @@ describe("ForkUpdater", () => {
         assert.equal(result.opened, result.target);
         assert.notInclude(result.rootEntries, ".t3-fork-update-backup");
         assert.notInclude(result.rootEntries, ".t3-fork-update");
+      }),
+    );
+
+    it.live("gives the app its new name", () =>
+      Effect.gen(function* () {
+        const result = yield* runSwap({ stagedExists: true, newName: "M3 Code.app" });
+        assert.equal(result.exitCode, 0);
+        assert.equal(result.version, "new");
+        assert.equal(result.opened, result.target);
+        assert.notInclude(result.rootEntries, "T3 Code (Open Source).app");
       }),
     );
 

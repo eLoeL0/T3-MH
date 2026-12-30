@@ -14,11 +14,11 @@ export interface Mark {
   }>;
 }
 
-/* The T sits on y=93 and is 56 tall; the 3 overshoots that box slightly, as a round glyph should. */
+/* The M sits on y=93 and is 56 tall; the 3 overshoots that box slightly, as a round glyph should. */
 export const T3_MARK: Mark = {
-  x: 15.5309,
+  x: 0,
   y: 37,
-  w: 94.3941,
+  w: 113.925,
   h: 56,
   paths: [{ d: T3_WORDMARK_PATH }],
 };

@@ -1,6 +1,6 @@
 name: Fork release
 
-# Builds the Apple Silicon app for the private eLoeL0/T3-MH fork and publishes
+# Builds the Apple Silicon app for the fork (eLoeL0/M3-Code, before that eLoeL0/T3-MH) and publishes
 # it for the fork updater. The app has an ad-hoc signature, not an Apple one.
 # Actions are pinned because this job holds a token that can write releases.
 
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   release:
     name: Build and publish macOS arm64
-    if: github.repository == 'eLoeL0/T3-MH'
+    if: github.repository == 'eLoeL0/M3-Code' || github.repository == 'eLoeL0/T3-MH'
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -72,8 +72,8 @@ jobs:
           cp .env.example .env
           {
             echo "version=$version"
-            echo "zip=release/T3-Code-${version}-arm64.zip"
-            echo "dmg=release/T3-Code-${version}-arm64.dmg"
+            echo "zip=release/M3-Code-${version}-arm64.zip"
+            echo "dmg=release/M3-Code-${version}-arm64.dmg"
           } >> "$GITHUB_OUTPUT"
 
       # The explicit --publish never in the build script stops electron-builder
@@ -155,6 +155,6 @@ jobs:
           gh release create "martin-$VERSION" "$ZIP" "$DMG" release/latest.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "T3 Code $VERSION" \
+            --title "M3 Code $VERSION" \
             --notes "$notes" \
             --latest

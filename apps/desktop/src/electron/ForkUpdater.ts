@@ -40,13 +40,15 @@ const MANIFEST_ASSET_NAME = "latest.json";
 const STAGED_DIRECTORY_NAME = ".t3-fork-update";
 const USER_AGENT = "t3-code-desktop";
 
-/** Arguments: pid staged target log. Waits for the app to exit, swaps, and relaunches. */
+/** Arguments: pid staged old log new. Waits for the app to exit, swaps, and relaunches. A new name renames the app. */
 export const FORK_SWAP_SCRIPT = `
 pid=$1
 staged=$2
-target=$3
+old=$3
 log=$4
-backup="$(dirname "$target")/.t3-fork-update-backup"
+target=$5
+[ -e "$target" ] && target=$old
+backup="$(dirname "$old")/.t3-fork-update-backup"
 exec >>"$log" 2>&1
 waited=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -58,24 +60,24 @@ while kill -0 "$pid" 2>/dev/null; do
   waited=$((waited + 1))
 done
 rm -rf "$backup"
-if ! mv "$target" "$backup"; then
+if ! mv "$old" "$backup"; then
   echo "Could not move the old app."
-  open "$target"
+  open "$old"
   exit 1
 fi
 if ! mv "$staged" "$target"; then
   echo "Could not move the new app. Restoring the old app."
   rm -rf "$target"
-  mv "$backup" "$target"
-  open "$target"
+  mv "$backup" "$old"
+  open "$old"
   exit 1
 fi
 xattr -dr com.apple.quarantine "$target"
 if ! open "$target"; then
   echo "Could not open the new app. Restoring the old app."
   rm -rf "$target"
-  mv "$backup" "$target"
-  open "$target"
+  mv "$backup" "$old"
+  open "$old"
   exit 1
 fi
 rm -rf "$backup" "$(dirname "$staged")"
@@ -189,8 +191,9 @@ export function isUnswappableBundlePath(bundlePath: string): boolean {
 function startDetachedSwap(args: {
   readonly pid: number;
   readonly staged: string;
-  readonly target: string;
+  readonly old: string;
   readonly log: string;
+  readonly target: string;
 }): Effect.Effect<void, Error> {
   return Effect.callback<void, Error>((resume) => {
     const child = NodeChildProcess.spawn(
@@ -201,8 +204,9 @@ function startDetachedSwap(args: {
         "t3-fork-swap",
         String(args.pid),
         args.staged,
-        args.target,
+        args.old,
         args.log,
+        args.target,
       ],
       { detached: true, stdio: "ignore", cwd: "/" },
     );
@@ -261,12 +265,20 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
     }
   });
 
-  const get = (url: string, accept: string) =>
-    httpClient.execute(
-      HttpClientRequest.get(url).pipe(
-        HttpClientRequest.setHeaders({ accept, "user-agent": USER_AGENT }),
-      ),
-    );
+  const get = Effect.fn("ForkUpdater.get")(function* (url: string, accept: string) {
+    const request = (target: string) =>
+      httpClient.execute(
+        HttpClientRequest.get(target).pipe(
+          HttpClientRequest.setHeaders({ accept, "user-agent": USER_AGENT }),
+        ),
+      );
+    const response = yield* request(url);
+    // GitHub answers 301 from its API when the repository has a new name.
+    const location = response.headers["location"];
+    return response.status === 301 && location?.startsWith("https://api.github.com/")
+      ? yield* request(location)
+      : response;
+  });
 
   const requireOk = Effect.fn("ForkUpdater.requireOk")(function* (
     response: HttpClientResponse.HttpClientResponse,
@@ -457,8 +469,9 @@ const makeForkUpdater = Effect.fn("ForkUpdater.make")(function* (config: ForkUpd
         yield* startDetachedSwap({
           pid: process.pid,
           staged: staged.value,
-          target: bundlePath,
+          old: bundlePath,
           log: swapLogPath,
+          target: path.join(bundleParent, path.basename(staged.value)),
         });
       }).pipe(
         Effect.mapError(
