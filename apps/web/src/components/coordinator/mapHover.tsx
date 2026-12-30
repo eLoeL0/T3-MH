@@ -39,11 +39,22 @@ function wordsOf({ id, kind }: MapHover, sessions: ReadonlyArray<MapSession>): R
   const session = sessions.find(({ key }) => id === key || id.startsWith(`${key}/`));
   if (!session) return null;
   if (kind === "card") {
-    return session.summary === "" ? null : (
-      <p className="text-muted-foreground">
-        <span className="text-foreground/75">Now: </span>
-        <bdi>{session.summary}</bdi>
-      </p>
+    const { summary, wakeMessage } = session;
+    return summary === "" && wakeMessage === null ? null : (
+      <div className="grid gap-2 text-muted-foreground">
+        {summary === "" ? null : (
+          <p>
+            <span className="text-foreground/75">Now: </span>
+            <bdi>{summary}</bdi>
+          </p>
+        )}
+        {wakeMessage === null ? null : (
+          <p className="line-clamp-3">
+            <span className="text-foreground/75">Sends when it wakes: </span>
+            <bdi>{wakeMessage}</bdi>
+          </p>
+        )}
+      </div>
     );
   }
   if (kind === "site") {

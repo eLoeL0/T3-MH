@@ -161,6 +161,8 @@ const browserTestProject = {
       "pdfjs-dist",
       "sql.js",
       "tiff",
+      "torph/react",
+      "@number-flow/react",
     ],
   },
   test: {

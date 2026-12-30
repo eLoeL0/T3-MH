@@ -432,7 +432,7 @@ function SessionAlarmButton({ threadKey }: { threadKey: string }) {
   );
 }
 
-function SessionAlarmMarker({ threadKey }: { threadKey: string }) {
+export function SessionAlarmMarker({ threadKey }: { threadKey: string }) {
   const isArmed = useSessionAlarmStore((store) => store.armed.includes(threadKey));
   const isRinging = useSessionAlarmStore((store) => threadKey in store.ringing);
   const gt = useGT();

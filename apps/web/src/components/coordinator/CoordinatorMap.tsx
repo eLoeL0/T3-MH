@@ -3,29 +3,44 @@ import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   CoordinatorMap as CoordinatorMapState,
   CoordinatorMapChange,
   CoordinatorMapPlace,
 } from "@t3tools/contracts/coordinatorMap";
-import { HandIcon, MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
+import {
+  HandIcon,
+  MaximizeIcon,
+  MessageCircleQuestionIcon,
+  MinusIcon,
+  PlusIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
+  type MouseEvent,
   type ReactElement,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { undoLatestThreadAction } from "../../hooks/showThreadUndoNotice";
+import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useThreadActionMenu } from "../../hooks/useThreadActionMenu";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { registerCommands } from "../../shortcuts/dispatcher";
+import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
 import { threadContextDropTargetProps, useThreadContextDrop } from "../chat/threadContextDrag";
+import { cancelLatestInboxSend } from "../inbox/inboxSendHold";
 import { canGoOnMap } from "../sidebar/coordinatorRow.logic";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -37,7 +52,7 @@ import { CarryGhost, MapHoverCard } from "./mapHover";
 import { closeHover, hoverLine, leaveHover } from "./mapHoverStore";
 import { branch, layout, MOST, rectOf, shownOf, trunk, twig, way, type Rect } from "./mapLayout";
 import { mapMessages } from "./mapMessages";
-import { nextQuestion, type MapSession } from "./mapModel";
+import { nextQuestion, questionLine, type MapSession } from "./mapModel";
 import {
   CoordinatorCard,
   MorePill,
@@ -123,6 +138,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const isAbout = useCoordinatorUi((state) => state.about);
   const answeredAt = useCoordinatorUi((state) => state.answeredAt);
   const carry = useCoordinatorUi((state) => state.carry);
+  const later = useCoordinatorUi((state) => state.later);
 
   const goal = layout(
     sessions.map((session) => ({
@@ -262,6 +278,26 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     if (keys.length > 0) add(keys, controller.current?.placesFor(keys, point));
   });
 
+  const [menuRef, setMenuRef] = useState<ScopedThreadRef | null>(null);
+  const [canShare, setCanShare] = useState(false);
+  const menu = useThreadActionMenu({
+    threadRef: menuRef,
+    projectCwd: null,
+    canShareWithGuest: canShare,
+  });
+  const showMenu = useStableCallback(menu.openMenu);
+  const openMenu = (event: MouseEvent, ref: ScopedThreadRef) => {
+    event.preventDefault();
+    controller.current?.letGo();
+    closeHover();
+    // One menu serves every card, so it must know the card before it opens.
+    flushSync(() => {
+      setMenuRef(ref);
+      setCanShare(appAtomRegistry.get(canShareWithGuestAtom(ref.environmentId)));
+    });
+    showMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+  };
+
   const onKey = useStableCallback((event: KeyboardEvent) => {
     const map = controller.current;
     if (map === null || event.metaKey || event.ctrlKey || event.altKey) return false;
@@ -269,7 +305,9 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     else if (event.key === "-") map.camera.zoomTo(0.8);
     else if (event.key === "0") map.showWhole();
     else if (event.key === "Escape" && open !== null) closeBubble();
-    else return false;
+    else if (event.key !== "z") return false;
+    // The question comes back by itself.
+    else if (cancelLatestInboxSend() === null && !undoLatestThreadAction()) return false;
     event.preventDefault();
     return true;
   });
@@ -294,7 +332,8 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const byKey = new Map(sessions.map((session) => [session.key, session]));
   const moodOf = (id: string) => byKey.get(id)?.mood;
   const isAsking = (id: string) => moodOf(id) === "ask";
-  const isQuiet = (id: string) => moodOf(id) === "done" || moodOf(id) === "idle";
+  const isQuiet = (id: string) =>
+    (moodOf(id) === "done" || moodOf(id) === "idle") && byKey.get(id)?.woke !== true;
   const lit = at ?? hot;
   const edgeOf = (ids: ReadonlyArray<string>): Edge | undefined => {
     if (lit !== null && ids.includes(lit)) return isAsking(lit) ? "ask" : "on";
@@ -311,6 +350,8 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const isHeld = (id: string, project: string) =>
     held !== null && (held.id === id || (held.kind === "head" && held.id === project));
   const liftOf = (isUp: boolean) => (isUp ? "z-3 drop-shadow-xl" : "");
+  const questions = questionLine(sessions, later);
+  const isBusy = open !== null || carry !== null || !isReady;
   const carried = carry === null ? undefined : byKey.get(carry.key);
 
   return (
@@ -479,6 +520,8 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
                   if (event.pointerType === "mouse" && event.buttons === 0) setHot(key);
                 }}
                 onPointerLeave={() => setHot(null)}
+                onContextMenu={(event) => openMenu(event, session.ref)}
+                onKeyDown={openContextMenuFromKeyboard}
               >
                 <SessionCard
                   session={session}
@@ -566,6 +609,23 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
           Drag to move. Each light is one message.
         </p>
       )}
+      {questions.length > 0 ? (
+        <div
+          data-dock
+          data-away={isBusy ? "" : undefined}
+          inert={isBusy}
+          className="pointer-events-none absolute inset-x-0 bottom-4 z-4 flex justify-center"
+        >
+          <span className="pointer-events-auto">
+            <Button onClick={() => openBox(questions[0]!)}>
+              <MessageCircleQuestionIcon />
+              {questions.length === 1
+                ? "Answer 1 question"
+                : `Answer ${questions.length} questions`}
+            </Button>
+          </span>
+        </div>
+      ) : null}
       <div className="absolute right-4 bottom-4 z-4 flex flex-col items-center gap-1.5">
         <ToolButton
           label="Whole map (0)"

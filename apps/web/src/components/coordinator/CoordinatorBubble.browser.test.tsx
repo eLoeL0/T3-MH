@@ -5,6 +5,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -24,7 +25,7 @@ import {
 import { act, fakeTimers, render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { makeThreadFixture } from "../../test-fixtures";
-import { cancelLatestInboxSend } from "../inbox/inboxSendHold";
+import { cancelLatestInboxSend, useHeldInboxKeys } from "../inbox/inboxSendHold";
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
 import { useCoordinatorUi } from "./coordinatorUi";
@@ -105,6 +106,7 @@ function session(fake: FakeThread, mood: MapMood = "ask"): MapSession {
     environmentId: ENVIRONMENT_ID,
     id: ThreadId.make(fake.id),
     title: fake.title,
+    hasPendingApprovals: permission,
   });
   const key = keyOf(fake);
   const isAsking = mood === "ask";
@@ -160,6 +162,11 @@ function Map(props: { readonly sessions: ReadonlyArray<MapSession> }) {
       </div>
     </AppAtomRegistryProvider>
   );
+}
+
+/** The answers that the server does not have yet. Their questions stay out of the line. */
+function OnTheWay() {
+  return <p>On the way: {useHeldInboxKeys().size}</p>;
 }
 
 const show = (key: string | null) => act(() => useCoordinatorUi.setState({ open: key }));
@@ -246,7 +253,12 @@ describe("the bubble of a question", () => {
     using _environment = installFakeEnvironment([thread]);
     using clock = setup(thread);
     using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
-    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await using _screen = await render(
+      <>
+        <Map sessions={[session(thread)]} />
+        <OnTheWay />
+      </>,
+    );
     await expect.element(page.getByText("rm -rf ./old-test-files")).toBeVisible();
     await expect.element(page.getByText("Recommended")).not.toBeInTheDocument();
     clock.read();
@@ -256,9 +268,38 @@ describe("the bubble of a question", () => {
     expect(dispatchedCommands()).toMatchObject([
       { type: "runtime-request.respond", requestId: "allow-a-request", decision: "decline" },
     ]);
+    // A slow server must not bring the answered question back.
+    await expect.element(page.getByText("On the way: 1")).toBeVisible();
     await rejectPendingCommand("The session is gone");
     await vi.waitFor(() =>
       expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })),
+    );
+    await expect.element(page.getByText("On the way: 0")).toBeVisible();
+  });
+
+  it("asks with the words that stand with the options, and keeps the rest under More", async () => {
+    const thread = reporting(
+      "words-b",
+      "**SHOP > SERVER > READY TO RENT**\n\n---\n\n**The new server is ready.**\n\n## Options\n\nThe old one is **full**.\n\n**Rent the new one?**\n\n1. Rent it: It costs 40 € a month. (recommended)\n2. Leave it out",
+    );
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent the new one?")).toBeVisible();
+    await expect.element(page.getByText("The old one is full.")).toBeVisible();
+    await expect.element(page.getByText("It costs 40 € a month.", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("SHOP > SERVER")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("o");
+    await expect.element(page.getByText("SHOP > SERVER > READY TO RENT")).toBeVisible();
+    await expect.element(page.getByText("The new server is ready.")).toBeVisible();
+
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("1");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() =>
+      expect(sentTexts()).toEqual(["Option 1: Rent it: It costs 40 € a month."]),
     );
   });
 
@@ -299,5 +340,139 @@ describe("the bubble of a question", () => {
     await userEvent.keyboard("l");
     await expect.element(page.getByText("No bubble")).toBeVisible();
     expect(dispatchedCommands()).toEqual([]);
+  });
+});
+
+describe("snooze and alarm", () => {
+  const commandsOf = (type: string) =>
+    dispatchedCommands().filter((command) => command.type === type);
+
+  it("snoozes with S and a preset, and keeps the other keys away from the question", async () => {
+    const thread = asking("sleep-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("s");
+    const forever = page.getByRole("menuitem", { name: "Indefinitely" });
+    await expect.element(forever).toBeVisible();
+    await userEvent.keyboard("2");
+    expect(cancelLatestInboxSend()).toBeNull();
+
+    await userEvent.click(forever);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(useCoordinatorUi.getState().answeredAt).not.toBeNull();
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toMatchObject([
+        { type: "thread.snooze", threadId: "sleep-a", snoozedUntil: INDEFINITE_SNOOZE_UNTIL },
+      ]),
+    );
+  });
+
+  it("does not snooze a permission, and says why", async () => {
+    const thread = permissionThread("sleep-b", "rm -rf ./old-test-files");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    const snooze = page.getByRole("button", { name: "Snooze" });
+    await expect.element(snooze).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("s");
+    await userEvent.hover(snooze);
+    await expect.element(page.getByText("Answer the request first.")).toBeVisible();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it("sends own words later as an alarm, and forgets the draft", async () => {
+    const thread = asking("alarm-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Set alarm" })).not.toBeInTheDocument();
+    await userEvent.keyboard("rAsk me again");
+    await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(useCoordinatorUi.getState().answeredAt).not.toBeNull();
+    expect(dispatchedCommands()).toMatchObject([
+      { type: "thread.snooze", threadId: "alarm-a", wakeMessage: "Ask me again" },
+    ]);
+
+    await show(keyOf(thread));
+    await expect
+      .element(page.getByRole("textbox", { name: "Answer in your own words" }))
+      .toHaveValue("");
+  });
+
+  it("sets an alarm from the session part", async () => {
+    const thread = asking("alarm-b", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ about: true });
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
+    await userEvent.type(
+      page.getByRole("textbox", { name: "Message to send when it wakes" }),
+      "Look at the prices",
+    );
+    await userEvent.click(
+      page.getByRole("group", { name: "Alarm" }).getByRole("button", { name: "Set alarm" }),
+    );
+    await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toMatchObject([
+        { type: "thread.snooze", threadId: "alarm-b", wakeMessage: "Look at the prices" },
+      ]),
+    );
+  });
+
+  it("wakes a sleeping session, and says so when it did not work", async () => {
+    const thread = asking("wake-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ about: true });
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const asleep: MapSession = {
+      ...session(thread, "idle"),
+      label: "Snoozed",
+      wakesAt: INDEFINITE_SNOOZE_UNTIL,
+    };
+    await using _screen = await render(<Map sessions={[asleep]} />);
+    await expect.element(page.getByRole("button", { name: "Snooze" })).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Wake now" }));
+    await vi.waitFor(() => expect(commandsOf("thread.unsnooze")).toHaveLength(1));
+    await rejectPendingCommand("The server is busy");
+    await vi.waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })),
+    );
+  });
+
+  it("marks a woken session as seen when it opens", async () => {
+    const thread: FakeThread = { ...asking("woke-a", "Rent a server?"), woke: true };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ open: null });
+    const base = session(thread, "done");
+    const snoozed = {
+      snoozedAt: "2026-03-17T19:12:28.000Z",
+      snoozedUntil: "2026-03-17T20:12:28.000Z",
+    };
+    const woken: MapSession = {
+      ...base,
+      label: "Woke",
+      woke: true,
+      thread: { ...base.thread, ...snoozed },
+    };
+    await using _screen = await render(<Map sessions={[woken]} />);
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    expect(commandsOf("thread.visit")).toEqual([]);
+    await show(keyOf(thread));
+    await vi.waitFor(() =>
+      expect(commandsOf("thread.visit")).toMatchObject([
+        { threadId: "woke-a", visitedAt: snoozed.snoozedUntil },
+      ]),
+    );
   });
 });

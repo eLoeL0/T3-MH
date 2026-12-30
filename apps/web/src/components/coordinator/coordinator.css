@@ -160,6 +160,13 @@
   &[data-zoom="far"] [data-layer="far"] {
     opacity: 1;
   }
+  /* The words of a card let the pointer through to the card. Its bell does not. */
+  & [data-box="card"] [data-layer="near"] button {
+    pointer-events: auto;
+  }
+  &[data-zoom="far"] [data-box="card"] [data-layer="near"] button {
+    visibility: hidden;
+  }
   & [data-box="card"] [data-layer="far"] {
     font-size: 21px;
     line-height: 25px;
@@ -253,6 +260,21 @@
   }
   &[data-zoom="far"] [data-node="card"]:not([data-solid]) > [data-ping] {
     display: none;
+  }
+}
+
+[data-coordinator] [data-dock] {
+  transition:
+    opacity 200ms,
+    translate 260ms var(--out);
+
+  &[data-away] {
+    opacity: 0;
+    translate: 0 24px;
+  }
+  @starting-style {
+    opacity: 0;
+    translate: 0 24px;
   }
 }
 

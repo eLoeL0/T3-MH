@@ -1,25 +1,45 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { effectiveIgnored, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import { ArrowLeftIcon, BotIcon, CheckIcon, UnplugIcon } from "lucide-react";
+import {
+  AlarmClockIcon,
+  ArrowLeftIcon,
+  BellRingIcon,
+  BotIcon,
+  CheckIcon,
+  ClockIcon,
+  UnplugIcon,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useState } from "react";
 
+import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
 import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { findLatestTaskList } from "../../session-logic";
+import { useSessionAlarmStore } from "../../sessionAlarmStore";
 import { useProject, useThreadStructureValue } from "../../state/entities";
 import { useThreadColorStore } from "../../threadColorStore";
+import { unlockNotificationAudio } from "../../threadNotifications";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ComposerAlarmButton, ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
+import type { InboxCardModel } from "../inbox/InboxCard";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarProviderStack } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
-import { BubbleSection, SiteList } from "./coordinatorButtons";
+import { BubbleSection, reportFailure, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
@@ -148,16 +168,152 @@ function Swatches({ threadKey }: { readonly threadKey: string }) {
   );
 }
 
+const focusOnMount = (field: HTMLTextAreaElement | null) => field?.focus();
+
+function Awake(props: { readonly session: MapSession; readonly later: InboxCardModel["later"] }) {
+  const { session, later } = props;
+  const { ref } = session;
+  const [snoozing, setSnoozing] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState("");
+  const isOff = later.disabledReason !== null;
+  return (
+    <>
+      <SnoozeButton
+        label="Snooze"
+        environmentId={ref.environmentId}
+        disabledReason={later.disabledReason}
+        open={snoozing}
+        onOpenChange={setSnoozing}
+        onSnooze={later.run}
+      />
+      <SharedTooltipTrigger
+        label={later.disabledReason}
+        disabled={!isOff}
+        render={
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-disabled={isOff || undefined}
+            aria-expanded={writing}
+            data-pressed={writing || undefined}
+            onClick={() => setWriting(!writing && !isOff)}
+          />
+        }
+      >
+        <AlarmClockIcon />
+        Set alarm
+      </SharedTooltipTrigger>
+      {writing ? (
+        <div
+          role="group"
+          aria-label="Alarm"
+          className="order-last mx-2 mt-1 flex w-full items-start gap-2 rounded-lg bg-accent px-2.5 py-1.5"
+        >
+          <textarea
+            ref={focusOnMount}
+            rows={1}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+              event.stopPropagation();
+              event.currentTarget.blur();
+            }}
+            placeholder="Message to send when it wakes"
+            aria-label="Message to send when it wakes"
+            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
+          />
+          <div className="-my-1 shrink-0">
+            <ComposerAlarmButton
+              threadRef={ref}
+              disabledReason={
+                later.disabledReason ??
+                (text.trim() === "" ? "Type the message the alarm sends" : null)
+              }
+              readText={() => text}
+              onArmed={() => {
+                setText("");
+                setWriting(false);
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The status line above already says until when it sleeps. */
+function Asleep({ session }: { readonly session: MapSession }) {
+  const { ref, wakeMessage } = session;
+  const m = useMessages();
+  const { unsnoozeThread } = useThreadActions();
+  const wake = async () => {
+    const result = await unsnoozeThread(ref);
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    reportFailure("Failed to wake thread", squashAtomCommandFailure(result), m);
+  };
+  return (
+    <>
+      <Button size="xs" variant="ghost-muted" onClick={() => void wake()}>
+        <ClockIcon />
+        Wake now
+      </Button>
+      {wakeMessage === null ? null : (
+        <div className="order-last w-full">
+          <ComposerArmedAlarm threadRef={ref} />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Bell({ threadKey }: { readonly threadKey: string }) {
+  const isArmed = useSessionAlarmStore((store) => store.armed.includes(threadKey));
+  return (
+    <Button
+      size="xs"
+      variant="ghost-muted"
+      aria-pressed={isArmed}
+      data-pressed={isArmed || undefined}
+      onClick={() => {
+        // A gesture, so the alarm can play later while the user is away.
+        unlockNotificationAudio();
+        useSessionAlarmStore.getState().toggleArmed(threadKey);
+      }}
+    >
+      <BellRingIcon />
+      {isArmed ? "Alarm on" : "Wake me with an alarm"}
+    </Button>
+  );
+}
+
 export function BubbleSession({ session }: { readonly session: MapSession }) {
   const { key, ref, thread } = session;
   const navigate = useNavigate();
   const { map, change } = useCoordinatorMap();
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom).get(thread.environmentId);
-  const done = useInboxCardModel(session.row, {
-    onActed: () => useCoordinatorUi.setState({ open: null }),
+  const isIgnored = session.row.tab === "later" && effectiveIgnored(thread);
+  const card = useInboxCardModel(session.row, {
+    // A session that sleeps, or that comes back from Ignored, shows its new state here.
+    onActed: (outcome) => {
+      if (outcome === "done" && !isIgnored) useCoordinatorUi.setState({ open: null });
+    },
     onSendUndone: () => undefined,
-  })?.done;
+  });
+  const done = card?.done;
+
+  const markVisited = useMarkThreadVisited();
+  const onWokeSeen = useEffectEvent(() => {
+    const wokeAt = threadWokeAt(thread, { now: new Date().toISOString() });
+    if (wokeAt !== null) markVisited(ref, wokeAt);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server that the user has looked at the woken session
+  useEffect(() => {
+    if (session.woke) onWokeSeen();
+  }, [session.woke]);
 
   const takeOff = () => {
     const place = map.places[key];
@@ -200,7 +356,7 @@ export function BubbleSession({ session }: { readonly session: MapSession }) {
           </p>
         ) : null}
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <StatusLabel session={session} />
+          <StatusLabel session={session} canStopAlarm />
           <span className="inline-flex items-center gap-1.5">
             {providerEntries ? (
               <SidebarProviderStack thread={thread} providerEntryByInstanceId={providerEntries} />
@@ -219,28 +375,46 @@ export function BubbleSession({ session }: { readonly session: MapSession }) {
       <BubbleSection title="Color">
         <Swatches threadKey={key} />
       </BubbleSection>
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            void navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(ref),
-            })
-          }
-        >
-          Open session
-        </Button>
-        {done?.label === "Done" && done.disabledReason === null ? (
-          <Button size="sm" variant="ghost" onClick={() => done.run()}>
-            Mark as done
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(ref),
+              })
+            }
+          >
+            Open session
           </Button>
-        ) : null}
-        <Button size="sm" variant="ghost" onClick={takeOff}>
-          <UnplugIcon />
-          Take it off the map
-        </Button>
+          {done?.label === "Done" && done.disabledReason === null ? (
+            <Button size="sm" variant="ghost" onClick={() => done.run()}>
+              Mark as done
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={takeOff}>
+            <UnplugIcon />
+            Take off the map
+          </Button>
+        </div>
+        <div className="-mx-2 flex flex-wrap items-center gap-0.5">
+          {isIgnored && done ? (
+            <Button size="xs" variant="ghost-muted" onClick={() => done.run()}>
+              {done.label}
+            </Button>
+          ) : (
+            <>
+              {session.wakesAt !== null ? (
+                <Asleep session={session} />
+              ) : card ? (
+                <Awake session={session} later={card.later} />
+              ) : null}
+              <Bell threadKey={key} />
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

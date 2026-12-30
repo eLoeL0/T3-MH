@@ -1,20 +1,25 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useMessages } from "gt-react";
-import { GlobeIcon } from "lucide-react";
+import { ClockIcon, GlobeIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
+import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { previewEnvironment } from "../../state/preview";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { InboxLaterMenu } from "../inbox/InboxLaterMenu";
 import { Button } from "../ui/button";
+import { MenuTrigger } from "../ui/menu";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { MapSite } from "./mapModel";
 
@@ -27,8 +32,57 @@ export function BubbleSection(props: { readonly title: ReactNode; readonly child
   );
 }
 
-function reportFailure(title: string, description: string) {
-  toastManager.add(stackedThreadToast({ type: "error", title, description }));
+export function SnoozeButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly disabledReason: string | null;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onSnooze: (snoozedUntil: string) => void;
+  /** Stands on the button. Without it the button is only its icon, and its tooltip says the key. */
+  readonly label?: string;
+}) {
+  const { disabledReason, label } = props;
+  const isOff = disabledReason !== null;
+  return (
+    <InboxLaterMenu
+      environmentId={props.environmentId}
+      open={props.open}
+      onOpenChange={(open) => props.onOpenChange(open && !isOff)}
+      disabledReason={disabledReason}
+      customLabel="Custom…"
+      onSnooze={props.onSnooze}
+    >
+      <SharedTooltipTrigger
+        label={disabledReason ?? "Snooze (S)"}
+        disabled={label !== undefined && !isOff}
+        render={
+          <MenuTrigger
+            render={
+              <Button
+                size={label === undefined ? "icon-xs" : "xs"}
+                variant="ghost-muted"
+                aria-label="Snooze"
+                aria-disabled={isOff || undefined}
+              />
+            }
+          />
+        }
+      >
+        <ClockIcon />
+        {label}
+      </SharedTooltipTrigger>
+    </InboxLaterMenu>
+  );
+}
+
+export function reportFailure(title: string, error: unknown, m: MessageResolver) {
+  toastManager.add(
+    stackedThreadToast({
+      type: "error",
+      title,
+      description: thrownErrorMessage(error, m) ?? String(error),
+    }),
+  );
 }
 
 function SiteRow(props: {
@@ -58,8 +112,7 @@ function SiteRow(props: {
     setStopping(false);
     if (result._tag === "Success") props.onStopped();
     else if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      reportFailure(`Could not stop ${name}`, thrownErrorMessage(error, m) ?? String(error));
+      reportFailure(`Could not stop ${name}`, squashAtomCommandFailure(result), m);
     }
   };
 
@@ -87,10 +140,7 @@ function SiteRow(props: {
             aria-label={`Open ${name}`}
             onClick={() =>
               void openInBrowser(site.url).catch((error: unknown) =>
-                reportFailure(
-                  `Could not open ${name}`,
-                  thrownErrorMessage(error, m) ?? String(error),
-                ),
+                reportFailure(`Could not open ${name}`, error, m),
               )
             }
           >

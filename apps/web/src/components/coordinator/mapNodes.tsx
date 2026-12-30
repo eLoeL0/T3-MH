@@ -6,6 +6,8 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import {
+  AlarmClockIcon,
+  BellRingIcon,
   BotIcon,
   CheckIcon,
   ChevronUpIcon,
@@ -13,6 +15,7 @@ import {
   CircleCheckIcon,
   CircleDashedIcon,
   Clock3Icon,
+  ClockIcon,
   FolderIcon,
   GlobeIcon,
   MessageCircleQuestionIcon,
@@ -28,6 +31,7 @@ import { TextMorph } from "torph/react";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { useSessionAlarmStore } from "../../sessionAlarmStore";
 import { useProject } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { textDirection } from "../../textDirection";
@@ -36,6 +40,7 @@ import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
+import { SessionAlarmMarker, SnoozeWakeLabel } from "../sidebar/SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { hoverBox, leaveHover } from "./mapHoverStore";
 import type { MapMood, MapSession, MapSite, MapSub } from "./mapModel";
@@ -55,8 +60,21 @@ const MOODS: Record<MapMood, { readonly className: string; readonly Icon: Lucide
   idle: { className: "text-muted-foreground", Icon: MoonIcon },
 };
 
+const isAsleep = (session: MapSession) => session.label === "Snoozed";
+
 /** The shield is the sign that the app uses for a permission. */
-function signOf(session: MapSession) {
+function signOf(session: MapSession): {
+  readonly className: string;
+  readonly Icon: LucideIcon;
+  /** If the icon has a colour of its own. */
+  readonly iconClassName?: string;
+} {
+  if (isAsleep(session)) {
+    return session.wakeMessage === null
+      ? { ...MOODS.idle, Icon: ClockIcon }
+      : { ...MOODS.idle, Icon: AlarmClockIcon, iconClassName: "text-warning-foreground" };
+  }
+  if (session.woke) return { className: "text-info-foreground", Icon: ClockIcon };
   if (session.permission) return { ...MOODS.ask, Icon: ShieldIcon };
   if (session.label === "Answer goes out") {
     return { className: "text-foreground", Icon: Clock3Icon };
@@ -75,8 +93,11 @@ function elapsed(ms: number) {
 function Since({ session }: { readonly session: MapSession }) {
   const nowMs = Date.parse(`${useNowMinute()}Z`);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { since, mood } = session;
-  if (since === null) return null;
+  const { since, mood, wakesAt } = session;
+  if (isAsleep(session))
+    return wakesAt === null ? null : <SnoozeWakeLabel snoozedUntil={wakesAt} />;
+  // The end of its last run is not the time when it woke.
+  if (since === null || session.woke) return null;
   if (mood !== "done" && mood !== "failed") {
     const startMs = Date.parse(since);
     return elapsed(toServerClock(session.ref.environmentId, nowMs) - startMs);
@@ -85,8 +106,39 @@ function Since({ session }: { readonly session: MapSession }) {
   return `${isToday ? "at " : ""}${formatDayAwareTimestamp(since, timestampFormat, nowMs)}`;
 }
 
-export function StatusLabel({ session }: { readonly session: MapSession }) {
-  const { className, Icon } = signOf(session);
+/** The bell of a session that will ring. While it rings, a click can stop it. */
+function AlarmBell({
+  sessionKey,
+  canStop,
+  className,
+}: {
+  readonly sessionKey: string;
+  readonly canStop: boolean;
+  readonly className: string;
+}) {
+  const isArmed = useSessionAlarmStore((state) => state.armed.includes(sessionKey));
+  const isRinging = useSessionAlarmStore((state) => sessionKey in state.ringing);
+  if (canStop) return <SessionAlarmMarker threadKey={sessionKey} />;
+  return isArmed || isRinging ? (
+    <BellRingIcon
+      role="img"
+      aria-label={isRinging ? "Alarm rings" : "Alarm on"}
+      className={cn("shrink-0", className, isRinging ? "text-destructive" : "text-foreground/90")}
+    />
+  ) : null;
+}
+
+export function StatusLabel({
+  session,
+  canStopAlarm = false,
+}: {
+  readonly session: MapSession;
+  /** Not inside a button: the ringing bell is a button itself. */
+  readonly canStopAlarm?: boolean;
+}) {
+  const { className, Icon, iconClassName } = signOf(session);
+  const hasMessage = session.wakeMessage !== null;
+  const messageSign = { role: "img", "aria-label": "Sends a message when it wakes" };
   return (
     <span
       className={cn(
@@ -94,11 +146,18 @@ export function StatusLabel({ session }: { readonly session: MapSession }) {
         className,
       )}
     >
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <Icon
+        {...(hasMessage && isAsleep(session) ? messageSign : { "aria-hidden": true })}
+        className={cn("size-3.5 shrink-0", iconClassName)}
+      />
       {session.label}
       <span className="empty:hidden">
         <Since session={session} />
       </span>
+      {hasMessage && !isAsleep(session) ? (
+        <AlarmClockIcon {...messageSign} className="size-3.5 shrink-0 text-warning-foreground" />
+      ) : null}
+      <AlarmBell sessionKey={session.key} canStop={canStopAlarm} className="size-4" />
     </span>
   );
 }
@@ -178,8 +237,12 @@ const Far = ({ children, className }: { children: ReactNode; className?: string 
 const BOX =
   "border border-border bg-background text-left outline-none transition-[border-color,background-color,scale] duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:scale-[0.985] dark:bg-card";
 
-const quietClassOf = (mood: MapMood) =>
-  mood === "ask" ? "" : mood === "working" || mood === "waiting" ? "opacity-72" : "opacity-60";
+const quietClassOf = ({ mood, woke }: MapSession) =>
+  mood === "ask" || woke
+    ? ""
+    : mood === "working" || mood === "waiting"
+      ? "opacity-72"
+      : "opacity-60";
 
 export const SessionCard = memo(function SessionCard({
   session,
@@ -194,21 +257,29 @@ export const SessionCard = memo(function SessionCard({
   readonly onOpen: OpenBox;
 }) {
   const color = useThreadColorStore((state) => state.colors[session.key] ?? null);
-  const { className: signClass, Icon } = signOf(session);
+  const { className, Icon, iconClassName = className } = signOf(session);
   const { progress, mood, title } = session;
   const edge: Edge | undefined =
     mood === "ask" ? (isOpen ? "ask" : "wait") : isOpen ? "on" : undefined;
   return (
-    <button
-      type="button"
+    <div
       data-box="card"
       data-edge={edge}
-      aria-pressed={isOpen}
-      onClick={() => onOpen(session.key)}
       onPointerEnter={(event) => hoverBox(event, "card", session.key)}
       onPointerLeave={leaveHover}
-      className={cn(BOX, "group/card relative w-full cursor-pointer rounded-xl")}
+      className={cn(
+        BOX,
+        "group/card relative w-full rounded-xl has-[>button:focus-visible]:ring-2 has-[>button:focus-visible]:ring-inset has-[>button:focus-visible]:ring-ring",
+      )}
     >
+      {/* It lies under the words, because the bell on the card is a button too. */}
+      <button
+        type="button"
+        aria-label={`${title}, ${session.label}`}
+        aria-pressed={isOpen}
+        onClick={() => onOpen(session.key)}
+        className="absolute inset-0 cursor-pointer rounded-xl outline-none"
+      />
       {color ? (
         <span
           aria-hidden
@@ -218,8 +289,8 @@ export const SessionCard = memo(function SessionCard({
       ) : null}
       <span
         className={cn(
-          "relative block px-3 pt-2 pb-2.5 transition-opacity duration-200 group-hover/card:opacity-100",
-          !isOpen && quietClassOf(mood),
+          "pointer-events-none relative block px-3 pt-2 pb-2.5 transition-opacity duration-200 group-hover/card:opacity-100",
+          !isOpen && quietClassOf(session),
         )}
       >
         <Near className="flex flex-col gap-1.5">
@@ -233,7 +304,7 @@ export const SessionCard = memo(function SessionCard({
             <SessionLogo session={session} />
           </span>
           <span className="flex h-4 items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
-            <StatusLabel session={session} />
+            <StatusLabel session={session} canStopAlarm />
             {machine === null ? null : (
               <span dir="auto" className="min-w-0 truncate">
                 {machine}
@@ -251,10 +322,11 @@ export const SessionCard = memo(function SessionCard({
           <span className="line-clamp-2 flex-1 font-medium tracking-tight text-pretty text-foreground">
             {title}
           </span>
-          <Icon className={cn("size-6 shrink-0", signClass)} />
+          <AlarmBell sessionKey={session.key} canStop={false} className="size-5" />
+          <Icon className={cn("size-6 shrink-0", iconClassName)} />
         </Far>
       </span>
-    </button>
+    </div>
   );
 });
 

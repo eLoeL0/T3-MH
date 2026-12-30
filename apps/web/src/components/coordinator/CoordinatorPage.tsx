@@ -15,7 +15,7 @@ import type { MapMemory } from "./mapController";
 import { useMapSessions } from "./useMapSessions";
 
 /** The map opens where the user left it. */
-const memory: MapMemory = { camera: null, wide: {}, hinted: false };
+const memory: MapMemory = { camera: null, touched: false, wide: {}, hinted: false };
 
 export function CoordinatorPage() {
   const { state, map, change, sessions, threads, machines, openKeys } = useMapSessions();

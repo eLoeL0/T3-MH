@@ -15,21 +15,19 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } fro
 import { msg, part, plural, T, useGT, useMessages, Var, type M } from "gt-react";
 import { type ReactNode, useEffect, useRef } from "react";
 
-import { useClientSettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import type { InboxPageCommand } from "../../shortcuts/inboxCommands";
 import ChatMarkdown from "../ChatMarkdown";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { RelativeTime } from "../RelativeTime";
-import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { InboxLaterMenu } from "./InboxLaterMenu";
 import type { InboxPromptHistory } from "./inboxPrompts";
 import { InboxPromptBox } from "./InboxPromptBox";
 import { InboxReplyComposer, type InboxReplyMessage } from "./InboxReplyComposer";
@@ -83,6 +81,7 @@ export interface InboxCardModel {
   readonly headline: string;
   /** Raw `<sure …>` pill markup that ended the agent's line one. */
   readonly headlineReliability: string | null;
+  readonly ask: AgentReport["ask"];
   /** What the app knows about the latest run; null when it does not know. */
   readonly facts: { readonly filesChanged: number | null; readonly runMs: number | null };
   readonly fields: AgentReport["fields"];
@@ -516,9 +515,23 @@ export function InboxCard(props: {
               open={props.laterMenuOpen}
               onOpenChange={props.onLaterMenuOpenChange}
               disabledReason={model.later.disabledReason}
-              shortcut={keyLabel(keybindings, "inbox.later")}
+              customLabel={<T>Pick a time…</T>}
               onSnooze={model.later.run}
-            />
+            >
+              <MenuTrigger
+                render={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={model.later.disabledReason !== null}
+                    title={model.later.disabledReason ?? undefined}
+                  />
+                }
+              >
+                <T>Later</T>
+                <Kbd>{keyLabel(keybindings, "inbox.later")}</Kbd>
+              </MenuTrigger>
+            </InboxLaterMenu>
             {model.ignore ? (
               <Button
                 size="sm"
@@ -625,66 +638,5 @@ export function InboxCardNav(props: {
       <span className="min-w-0 flex-1" />
       {props.children}
     </header>
-  );
-}
-
-function InboxLaterMenu(props: {
-  readonly environmentId: InboxRow["thread"]["environmentId"];
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly disabledReason: string | null;
-  readonly shortcut: string | null;
-  readonly onSnooze: (snoozedUntil: string) => void;
-}) {
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const open = props.open && props.disabledReason === null;
-  const presets = open
-    ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
-      resolveSnoozePresets(new Date(), timestampFormat, props.environmentId)
-    : [];
-  return (
-    <Menu open={open} onOpenChange={props.onOpenChange}>
-      <MenuTrigger
-        render={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={props.disabledReason !== null}
-            title={props.disabledReason ?? undefined}
-          />
-        }
-      >
-        <T>Later</T>
-        <Kbd>{props.shortcut}</Kbd>
-      </MenuTrigger>
-      <MenuPopup align="start">
-        {presets.map((preset) => (
-          <MenuItem
-            key={preset.id}
-            onClick={() => {
-              const picked = pickSnoozePreset(
-                presets,
-                preset.id,
-                timestampFormat,
-                props.environmentId,
-              );
-              if (picked) props.onSnooze(picked.snoozedUntil);
-            }}
-          >
-            {preset.label}
-            <MenuShortcut>{preset.whenLabel}</MenuShortcut>
-          </MenuItem>
-        ))}
-        {presets.length > 0 ? <MenuSeparator /> : null}
-        <MenuItem
-          onClick={async () => {
-            const choice = await requestCustomSnooze();
-            if (choice) props.onSnooze(choice.snoozedUntil);
-          }}
-        >
-          <T>Pick a time…</T>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
   );
 }

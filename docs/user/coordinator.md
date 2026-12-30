@@ -30,6 +30,21 @@ A thread on the map asks you there, not in the [Inbox](./inbox.md). The Inbox
 says how many questions are with the coordinator, and **Go there** opens the
 map.
 
+**Later** (`L`) only puts the question at the end of the line. **Snooze** (`S`)
+hides it until the time you pick.
+
+## Snooze a thread or set an alarm
+
+Open a card and choose **Its work** if it shows a question.
+
+- **Snooze** lets the thread sleep until the time you pick. Its card stays on the
+  map, faded, with the time left.
+- **Set alarm** also sends the thread your message when it wakes.
+- **Wake me with an alarm** rings on this device when the thread finishes or
+  needs you.
+
+You can also right-click a card for the same menu as in the sidebar.
+
 ## Take a thread off the map
 
 Drag its card back over the sidebar and let go, or right-click the thread in the

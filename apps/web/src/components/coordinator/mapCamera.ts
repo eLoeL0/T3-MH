@@ -135,7 +135,7 @@ export class Camera {
   }
 
   /** Moves only as far as it must to show a box. */
-  reveal(box: Rect, top = 66, side = 24, bottom = 24) {
+  reveal(box: Rect, top = 66, side = 24, bottom = 64) {
     const { x, y, z } = this.view;
     const left = box.x * z + x;
     const high = box.y * z + y;

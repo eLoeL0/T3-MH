@@ -5,10 +5,10 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  Clock3Icon,
   CornerDownLeftIcon,
   FileTextIcon,
   ListChecksIcon,
+  ListEndIcon,
   ShieldIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
@@ -17,13 +17,15 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { cn } from "../../lib/utils";
 import { claimsKey } from "../../shortcuts/inboxCommands";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ComposerAlarmButton } from "../chat/ComposerAlarmButton";
 import ChatMarkdown from "../ChatMarkdown";
 import type { InboxCardModel, InboxCardOption } from "../inbox/InboxCard";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { bubbleLines } from "./bubbleLines";
+import { bubbleText, optionText } from "./bubbleLines";
+import { SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
 import { type MapSession, nextQuestion, questionLine } from "./mapModel";
 
@@ -63,8 +65,10 @@ function scrollToMore(extra: HTMLElement | null) {
   body.scrollTo({ top: extra.offsetTop - 64, behavior: reduced ? "auto" : "smooth" });
 }
 
-function messageOf(card: InboxCardModel): string {
+/** The whole message, with line one when the box shows other words as the question. */
+function messageOf(card: InboxCardModel, title: string): string {
   return [
+    title === card.headline ? null : `**${card.headline}**`,
     card.body,
     card.decided.length > 0
       ? `**Decided myself**\n\n${card.decided.map((item) => `- ${item}`).join("\n")}`
@@ -87,6 +91,7 @@ function OptionButton(props: {
   readonly onHover: () => void;
 }) {
   const { option, at, armed, chosen, out } = props;
+  const { label, description } = optionText(option);
   return (
     <button
       type="button"
@@ -115,14 +120,14 @@ function OptionButton(props: {
       </span>
       <span className="min-w-0 flex-1 break-words">
         <span className="flex items-baseline justify-between gap-2 font-medium text-foreground">
-          <span className="min-w-0">{stripReplyTags(option.label)}</span>
+          <span className="min-w-0">{stripReplyTags(label)}</span>
           {option.preselect ? (
             <span className="shrink-0 text-xs text-success-foreground">Recommended</span>
           ) : null}
         </span>
-        {option.description ? (
+        {description ? (
           <span className="block text-pretty text-muted-foreground">
-            {stripReplyTags(option.description)}
+            {stripReplyTags(description)}
           </span>
         ) : null}
       </span>
@@ -143,6 +148,7 @@ export function BubbleQuestion(props: {
   const later = useCoordinatorUi((state) => state.later);
   const [own, setOwn] = useState(() => drafts.get(key) ?? "");
   const [more, setMore] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const shown = useRef({ questionId: "", at: 0 });
 
@@ -151,16 +157,20 @@ export function BubbleQuestion(props: {
     setOwn(text);
   };
 
+  const closeSoon = () => {
+    props.onSent(true);
+    clearTimeout(closing);
+    closing = setTimeout(() => {
+      // The user can have opened something else in the meantime.
+      const isOpen = useCoordinatorUi.getState().open === key;
+      useCoordinatorUi.setState({ answeredAt: Date.now(), ...(isOpen ? { open: null } : {}) });
+    }, CHECK_SHOWS_MS);
+  };
   const model = useInboxCardModel(session.row, {
-    onActed: () => {
-      writeOwn("");
-      props.onSent(true);
-      clearTimeout(closing);
-      closing = setTimeout(() => {
-        // The user can have opened something else in the meantime.
-        const isOpen = useCoordinatorUi.getState().open === key;
-        useCoordinatorUi.setState({ answeredAt: Date.now(), ...(isOpen ? { open: null } : {}) });
-      }, CHECK_SHOWS_MS);
+    onActed: (outcome) => {
+      // The question comes back after a snooze, and so do the words for it.
+      if (outcome !== "later") writeOwn("");
+      closeSoon();
     },
     onSendUndone: () => {
       clearTimeout(closing);
@@ -213,6 +223,11 @@ export function BubbleQuestion(props: {
     setPressed({ ...live, number: null });
     card.reply.run({ text, context: null, attachments: [] });
   };
+  const snooze = (snoozedUntil: string) => {
+    if (sent || card === null) return;
+    setPressed({ ...live, number: null });
+    card.later.run(snoozedUntil);
+  };
   const move = (step: 1 | -1) => {
     const next = line[(index + step + line.length) % line.length];
     if (next !== undefined && next !== key) {
@@ -230,7 +245,8 @@ export function BubbleQuestion(props: {
     });
   };
 
-  const message = card === null ? "" : messageOf(card);
+  const words = card === null ? { title: "", lines: [] } : bubbleText(card);
+  const message = card === null ? "" : messageOf(card, words.title);
   const longCommand = card?.detail != null && isLongCommand(card.detail);
   const hasMore = message !== "" || longCommand;
   const writable = card !== null && card.reply.disabledReason === null;
@@ -244,6 +260,8 @@ export function BubbleQuestion(props: {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
     if (isEditableFocused(event.target) || !claimsKey(event)) return;
+    // The menu of the times takes the focus a moment after it opens.
+    if (document.querySelector('[role="menu"]')) return;
     const pressedKey = event.key.toLowerCase();
     const number = /^[1-9]$/.test(pressedKey) ? Number(pressedKey) : null;
     if (pressedKey === "arrowdown" || pressedKey === "arrowup") {
@@ -266,6 +284,9 @@ export function BubbleQuestion(props: {
     switch (pressedKey) {
       case "l":
         return putOff();
+      case "s":
+        event.preventDefault();
+        return setSnoozing(!sent && card?.later.disabledReason === null);
       case "o":
         return setMore((open) => !open);
       case "r":
@@ -302,12 +323,12 @@ export function BubbleQuestion(props: {
             className="mt-0.5 size-5 shrink-0 text-warning-foreground"
           />
         ) : null}
-        <span className="min-w-0 break-words">{card.headline}</span>
+        <span className="min-w-0 break-words">{words.title}</span>
       </h2>
-      {card.note || card.fields.length > 0 || card.body ? (
+      {card.note || card.fields.length > 0 || words.lines.length > 0 ? (
         <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
           {card.note ? <p className="text-pretty break-words">{card.note}</p> : null}
-          {card.fields.length > 0
+          {card.fields.length > 0 && card.ask === null
             ? card.fields.map((entry) => (
                 <div
                   key={entry.label}
@@ -319,7 +340,7 @@ export function BubbleQuestion(props: {
                   <ChatMarkdown inline text={entry.text} {...markdown} />
                 </div>
               ))
-            : bubbleLines(card.body ?? "").map((text) => (
+            : words.lines.map((text) => (
                 <div key={text} className="line-clamp-3 text-pretty">
                   <ChatMarkdown inline text={text} {...markdown} />
                 </div>
@@ -395,10 +416,23 @@ export function BubbleQuestion(props: {
                 className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
               />
               {own.trim() ? (
-                <Button size="xs" variant="ghost" type="submit" disabled={sent}>
-                  Send
-                  <CornerDownLeftIcon />
-                </Button>
+                <div className="-my-1 flex shrink-0 items-center">
+                  <ComposerAlarmButton
+                    threadRef={ref}
+                    disabledReason={card.later.disabledReason}
+                    readText={() => own}
+                    onArmed={(text) => {
+                      // Text typed while the alarm was being set stays.
+                      if (drafts.get(key) === text) writeOwn("");
+                      setPressed({ ...live, number: null });
+                      closeSoon();
+                    }}
+                  />
+                  <Button size="xs" variant="ghost" type="submit" disabled={sent}>
+                    Send
+                    <CornerDownLeftIcon />
+                  </Button>
+                </div>
               ) : null}
             </form>
           ) : null}
@@ -428,12 +462,19 @@ export function BubbleQuestion(props: {
           <ChatMarkdown className="text-xs text-muted-foreground" text={message} {...markdown} />
         </div>
       ) : null}
-      <div className="-mx-1.5 -mb-1.5 flex items-center gap-0.5">
+      <div className="-mx-1.5 -mb-1.5 flex flex-wrap items-center gap-0.5">
         <Button size="xs" variant="ghost-muted" disabled={isLast} onClick={putOff}>
-          <Clock3Icon />
+          <ListEndIcon />
           Later
           <Kbd className="max-sm:hidden">L</Kbd>
         </Button>
+        <SnoozeButton
+          environmentId={ref.environmentId}
+          disabledReason={card.later.disabledReason}
+          open={snoozing}
+          onOpenChange={setSnoozing}
+          onSnooze={snooze}
+        />
         {hasMore ? (
           <Button
             size="xs"

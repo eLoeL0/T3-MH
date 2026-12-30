@@ -41,6 +41,8 @@ const GLIDE_MS = 280;
 const FIRST_LOOK_MS = 520;
 /** After an answer the map stands still this long, then it goes on to the next question. */
 const NEXT_QUESTION_MS = 1150;
+/** The button with the questions lies at the bottom, and it must cover no card. */
+const BUTTON_ROOM = 48;
 const NEW_CARD_H = 92;
 const FAR_BELOW = 0.7;
 const NEAR_ABOVE = 0.74;
@@ -61,6 +63,8 @@ export interface Held {
 /** What the map keeps while its page is closed. */
 export interface MapMemory {
   camera: CameraPose | null;
+  /** The user moved the map with their own hand since it last showed everything. */
+  touched: boolean;
   wide: Readonly<Record<string, boolean>>;
   hinted: boolean;
 }
@@ -134,6 +138,9 @@ export class MapController {
   private end = 0;
   /** The hand moved the open branch, so the bubble must come back into view. */
   private refit = false;
+  /** A click on empty space closed the bubble, so no card gets the focus. */
+  private isClickedAway = false;
+  private isQuietFocus = false;
   private glideFrame = 0;
   private nextTimer = 0;
   private mailTimer = 0;
@@ -152,8 +159,10 @@ export class MapController {
     camera.bounds = scene.goal.box;
     camera.w = box.clientWidth;
     camera.h = box.clientHeight;
-    if (memory.camera) camera.stand(memory.camera);
-    else this.showWhole("jump");
+    if (memory.camera) {
+      camera.stand(memory.camera);
+      camera.touched = memory.touched;
+    } else this.showWhole("jump");
     if (!scene.ready) {
       const timer = window.setTimeout(host.onReady, prefersReducedMotion() ? 0 : FIRST_LOOK_MS);
       this.cleanups.push(() => window.clearTimeout(timer));
@@ -179,6 +188,7 @@ export class MapController {
   }
 
   destroy() {
+    this.memory.touched = this.camera.touched;
     this.stopHand?.();
     this.stopGlide();
     window.clearTimeout(this.nextTimer);
@@ -205,6 +215,9 @@ export class MapController {
     if (was.open !== null && was.open !== open) {
       const isGone = open === null && !rectOf(scene.goal, was.open);
       if (isGone) this.host.onClose();
+      const isAnswered = scene.answeredAt !== was.answeredAt;
+      if (open === null && !isAnswered && !this.isClickedAway) this.giveFocusBack(was.open);
+      this.isClickedAway = false;
     }
     const isNew = open !== was.open || scene.about !== was.about || ready !== was.ready || isFirst;
     if (ready && open && isNew) {
@@ -227,6 +240,17 @@ export class MapController {
     return this.refit || Object.keys(scene.places).length === 0;
   }
 
+  /** The focus was in the bubble that is gone. It goes to its box, and the map stays. */
+  private giveFocusBack(id: string) {
+    if (document.activeElement !== document.body) return;
+    const { world } = this.elements;
+    this.isQuietFocus = true;
+    world
+      .querySelector<HTMLElement>(`[data-n="${CSS.escape(id)}"] button`)
+      ?.focus({ preventScroll: true });
+    this.isQuietFocus = false;
+  }
+
   /** The first cards of an empty map, or the one that the user just put there. */
   private showNew(was: MapScene, scene: MapScene) {
     const before = Object.keys(was.goal.cards).length;
@@ -237,13 +261,30 @@ export class MapController {
     if (was.members === scene.members || scene.held) return;
     const known = new Set(was.members.map((member) => member.key));
     const added = scene.members.filter((member) => !known.has(member.key));
+    if (!this.camera.touched && added.some((member) => !scene.places[member.key])) {
+      return this.showWhole();
+    }
     const card = added.length === 1 ? scene.goal.cards[added[0]!.key] : undefined;
-    if (card) this.camera.reveal(card);
+    if (card) this.look(card);
+  }
+
+  /** Shows a box. The hand did not move the map, so only an open bubble must not pull it back. */
+  private look(rect: Rect) {
+    const { camera, scene } = this;
+    const { touched } = camera;
+    camera.reveal(rect);
+    if (scene.open === null) camera.touched = touched;
+  }
+
+  /** A menu opens over the map, so the press before it is no drag. */
+  letGo() {
+    this.stopHand?.();
   }
 
   showWhole(how: "fly" | "jump" = "fly") {
     const { camera, scene } = this;
-    camera[how](whole(scene.goal, camera.w, camera.h));
+    camera.touched = false;
+    camera[how](whole(scene.goal, camera.w, camera.h - BUTTON_ROOM));
   }
 
   showProject(id: string) {
@@ -295,7 +336,7 @@ export class MapController {
       added.push(box);
       at = { x: box.x, y: box.y + box.h + 20 };
     }
-    if (added.length > 0) camera.reveal(union(added));
+    if (added.length > 0) this.look(union(added));
     return places;
   }
 
@@ -457,7 +498,7 @@ export class MapController {
   private bringIn(event: FocusEvent) {
     const target = event.target as HTMLElement;
     const node = target.closest<HTMLElement>("[data-node]");
-    if (!node || !target.matches(":focus-visible")) return;
+    if (!node || this.isQuietFocus || !target.matches(":focus-visible")) return;
     const { camera } = this;
     const bounds = this.elements.box.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
@@ -568,7 +609,10 @@ export class MapController {
         const speed = (distance: number) => (seconds > 0.01 ? distance / seconds : 0);
         camera.throwAt(speed(last.x - first.x), speed(last.y - first.y));
       },
-      onClick: this.host.onClose,
+      onClick: () => {
+        this.isClickedAway = this.scene.open !== null;
+        this.host.onClose();
+      },
     });
   }
 
@@ -651,6 +695,8 @@ export class MapController {
   private drop(held: Held) {
     const { goal, open, places } = this.scene;
     const { kind, id, cards } = held;
+    // The user arranges the map now, so no question comes by itself.
+    window.clearTimeout(this.nextTimer);
     const head = goal.heads.find((other) => other.id === id);
     const isHead = kind === "head" && head !== undefined;
     const from = isHead ? head.rect : rectOf(goal, id);
@@ -677,7 +723,7 @@ export class MapController {
     if (open !== null && (kind === "coord" || id === open || cards.includes(open))) {
       this.refit = true;
     } else {
-      this.camera.reveal({ ...from, ...to, w: Math.min(from.w, CARD_W) });
+      this.look({ ...from, ...to, w: Math.min(from.w, CARD_W) });
     }
     const by = { x: held.by.x + off.x, y: held.by.y + off.y };
     this.host.onChange({ type: "place", places: placesOf({ ...held, to, by }, places) });

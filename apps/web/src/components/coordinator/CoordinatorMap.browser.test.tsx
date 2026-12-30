@@ -3,13 +3,14 @@ import {
   presentThreadShell,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   CoordinatorMap as CoordinatorMapState,
   CoordinatorMapChange,
 } from "@t3tools/contracts/coordinatorMap";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { applyCoordinatorMapChange, emptyCoordinatorMap } from "@t3tools/shared/coordinatorMap";
+import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -18,16 +19,35 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import "./coordinator.css";
 
-import { act, render } from "../../../test/render";
+import {
+  ENVIRONMENT_ID,
+  type FakeDriver,
+  installFakeEnvironment,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { act, fakeTimers, render } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { useSessionAlarmStore } from "../../sessionAlarmStore";
+import { readThreadShell } from "../../state/entities";
 import { makeThreadFixture } from "../../test-fixtures";
+import { holdInboxSend } from "../inbox/inboxSendHold";
 import { CoordinatorMap } from "./CoordinatorMap";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapMemory } from "./mapController";
 import { buildMapSessions } from "./mapModel";
 
-const env = EnvironmentId.make("env");
-const keyOf = (id: string) => `env:${id}`;
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
+vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    original<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+const env = ENVIRONMENT_ID;
+const keyOf = (id: string) => `${env}:${id}`;
 const at = (time: string) => DateTime.makeUnsafe(`2026-12-30T${time}:00.000Z`);
 
 function shell(id: string, source: Partial<OrchestrationV2ThreadShell> = {}) {
@@ -83,14 +103,24 @@ function sessionsOf({ threads, statuses = {} }: Fixture, map: CoordinatorMapStat
 
 const TWO: Fixture = { threads: [shell("a"), shell("b")], members: ["a", "b"] };
 
+/** Waits until the map stands still. The boxes move once more when their height is known. */
+const stand = () =>
+  vi.waitFor(
+    () => expect(document.querySelector<HTMLElement>("[data-world]")!.style.willChange).toBe(""),
+    { timeout: 5000 },
+  );
+
 /** The map with a state that keeps its changes, as the server does. */
 async function setup(fixture: Fixture, { isAccepting = true, isFirstVisit = false } = {}) {
   useCoordinatorUi.setState({ open: null, about: false, later: [], answeredAt: null, carry: null });
+  useSessionAlarmStore.setState({ armed: [], ringing: {} });
   await page.viewport(1200, 800);
   const changes: CoordinatorMapChange[] = [];
+  const outside = { change: (_: CoordinatorMapChange) => {} };
   // Without a first look, the map stands still from the start.
   const memory: MapMemory = {
     camera: isFirstVisit ? null : { z: 1, cx: 400, cy: 200 },
+    touched: false,
     wide: {},
     hinted: true,
   };
@@ -102,11 +132,13 @@ async function setup(fixture: Fixture, { isAccepting = true, isFirstVisit = fals
         addedAt: "2026-12-30T09:00:00.000Z",
       })),
     }));
-    const [change] = useState(() => (next: CoordinatorMapChange) => {
-      changes.push(next);
-      if (isAccepting) {
+    const [change] = useState(() => {
+      outside.change = (next) =>
         setMap((known) => applyCoordinatorMapChange(known, next, "2026-12-30T12:00:00.000Z"));
-      }
+      return (next: CoordinatorMapChange) => {
+        changes.push(next);
+        if (isAccepting) outside.change(next);
+      };
     });
     return (
       <AppAtomRegistryProvider>
@@ -128,15 +160,21 @@ async function setup(fixture: Fixture, { isAccepting = true, isFirstVisit = fals
   const container = document.createElement("div");
   container.style.cssText = "position: fixed; inset: 0 0 0 200px;";
   const screen = await render(<Host fixture={fixture} />, { container });
+  if (!isFirstVisit) await stand();
   return {
     screen,
     changes,
+    /** As the plus in the sidebar does. */
+    give: (id: string) => act(() => outside.change({ type: "add", keys: [keyOf(id)] })),
     show: (next: Fixture) => screen.rerender(<Host fixture={next} />),
   };
 }
 
 const card = (id: string) =>
   document.querySelector<HTMLElement>(`[data-node="card"][data-n="${keyOf(id)}"]`);
+
+/** What the card shows at the normal size. */
+const near = (id: string) => card(id)!.querySelector<HTMLElement>('[data-layer="near"]')!;
 
 const boxOf = (id: string) => {
   const { x, y } = card(id)!.getBoundingClientRect();
@@ -290,5 +328,158 @@ describe("CoordinatorMap", () => {
     expect(document.querySelector(".bubble")).toBeNull();
     expect(useCoordinatorUi.getState().open).toBeNull();
     expect(card("b")?.textContent).toContain("Session b");
+  });
+
+  it("says which sessions sleep, until when, and which one just woke", async () => {
+    using _timers = fakeTimers({ now: Date.parse("2026-12-30T12:00:00.000Z") });
+    const asleep = { snoozedAt: at("11:00"), snoozedUntil: at("14:00") };
+    const { screen } = await setup({
+      threads: [
+        shell("a", asleep),
+        shell("b", { ...asleep, snoozeWakeMessage: "Go on" }),
+        shell("c", { ...asleep, snoozeWakeMessage: "Go on" }),
+        shell("d", { snoozedAt: at("10:45"), snoozedUntil: at("11:30") }),
+      ],
+      members: ["a", "b", "c", "d"],
+      statuses: { c: "input" },
+    });
+    await using _screen = screen;
+    const hasMessage = (id: string) =>
+      card(id)!.querySelector('[aria-label="Sends a message when it wakes"]') !== null;
+    const opacity = (id: string) =>
+      Number(getComputedStyle(near(id).parentElement!).getPropertyValue("opacity"));
+    expect(near("a").textContent).toContain("Snoozed2h");
+    expect(hasMessage("a")).toBe(false);
+    expect(near("b").textContent).toContain("Snoozed2h");
+    expect(hasMessage("b")).toBe(true);
+    // A question says more than the sleep.
+    expect(near("c").textContent).toContain("Needs you");
+    expect(near("c").textContent).not.toContain("Snoozed");
+    expect(hasMessage("c")).toBe(true);
+    expect(near("d").textContent).toMatch(/Woke$/);
+    expect(opacity("a")).toBeLessThan(1);
+    expect(opacity("d")).toBe(1);
+  });
+
+  it("stops a ringing bell without opening the box", async () => {
+    const { screen } = await setup(TWO);
+    await using _screen = screen;
+    await act(() => useSessionAlarmStore.setState({ armed: [keyOf("a")] }));
+    await expect.element(screen.getByRole("img", { name: "Alarm on" })).toBeVisible();
+    await act(() => useSessionAlarmStore.getState().startRinging(keyOf("a"), "Session a"));
+    await userEvent.click(screen.getByRole("button", { name: "Stop alarm" }));
+    expect(useSessionAlarmStore.getState().ringing).toEqual({});
+    expect(useCoordinatorUi.getState().open).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Session a, Done" }));
+    expect(useCoordinatorUi.getState().open).toBe(keyOf("a"));
+  });
+
+  it("opens the menu of a session with a right-click, and nothing else", async () => {
+    using _environment = installFakeEnvironment([threadWithHistory("a", 1)]);
+    const { screen, changes } = await setup(TWO);
+    await using _screen = screen;
+    const ref = { environmentId: env, threadId: ThreadId.make("a") };
+    await vi.waitFor(() => expect(readThreadShell(ref)).not.toBeNull(), { timeout: 5000 });
+    const from = boxOf("a");
+    // On a Mac the control key and the first button are a right-click too.
+    await pointer("pointerdown", card("a")!, from.x + 20, from.y + 12, { ctrlKey: true });
+    await userEvent.click(card("a")!, { button: "right" });
+    await expect.element(page.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+    await pointer("pointermove", window, from.x + 200, from.y + 200);
+    await pointer("pointerup", window, from.x + 200, from.y + 200);
+    expect(boxOf("a")).toEqual(from);
+    expect(changes).toEqual([]);
+    expect(useCoordinatorUi.getState().open).toBeNull();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("menuitem", { name: "Copy link" })).not.toBeInTheDocument();
+  });
+
+  it("opens the first question with the blue button, which goes away while a box is open", async () => {
+    const ids = ["a", "b", "c", "d", "e"];
+    const { screen } = await setup({
+      threads: ids.map((id) => shell(id)),
+      members: ids,
+      statuses: { a: "input", b: "input" },
+    });
+    await using _screen = screen;
+    const button = screen.getByRole("button", { name: "Answer 2 questions" });
+    // It covers no card when the whole map is in view.
+    await userEvent.click(screen.getByRole("button", { name: "Whole map" }));
+    await stand();
+    expect(card("e")!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      button.element().getBoundingClientRect().top,
+    );
+    await userEvent.click(button);
+    expect(useCoordinatorUi.getState().open).toBe(keyOf("a"));
+    const dock = document.querySelector<HTMLElement>("[data-dock]")!;
+    expect(dock.inert).toBe(true);
+    await vi.waitFor(() => expect(getComputedStyle(dock).opacity).toBe("0"));
+    await act(() => useCoordinatorUi.setState({ open: null }));
+    expect(dock.inert).toBe(false);
+  });
+
+  it("shows the whole map after each new card, until the hand moves the map", async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `s${index + 10}`);
+    const { screen, give } = await setup({
+      threads: ids.map((id) => shell(id)),
+      members: ids.slice(0, 1),
+    });
+    await using _screen = screen;
+    const { top, bottom } = screen.container.getBoundingClientRect();
+    const coordinator = document.querySelector('[data-node="coord"]')!;
+    for (const id of ids.slice(1, 11)) await give(id);
+    const world = document.querySelector<HTMLElement>("[data-world]")!;
+    await vi.waitFor(
+      () => {
+        // The map stands still.
+        expect(world.style.willChange).toBe("");
+        expect(card(ids[10]!)!.getBoundingClientRect().bottom).toBeLessThan(bottom);
+        expect(coordinator.getBoundingClientRect().top).toBeGreaterThan(top);
+      },
+      { timeout: 5000 },
+    );
+
+    const width = () => Math.round(coordinator.getBoundingClientRect().width);
+    const map = document.querySelector("[data-map]")!;
+    await act(() => {
+      map.dispatchEvent(new WheelEvent("wheel", { deltaY: -300, ctrlKey: true, cancelable: true }));
+    });
+    const byHand = width();
+    await give(ids[11]!);
+    await vi.waitFor(() => {
+      expect(card(ids[11]!)!.getBoundingClientRect().bottom).toBeLessThan(bottom);
+    });
+    expect(width()).toBe(byHand);
+  });
+
+  it("takes the last answer back with Z", async () => {
+    const { screen } = await setup(TWO);
+    await using _screen = screen;
+    const send = vi.fn(async () => {});
+    const onUndo = vi.fn();
+    holdInboxSend({ label: "Option 2 sent", key: keyOf("a"), send, onUndo });
+    await userEvent.keyboard("z");
+    expect(onUndo).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("gives the focus back to the card when its box closes, but not after an answer", async () => {
+    const { screen } = await setup(TWO);
+    await using _screen = screen;
+    await act(() => useCoordinatorUi.setState({ open: keyOf("a") }));
+    await vi.waitFor(() => expect(document.querySelector(".bubble")).not.toBeNull());
+    await userEvent.keyboard("{Escape}");
+    expect(useCoordinatorUi.getState().open).toBeNull();
+    expect(card("a")!.contains(document.activeElement)).toBe(true);
+
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(card("a")!.contains(document.activeElement)).toBe(true);
+
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(screen.getByRole("region", { name: "Session a" }));
+    await act(() => (document.activeElement as HTMLElement).blur());
+    await act(() => useCoordinatorUi.setState({ open: null, answeredAt: 1 }));
+    expect(document.activeElement).toBe(document.body);
   });
 });
