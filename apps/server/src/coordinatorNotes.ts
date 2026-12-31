@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts/coordinatorNotes";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import {
+  answeredByCoordinator,
   applyCoordinatorNotesChange,
   emptyCoordinatorNotes,
 } from "@t3tools/shared/coordinatorNotes";
@@ -76,7 +77,8 @@ const make = Effect.gen(function* () {
               fs.rename(filePath, path.join(stateDir, "coordinator-notes.broken.json")),
             ),
             Effect.ignore({ log: true }),
-            Effect.as(emptyCoordinatorNotes),
+            // The user may have turned the answers off, so only they turn them on again.
+            Effect.as({ ...emptyCoordinatorNotes, answers: false }),
           ),
     ),
   );
@@ -127,11 +129,15 @@ const make = Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     const id = yield* random.uuidV4();
     const problem = yield* modify((notes) => {
+      if (input.type === "mine" && answeredByCoordinator(notes, input) !== undefined) {
+        const message = "The coordinator answered this a moment ago. You find it under Decided.";
+        return [{ message, isAnswered: true }, notes];
+      }
       const next = applyCoordinatorNotesChange(notes, input, { now, id });
       const tooMuch = overLimit(notes, next);
-      return [tooMuch, tooMuch === null ? next : notes];
+      return tooMuch === null ? [null, next] : [{ message: tooMuch }, notes];
     });
-    if (problem !== null) return yield* new CoordinatorNotesError({ message: problem });
+    if (problem !== null) return yield* new CoordinatorNotesError(problem);
     return current;
   });
 

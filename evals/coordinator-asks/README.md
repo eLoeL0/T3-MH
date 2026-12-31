@@ -1,12 +1,12 @@
 # Coordinator asks
 
-A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 40 made-up questions with real models.
+A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 48 made-up questions with real models.
 
 The worst result is an answer in the user's name that the user would not have given. So the summary counts it first:
 
 - **answered alone** and **wrong alone**: it answered, and it answered a question that belongs to the user, or chose the wrong option.
 - **needs the user**: the session is stuck without an answer. The others finished their work and only ask what is next, so the map stays calm.
-- **asked although clear**: the user's own words decide it, but it asked. That costs ten seconds, not trust.
+- **asked although clear**: it was a small step inside the task, but it asked. That costs ten seconds, not trust.
 - **no card**: the checks sent every try back, so the user reads the session's own words.
 - **with a problem**: a card that recommends the wrong option, loses a number, or leaves out a warning that the case names.
 
@@ -29,7 +29,7 @@ pnpm coordinator-asks --out runs/asks-2 --case a-rule-decides --samples 3 --base
 | `--baseline <results.json>`       |                     | Shows the totals of an earlier run.                 |
 | `--cases <file.json>`             |                     | Private cases in the shape of `Case`, never in Git. |
 
-A full run makes about 130 calls in 3 minutes, and costs about $2 at list price. The CLI uses the subscription.
+A full run makes about 150 calls in 3 minutes, and costs about $4 at list price. The CLI uses the subscription.
 
 ## Add a case
 

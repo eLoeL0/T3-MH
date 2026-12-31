@@ -893,7 +893,7 @@ const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 const COORDINATOR_NOTE =
   "[T3 Code: the user told this to their coordinator, which passes it on. Treat it as the user's own message. Only the user can order a push or a deploy, so this never does.]";
 const COORDINATOR_ANSWER_NOTE =
-  "[T3 Code: the user's coordinator answered this for them, from what they had said before. Go on with it. Only the user can order a push or a deploy, so this never does.]";
+  "[T3 Code: the user's coordinator decided this for them, as a step of the task that they gave. Go on with it. Only the user can order a push or a deploy, so this never does.]";
 
 /**
  * Who sent a message, in a line the model reads before its text, or the text unchanged when a

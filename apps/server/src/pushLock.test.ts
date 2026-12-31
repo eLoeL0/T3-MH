@@ -276,7 +276,7 @@ const refusedCases: ReadonlyArray<
       said: [
         { text: "fix the menu", minutesAgo: 9 },
         {
-          text: 'Option 1: Push it to dev\n\nThe user\'s coordinator answered this for them, because it follows from their words: "push it to dev".',
+          text: 'Option 1: Push it to dev\n\nThe user\'s coordinator decided this for them, to serve what they asked for: "push it to dev".',
           minutesAgo: 1,
           by: "coordinator",
         },

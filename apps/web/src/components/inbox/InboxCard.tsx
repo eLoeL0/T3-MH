@@ -84,6 +84,8 @@ export interface InboxCardModel {
   readonly askId: string | null;
   /** Which question of a form is shown. */
   readonly questionId: string | null;
+  /** What the agent wrote last, word for word. The push lock reads an answer together with it. */
+  readonly lastMessage: string;
   readonly headline: string;
   /** Raw `<sure …>` pill markup that ended the agent's line one. */
   readonly headlineReliability: string | null;

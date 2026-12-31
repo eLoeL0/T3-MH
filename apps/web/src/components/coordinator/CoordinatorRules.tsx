@@ -85,8 +85,8 @@ export function CoordinatorRules(props: {
             onSwitch={(reads) => void change({ type: "switch", reads })}
           />
           <RuleSwitch
-            name="Answer the clear ones"
-            means="When your own words already say the answer, it answers for you. You find each one under Decided."
+            name="Decide the small things"
+            means="It decides what stays inside your task and can be undone. You find each one under Decided."
             isOn={notes.reads && notes.answers}
             disabled={!mayEdit || !notes.reads}
             onSwitch={(answers) => void change({ type: "switch", answers })}

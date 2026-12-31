@@ -165,6 +165,11 @@ function OptionButton(props: {
             In its own words: “{stripReplyTags(option.said)}”
           </span>
         ) : null}
+        {option.sends ? (
+          <span className="block text-xs text-pretty whitespace-pre-line text-muted-foreground">
+            It sends: “{option.sends}”
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -244,7 +249,7 @@ export function BubbleQuestion(props: {
   const options: ReadonlyArray<AnswerOption> = over
     ? []
     : (plain?.options ??
-      (card?.options ?? []).map((option) => ({ ...option, final: null, said: null })));
+      (card?.options ?? []).map((option) => ({ ...option, final: null, said: null, sends: null })));
   // Every permission of a session has the same headline and options, so its command counts too.
   const questionId = [
     over,

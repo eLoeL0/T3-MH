@@ -1,12 +1,20 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { CoordinatorDecision } from "@t3tools/contracts/coordinatorNotes";
+import {
+  type CoordinatorDecision,
+  type CoordinatorNotesChange,
+  CoordinatorNotesError,
+} from "@t3tools/contracts/coordinatorNotes";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import {
+  answerRpc,
   dispatchedCommands,
   type FakeDriver,
   installFakeEnvironment,
@@ -104,7 +112,7 @@ describe("what was decided without the user", () => {
     using _environment = installFakeEnvironment([threadWithHistory("decided-b", 1)], withNotes);
     serveNotes();
     await using _screen = await render(<Page />);
-    await expect.element(page.getByText(/^Nothing yet\. When a question/)).toBeVisible();
+    await expect.element(page.getByText(/^Nothing yet\. When a small thing/)).toBeVisible();
   });
 
   it("sends the user's words to the session, and then writes down what counts now", async () => {
@@ -163,6 +171,51 @@ describe("what was decided without the user", () => {
     );
     await expect.element(field()).toHaveValue("Make it red");
     expect(notes.changes).toEqual([]);
+  });
+
+  it("reaches a session that asks again, though the coordinator had answered that too", async () => {
+    localStorage.clear();
+    const thread = threadWithHistory("decided-g", 1);
+    const at = DateTime.makeUnsafe("2026-03-17T19:20:00.000Z");
+    using _environment = installFakeEnvironment(
+      [
+        {
+          ...thread,
+          shell: { latestReport: { headline: null, line: "Red?", at, asksUser: true } },
+        },
+      ],
+      withNotes,
+    );
+    serveNotes({
+      decisions: [decision("decided-g", "Make it blue")],
+      asks: [
+        {
+          threadId: ThreadId.make("decided-g"),
+          askId: thread.runs.at(-1)!.id,
+          at: NEW,
+          state: "reading",
+          needsUser: true,
+          cards: [],
+        },
+      ],
+    });
+    const asked: string[] = [];
+    using _refused = answerRpc(
+      WS_METHODS.coordinatorNotesChange,
+      ({ type }: CoordinatorNotesChange) => {
+        asked.push(type);
+        return Effect.fail(new CoordinatorNotesError({ message: "Too late", isAnswered: true }));
+      },
+    );
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    await using _screen = await render(<Page />);
+    await userEvent.click(takeBack("Make it blue"));
+    await userEvent.keyboard("Make it red{Enter}");
+    await vi.waitFor(() => expect(asked).toEqual(["mine", "decision-changed"]));
+    expect(messages()).toHaveLength(1);
+    expect(toast).not.toHaveBeenCalledWith(
+      expect.objectContaining({ title: "The coordinator answered this a moment ago" }),
+    );
   });
 
   it("says why it cannot take back what a closed session did", async () => {

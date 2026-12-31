@@ -676,6 +676,24 @@ describe("a question in plain words", () => {
     expect(cancelLatestInboxSend()).not.toBeNull();
   });
 
+  it("shows the words that an answer of the coordinator sends", async () => {
+    const thread = asking("plain-h", "Go with approach B?");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const reply = "Use it for a week.";
+    serveNotes({
+      asks: [
+        askFor(thread, "ready", {
+          options: [choice(1, "Buy one"), { ...choice(1, "Try it first"), original: null, reply }],
+        }),
+      ],
+    });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(answer(/Try it first.*It sends: “Use it for a week\.”$/)).toBeVisible();
+    await expect.element(answer(/Buy one/)).toBeVisible();
+    await expect.element(answer(/Buy one.*It sends/)).not.toBeInTheDocument();
+  });
+
   it("keeps the session's own words when the card belongs to an older question", async () => {
     const thread = asking("plain-b", "Go with approach B?");
     using _environment = installFakeEnvironment([thread], withNotes);
@@ -929,6 +947,82 @@ describe("a question in plain words", () => {
   });
 });
 
+describe("an answer that comes after the coordinator's", () => {
+  const tooLate = {
+    title: "The coordinator answered this a moment ago",
+    description: "You find it under Decided, and you can take it back there.",
+  };
+  const refuseMine = () =>
+    answerRpc(WS_METHODS.coordinatorNotesChange, () =>
+      Effect.fail(new CoordinatorNotesError({ message: "Too late", isAnswered: true })),
+    );
+  const field = () => page.getByRole("textbox", { name: "Answer in your own words" });
+
+  it("does not send the pressed option of a message", async () => {
+    const thread = asking("late-a", "Go with approach B?");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    serveNotes({ asks: [askFor(thread, "reading")] });
+    using _refused = refuseMine();
+    using toast = vi.spyOn(toastManager, "add");
+    using _clock = setup(thread);
+    await using _screen = await render(
+      <>
+        <Map sessions={[session(thread, "reading")]} />
+        <OnTheWay />
+      </>,
+    );
+    await expect.element(question("Go with approach B?")).toBeVisible();
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(10_000_000);
+    await userEvent.keyboard("2");
+    await expect.element(page.getByText("On the way: 1")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await expect.element(page.getByText("On the way: 0")).toBeVisible();
+    expect(dispatchedCommands()).toEqual([]);
+    expect(toast.mock.calls.filter(([{ title }]) => title === tooLate.title)).toMatchObject([
+      [tooLate],
+    ]);
+  });
+
+  it("does not send the decision on a request, which has no time for Undo", async () => {
+    const thread = permissionThread("late-b", "ls");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    serveNotes({ asks: [askFor(thread, "reading")] });
+    using _refused = refuseMine();
+    using toast = vi.spyOn(toastManager, "add");
+    using clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "reading")]} />);
+    await expect.element(page.getByText("ls", { exact: true })).toBeVisible();
+    clock.read();
+    await userEvent.keyboard("3");
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining(tooLate)));
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it.each(["Direct", "Coordinator"])("gives own words back: %s", async (target) => {
+    const thread = asking(`late-${target}`, "Go with approach B?");
+    using _environment = installFakeEnvironment(
+      [thread, threadWithHistory("coordinator-1", 1)],
+      withNotes,
+    );
+    serveNotes({ asks: [askFor(thread, "reading")] });
+    using _refused = refuseMine();
+    using toast = vi.spyOn(toastManager, "add");
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "reading")]} />);
+    await userEvent.click(page.getByRole("button", { name: target, exact: true }));
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(10_000_000);
+    await userEvent.click(field());
+    await userEvent.keyboard("the blue one{Enter}");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining(tooLate)));
+    expect(dispatchedCommands()).toEqual([]);
+    await show(keyOf(thread));
+    await expect.element(field()).toHaveTextContent("the blue one");
+  });
+});
+
 describe("the rules of the coordinator", () => {
   const openRules = async () => {
     await show("@coord");
@@ -946,12 +1040,12 @@ describe("the rules of the coordinator", () => {
     using _clock = setup(thread);
     await using _screen = await render(<Map sessions={[session(thread)]} />);
     await openRules();
-    await userEvent.click(toggle("Answer the clear ones"));
-    await expect.element(toggle("Answer the clear ones")).not.toBeChecked();
-    await userEvent.click(toggle("Answer the clear ones"));
+    await userEvent.click(toggle("Decide the small things"));
+    await expect.element(toggle("Decide the small things")).not.toBeChecked();
+    await userEvent.click(toggle("Decide the small things"));
     await userEvent.click(toggle("Put questions into plain words"));
-    await expect.element(toggle("Answer the clear ones")).toBeDisabled();
-    await expect.element(toggle("Answer the clear ones")).not.toBeChecked();
+    await expect.element(toggle("Decide the small things")).toBeDisabled();
+    await expect.element(toggle("Decide the small things")).not.toBeChecked();
     await vi.waitFor(() =>
       expect(saved(notes)).toEqual([
         { type: "switch", answers: false },

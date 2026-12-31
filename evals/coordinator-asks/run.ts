@@ -232,7 +232,7 @@ const main = Effect.gen(function* () {
       .filter((row) => row.problems.length > 0 || row.askedForNothing)
       .map(
         (row) =>
-          `- ${row.id} #${row.sample}: ${row.problems.join(" ") || "asked, although the user's words decide it"}`,
+          `- ${row.id} #${row.sample}: ${row.problems.join(" ") || "asked, although it is a small step inside the task"}`,
       ),
     "",
   ].join("\n");

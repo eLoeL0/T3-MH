@@ -108,7 +108,7 @@ export function CoordinatorPage() {
             <div className="pointer-events-auto ml-auto">
               <Button size="sm" variant="outline" onClick={() => change({ type: "tidy" })}>
                 <LayoutGridIcon />
-                Tidy up
+                <span className="max-sm:sr-only">Tidy up</span>
               </Button>
             </div>
           ) : null}

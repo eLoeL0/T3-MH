@@ -155,5 +155,10 @@ export type CoordinatorNotesChange = typeof CoordinatorNotesChange.Type;
 
 export class CoordinatorNotesError extends Schema.TaggedError<CoordinatorNotesError>()(
   "CoordinatorNotesError",
-  { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
+  {
+    message: Schema.String,
+    /** `mine` came too late: the coordinator gave its answer already. */
+    isAnswered: Schema.optionalKey(Schema.Boolean),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}

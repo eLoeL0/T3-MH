@@ -87,7 +87,7 @@ function Since({ session }: { readonly session: MapSession }) {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { since, mood } = session;
   // The end of its last run is not the time when it woke.
-  if (since === null || session.woke || mood === "reading") return null;
+  if (since === null || session.woke || session.offers || mood === "reading") return null;
   if (mood !== "done" && mood !== "failed") {
     const startMs = Date.parse(since);
     return elapsed(toServerClock(session.ref.environmentId, nowMs) - startMs);

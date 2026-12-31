@@ -75,7 +75,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("CoordinatorNotesSer
       );
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.writeFileString(path.join(stateDir, "coordinator-notes.json"), '{"rules":[');
-      assert.deepStrictEqual(yield* startedOn(baseDir, notesNow), emptyCoordinatorNotes);
+      // The user may have turned the answers off, and that is lost with the file.
+      assert.deepStrictEqual(yield* startedOn(baseDir, notesNow), {
+        ...emptyCoordinatorNotes,
+        answers: false,
+      });
       assert.strictEqual(
         yield* fs.readFileString(path.join(stateDir, "coordinator-notes.broken.json")),
         '{"rules":[',

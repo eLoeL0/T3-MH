@@ -88,7 +88,10 @@ export function userWordsIn(messages: ReadonlyArray<OrchestrationV2ConversationM
   };
 }
 
-/** The question of a report with the options that the user's own card shows, so numbers agree. */
+/**
+ * The question of a report. It needs the raw message: the user's card counts the options before it
+ * drops any tag, and what the message folds away is no option there.
+ */
 export function reportQuestion(markdown: string): SessionAsk["questions"][number] {
   const { ask, headline, options } = parseAgentReport(markdown);
   const lastQuestion = stripReplyTags(markdown)
@@ -99,7 +102,7 @@ export function reportQuestion(markdown: string): SessionAsk["questions"][number
     text: ask?.question ?? headline ?? stripInlineMarkdown(lastQuestion ?? ""),
     options: options.map(({ text, cost }) => ({
       label: stripInlineMarkdown(stripReplyTags(text)),
-      description: cost ?? "",
+      description: stripReplyTags(cost ?? ""),
     })),
     multiSelect: false,
   };

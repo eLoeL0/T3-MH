@@ -2,15 +2,21 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
-import { atomCommandFailureMessage, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  atomCommandFailureMessage,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  CoordinatorAsk,
-  CoordinatorNotes,
-  CoordinatorNotesChange,
+import {
+  type CoordinatorAsk,
+  type CoordinatorNotes,
+  type CoordinatorNotesChange,
+  CoordinatorNotesError,
 } from "@t3tools/contracts/coordinatorNotes";
 import { applyCoordinatorNotesChange } from "@t3tools/shared/coordinatorNotes";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -55,9 +61,7 @@ const { valueAtom, change: changeCoordinatorNotes } = createCoordinatorOverlay({
       environmentId,
       input,
     }),
-  onFailure: (result, change) => {
-    // The user's answer goes out all the same, and that is all they asked for.
-    if (change.type === "mine") return;
+  onFailure: (result) => {
     toastManager.add({
       type: "error",
       title: "The coordinator could not save this",
@@ -66,6 +70,8 @@ const { valueAtom, change: changeCoordinatorNotes } = createCoordinatorOverlay({
     });
   },
 });
+
+const isNotesError = Schema.is(CoordinatorNotesError);
 
 /** Null without a connected server that keeps notes. Everything then works as it did before. */
 export const openNotesAtom = Atom.make((get): OpenNotes | null => {
@@ -96,9 +102,10 @@ export function useOpenAsk(row: InboxRow): CoordinatorAsk | null {
 
 /**
  * Tells the coordinator that the user answers this question themselves, before the answer goes
- * out, so that only one of the two arrives. Null when there is nothing to tell.
+ * out, so that only one of the two arrives. False only when the coordinator gave its answer
+ * already: after any other failure the user's answer counts. Null when there is nothing to tell.
  */
-export function claimAsk(row: InboxRow): Promise<unknown> | null {
+export function claimAsk(row: InboxRow): Promise<boolean> | null {
   const open = appAtomRegistry.get(openNotesAtom);
   const askId = askIdOf(row);
   const { environmentId, id: threadId } = row.thread;
@@ -109,9 +116,23 @@ export function claimAsk(row: InboxRow): Promise<unknown> | null {
   // The question can be here before the coordinator says that it reads it.
   const isNew =
     ask === null && isOnCoordinatorMap(scopedThreadKey(scopeThreadRef(environmentId, threadId)));
-  return ask?.state === "reading" || isNew
-    ? changeCoordinatorNotes({ type: "mine", threadId, askId })
-    : null;
+  if (ask?.state !== "reading" && !isNew) return null;
+  let isMine = true;
+  return changeCoordinatorNotes({ type: "mine", threadId, askId }, (result) => {
+    const error = result === null ? null : squashAtomCommandFailure(result);
+    isMine = !(isNotesError(error) && error.isAnswered === true);
+  }).then(() => isMine);
+}
+
+/** Whether the user's answer may go out now. The user reads why when it may not. */
+export async function isStillMine(claimed: ReturnType<typeof claimAsk>): Promise<boolean> {
+  if (claimed === null || (await claimed)) return true;
+  toastManager.add({
+    type: "info",
+    title: "The coordinator answered this a moment ago",
+    description: "You find it under Decided, and you can take it back there.",
+  });
+  return false;
 }
 
 export { changeCoordinatorNotes };

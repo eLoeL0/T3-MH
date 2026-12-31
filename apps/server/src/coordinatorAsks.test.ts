@@ -18,6 +18,7 @@ import type {
   CoordinatorCard,
   CoordinatorDecision,
   CoordinatorNotes as Notebook,
+  CoordinatorNotesError,
 } from "@t3tools/contracts/coordinatorNotes";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -85,7 +86,7 @@ const REPORT = `**Decide: go on with the other four banks?**
 1. Go on with all six (recommended)
 2. Stop after two`;
 
-const FINISHED = `**Done: all six banks work.**
+const FINISHED = `**Done: all six banks work.** <sure proven>Six tests passed</sure>
 
 ## Options
 1. Merge it (recommended)
@@ -166,6 +167,10 @@ interface Model {
   /** What the thinking model gives back, by the number of the try. */
   readonly read?: (round: number) => Effect.Effect<AskReading, TextGenerationError>;
   readonly purpose?: typeof PurposeReading.Type;
+  /** Runs once after the last word of the models, when the server looks into the notebook. */
+  readonly onAnswer?: (notes: Desk["notes"]) => Effect.Effect<void>;
+  /** Runs while the answer is on its way to the session. */
+  readonly onSend?: (desk: Pick<Desk, "asks" | "notes">) => Effect.Effect<void>;
 }
 
 const noModel = new TextGenerationError({ operation: "generateStructuredAnswer", detail: "Gone." });
@@ -252,25 +257,33 @@ const withDesk = <E, R>(
   return Effect.gen(function* () {
     yield* TestClock.setTime(NOW);
     const store = yield* ProjectionStore.ProjectionStoreV2;
-    const asks = yield* CoordinatorAsks.make({
+    const notes = yield* CoordinatorNotes.CoordinatorNotesService;
+    let isAnswering = false;
+    const get = notes.get.pipe(
+      Effect.tap(() => {
+        if (isAnswering || !calls.some(({ kind }) => kind === "check")) return Effect.void;
+        isAnswering = true;
+        return model.onAnswer?.(notes) ?? Effect.void;
+      }),
+    );
+    const asks: Desk["asks"] = yield* CoordinatorAsks.make({
       environmentId: HERE,
       projectTitle: () => Effect.succeed("Shop"),
       isClaude: (instanceId) => Effect.succeed(instanceId === CLAUDE),
       textGeneration: { generateStructuredAnswer: (input) => generate(input) as never },
       threads: {
         sendToThread: (input) =>
-          Effect.sync(() => {
+          Effect.suspend(() => {
             sent.push(input);
-            return {} as ThreadManagement.ThreadManagementSendResult;
-          }),
+            return model.onSend?.({ asks, notes }) ?? Effect.void;
+          }).pipe(Effect.as({} as ThreadManagement.ThreadManagementSendResult)),
         dispatch: (command) =>
           Effect.sync(() => {
             commands.push(command as OrchestrationV2ServerCommand);
             return { sequence: 1 } as never;
           }),
       },
-    });
-    const notes = yield* CoordinatorNotes.CoordinatorNotesService;
+    }).pipe(Effect.provideService(CoordinatorNotes.CoordinatorNotesService, { ...notes, get }));
     const map = yield* CoordinatorMap.CoordinatorMapService;
     const hub = yield* MilestoneHub.MilestoneHub;
     let made = 0;
@@ -631,6 +644,127 @@ it.effect("stays silent when the user takes the question while it reads", () =>
       }),
     );
   }),
+);
+
+const MINE = { type: "mine", threadId: SESSION, askId: RUN } as const;
+
+/** A session whose report the coordinator can answer from the user's words. */
+const clearCase = Effect.fnUntraced(function* (desk: Desk, report = REPORT) {
+  yield* desk.thread(SESSION);
+  yield* desk.says(TASK, 30);
+  yield* desk.ends(report, 2);
+  return yield* desk.looked();
+});
+
+it.effect("sends nothing when the user takes the question just before the answer goes out", () =>
+  Effect.gen(function* () {
+    const model = yield* heldModel;
+    yield* withDesk(
+      {
+        ...model,
+        purpose: { found: true, ...PURPOSE },
+        onAnswer: (notes) => notes.change(MINE).pipe(Effect.orDie, Effect.asVoid),
+      },
+      (desk) =>
+        Effect.gen(function* () {
+          yield* desk.thread(SESSION);
+          yield* desk.says(TASK, 30);
+          yield* desk.ends(REPORT, 2);
+          yield* desk.asks.look(SESSION);
+          yield* Deferred.await(model.started);
+          // The first look is over, so the next one in the notebook is for the answer.
+          yield* desk.until(({ purposes }) => purposes[SESSION] !== undefined);
+          yield* Deferred.succeed(model.goOn, undefined);
+          const notes = yield* desk.until(({ asks }) => asks[0]?.state !== "reading");
+          assert.deepEqual(stateOf(notes), [[RUN, "raw"]]);
+          assert.deepEqual((yield* desk.looked()).decisions, []);
+          assert.lengthOf(desk.sent, 0);
+        }),
+    );
+  }),
+);
+
+it.effect("tells the user when they are too late, and answers only once", () =>
+  Effect.gen(function* () {
+    const refused = yield* Deferred.make<CoordinatorNotesError>();
+    yield* withDesk(
+      {
+        read: succeed(answering()),
+        onSend: ({ asks, notes }) =>
+          notes.change(MINE).pipe(
+            Effect.flip,
+            Effect.flatMap((error) => Deferred.succeed(refused, error)),
+            // A look now still finds the old question, because the answer has not arrived.
+            Effect.andThen(asks.look(SESSION)),
+            Effect.orDie,
+          ),
+      },
+      (desk) =>
+        Effect.gen(function* () {
+          const { asks, decisions } = yield* clearCase(desk);
+          assert.isTrue((yield* Deferred.await(refused)).isAnswered);
+          assert.deepEqual(asks, []);
+          assert.lengthOf(decisions, 1);
+          assert.deepEqual((yield* desk.looked()).asks, []);
+          assert.lengthOf(desk.sent, 1);
+          assert.lengthOf(
+            desk.calls.filter(({ kind }) => kind === "read"),
+            1,
+          );
+        }),
+    );
+  }),
+);
+
+it.effect("asks the user when its answer does not get through", () =>
+  withDesk({ read: succeed(answering()), onSend: () => Effect.die("The agent is gone.") }, (desk) =>
+    Effect.gen(function* () {
+      const { asks, decisions } = yield* clearCase(desk);
+      assert.deepInclude(asks[0], { askId: RUN, state: "raw", needsUser: true });
+      assert.deepEqual(decisions, []);
+      // The question is the user's again, so they can take it.
+      yield* desk.notes.change(MINE);
+      assert.lengthOf(desk.sent, 1);
+    }),
+  ),
+);
+
+it.effect("asks the user when the server stopped before its answer went out", () =>
+  withDesk({ read: succeed(answering()) }, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.notes.modify((notes) => [
+        undefined,
+        withDecision(notes, decision({ id: `${SESSION}:${RUN}` })),
+      ]);
+      const { asks, decisions } = yield* clearCase(desk);
+      assert.deepEqual(stateOf({ asks } as Notebook), [[RUN, "raw"]]);
+      assert.deepEqual(decisions, []);
+      assert.lengthOf(desk.sent, 0);
+    }),
+  ),
+);
+
+it.effect("counts the options as the user's card does, without the ones that it folds away", () =>
+  withDesk(
+    { read: succeed(answering({ answers: [{ questionId: null, options: [2], reply: null }] })) },
+    (desk) =>
+      Effect.gen(function* () {
+        yield* clearCase(
+          desk,
+          `**Decide: go on with the other four banks?**
+
+## Options
+1. Go on with all six (recommended)
+<more>
+
+2. Ask the first bank again
+
+</more>
+3. <hl>Stop</hl> after two`,
+        );
+        assert.match(desk.sent[0]!.text, /^Option 2: Stop after two\n/);
+      }),
+  ),
 );
 
 it.effect("does not answer the old question when the session asks a new one", () =>

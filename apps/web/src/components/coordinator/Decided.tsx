@@ -143,6 +143,11 @@ function DecisionRow(props: {
             {decision.what}
           </p>
           <p className="text-muted-foreground">{decision.asked}</p>
+          {room === "wide" ? null : (
+            <div className="-ml-2.5">
+              <SessionLink environmentId={environmentId} threadId={decision.threadId} />
+            </div>
+          )}
           {room === "narrow" ? (
             <>
               <p className="mt-1.5">{why}</p>
@@ -214,7 +219,7 @@ export function Decided() {
         {decisions.length === 0 ? (
           <p className="mt-1 max-w-prose text-sm text-pretty text-muted-foreground">
             {newestAt === undefined
-              ? "Nothing yet. When a question is already clear from your own words, the coordinator answers it and writes it here."
+              ? "Nothing yet. When a small thing inside your task can be undone, the coordinator decides it and writes it here."
               : "Nothing in the last 7 days."}
           </p>
         ) : (

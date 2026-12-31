@@ -398,6 +398,7 @@ export async function takeDecisionBack(
   decision: CoordinatorDecision,
   answer: { readonly text: string; readonly to: string },
 ): Promise<boolean> {
+  // This answer comes after the coordinator's on purpose, so it goes out whatever the claim says.
   await claimAsk(row);
   const { environmentId, id: threadId, modelSelection, runtimeMode, interactionMode } = row.thread;
   const { text, context } = inboxBriefMessage(answer.text);

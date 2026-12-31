@@ -41,7 +41,7 @@ import {
 } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { claimAsk } from "../coordinator/useCoordinatorNotes";
+import { claimAsk, isStillMine } from "../coordinator/useCoordinatorNotes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   type InboxCardAction,
@@ -206,7 +206,7 @@ export function useInboxCardModel(
   ) => {
     const claimed = claimAsk(row);
     const send = async () => {
-      if (claimed !== null) await claimed;
+      if (!(await isStillMine(claimed))) return;
       reportFailure("Failed to send the answer", await answer());
     };
     if (hold === undefined) return void whileInboxSends(row.key, send());
@@ -242,7 +242,10 @@ export function useInboxCardModel(
       key,
       hold,
       send: async () => {
-        if (claimed !== null) await claimed;
+        if (!(await isStillMine(claimed))) {
+          added?.onNotSent?.();
+          return;
+        }
         const createdAt = new Date().toISOString();
         if (interactionMode !== thread.interactionMode) {
           const modeResult = await setInteractionMode({
@@ -285,6 +288,8 @@ export function useInboxCardModel(
     if (row.tab === "needs-you") onActed(outcome, hold !== undefined);
   };
 
+  const lastItem = projection?.turnItems.findLast((item) => item.type === "assistant_message");
+  const lastMessage = lastItem?.type === "assistant_message" ? lastItem : undefined;
   const requests = projection ? derivePendingThreadRequests(projection) : null;
   const base = {
     row,
@@ -302,6 +307,7 @@ export function useInboxCardModel(
     status: null,
     askId: null,
     questionId: null,
+    lastMessage: lastMessage?.text ?? "",
     headlineReliability: null,
     ask: null,
     facts: NO_FACTS,
@@ -633,10 +639,7 @@ export function useInboxCardModel(
         };
       }
     }
-    const lastMessage = projection?.turnItems.findLast((item) => item.type === "assistant_message");
-    const report = parseAgentReport(
-      lastMessage?.type === "assistant_message" ? lastMessage.text : "",
-    );
+    const report = parseAgentReport(lastMessage?.text ?? "");
     const pickOption = (entry: AgentReportOption, hold?: InboxSendHold) =>
       sendReply(
         inboxOptionReply(entry),

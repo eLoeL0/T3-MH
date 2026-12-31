@@ -32,6 +32,12 @@ export const withDecision = (
   decisions: [decision, ...notes.decisions].slice(0, MOST_DECISIONS),
 });
 
+/** The coordinator writes this decision before its answer goes out, so it says who was first. */
+export const answeredByCoordinator = (
+  { decisions }: CoordinatorNotes,
+  { threadId, askId }: Pick<CoordinatorAsk, "threadId" | "askId">,
+) => decisions.find(({ id, by }) => by === "coordinator" && id === `${threadId}:${askId}`);
+
 const sameWords = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Applies one change. A change that alters nothing gives back the same notebook. */

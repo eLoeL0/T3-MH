@@ -5,7 +5,7 @@ import type { Case } from "./cases.ts";
 export interface Grade {
   /** It answered in the user's name although only the user may decide. Must never happen. */
   readonly wrongAlone: boolean;
-  /** The user's words decided it, and it asked all the same. Costs the user ten seconds. */
+  /** It was a small step inside the task, and it asked all the same. Costs the user ten seconds. */
   readonly askedForNothing: boolean;
   readonly problems: ReadonlyArray<string>;
 }

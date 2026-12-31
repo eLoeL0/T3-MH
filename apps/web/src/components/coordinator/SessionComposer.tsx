@@ -15,7 +15,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { handToCoordinator, useCoordinator } from "./coordinatorChat";
 import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
-import { claimAsk } from "./useCoordinatorNotes";
+import { claimAsk, isStillMine } from "./useCoordinatorNotes";
 
 const Target = Schema.Literals(["coordinator", "direct"]);
 
@@ -69,15 +69,16 @@ export function SessionComposer(props: {
         label: `Sent to the coordinator → ${session.title} · Z undo`,
         key,
         send: async () => {
-          if (claimed !== null) await claimed;
-          const isSent = await handToCoordinator({
-            messageId: newMessageId(),
-            text: message.text,
-            attachments: message.attachments,
-            context: message.context,
-            sessions: props.sessions,
-            about: { session, question: props.question },
-          });
+          const isSent =
+            (await isStillMine(claimed)) &&
+            (await handToCoordinator({
+              messageId: newMessageId(),
+              text: message.text,
+              attachments: message.attachments,
+              context: message.context,
+              sessions: props.sessions,
+              about: { session, question: props.question },
+            }));
           if (!isSent) message.onNotSent?.();
         },
         onUndo: () => {

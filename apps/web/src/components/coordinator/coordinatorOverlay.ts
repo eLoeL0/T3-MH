@@ -72,11 +72,14 @@ export function createCoordinatorOverlay<
     }
   };
 
-  /** Resolves when the server has answered. False when it did not save the change. */
-  const change = async (next: Change): Promise<boolean> => {
+  /**
+   * Resolves when the server has answered. False when it did not save the change, and `onFailure`
+   * then hears of it instead of the usual one.
+   */
+  const change = async (next: Change, onFailure = input.onFailure): Promise<boolean> => {
     const live = registry.get(liveAtom);
     if (live === null) {
-      input.onFailure(null, next);
+      onFailure(null, next);
       return false;
     }
     const { environmentId } = live;
@@ -98,7 +101,7 @@ export function createCoordinatorOverlay<
       return true;
     }
     setPending(pending.filter((entry) => entry !== sent));
-    input.onFailure(result, next);
+    onFailure(result, next);
     return false;
   };
 

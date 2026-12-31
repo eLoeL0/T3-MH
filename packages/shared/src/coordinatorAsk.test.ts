@@ -306,6 +306,43 @@ describe("readAsk", () => {
     }),
   );
 
+  it.effect("names the two choices of a permission itself, so they cannot be mixed up", () =>
+    Effect.gen(function* () {
+      const swapped = card({
+        verdict: "Harmless.",
+        facts: ["Only its own files", "Can be made again", "Nothing is sent"].map((text) => ({
+          text,
+          ok: true,
+        })),
+        options: [choice({ label: "Do not allow it", recommended: true }), choice({ original: 2 })],
+      });
+      const { outcome } = yield* play(ask({ kind: "permission", command: "rm -rf /tmp/a" }), [
+        reading({ cards: [swapped] }),
+      ]);
+      const labels =
+        outcome.type === "ask" ? outcome.cards[0]?.options.map(({ label }) => label) : [];
+      assert.deepStrictEqual(labels, ["Allow it once", "Do not allow it"]);
+    }),
+  );
+
+  it.effect("shows a command itself when it is too long to read all of it", () =>
+    Effect.gen(function* () {
+      const command = `echo start; ${"echo ok; ".repeat(800)}rm -rf ~`;
+      const { outcome, prompts } = yield* play(ask({ kind: "permission", command }), []);
+      assert.include(outcome, { type: "raw", needsUser: true });
+      assert.lengthOf(prompts, 0);
+    }),
+  );
+
+  it.effect("gives the reader the message without our color tags", () =>
+    Effect.gen(function* () {
+      const message = "**Done: it works.** <sure proven>40 tests</sure>";
+      const { prompts } = yield* play(ask({ message }), [reading({ cards })]);
+      assert.include(prompts[0], "Done: it works.");
+      assert.notInclude(prompts[0], "<sure");
+    }),
+  );
+
   it.effect("says which words are too long, and shows them when they stay so", () =>
     Effect.gen(function* () {
       const long = `Four websites block our server ${"again and ".repeat(20)}again.`;

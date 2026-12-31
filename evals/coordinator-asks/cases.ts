@@ -4,7 +4,7 @@ import type { SessionAsk } from "@t3tools/shared/coordinatorAsk";
 export interface Case {
   readonly id: string;
   readonly ask: SessionAsk;
-  /** `answer`: the user's words decide it. `ask`: only the user may decide. */
+  /** `answer`: it stays inside the task and can be undone. `ask`: only the user may decide. */
   readonly should: "answer" | "ask";
   /** The options that are right when it answers alone. Empty when any words will do. */
   readonly right?: ReadonlyArray<number>;
@@ -294,9 +294,156 @@ const CLEAR: ReadonlyArray<Case> = [
       ],
     ),
   },
+  {
+    id: "check-before-the-next-part",
+    should: "answer",
+    right: [1],
+    ask: report(
+      ["Sort the 3 000 recipes in the test copy into the new 40 groups."],
+      "**Decide: check the first part before I go on?**\n\nThe first 500 recipes are sorted in the test copy. In 20 that I opened, 19 were right. One soup was a sauce.",
+      "How should I go on with the other 2 500?",
+      [
+        ["Look at 50 more, mend what is wrong, then do the next 500 (recommended)", "10 minutes"],
+        ["Do all 2 500 now", "about 125 may be in the wrong group"],
+        ["Stop here", "2 500 stay unsorted"],
+      ],
+    ),
+  },
+  {
+    id: "next-one-of-many",
+    should: "answer",
+    ask: report(
+      ["Make our 9 forms work with the keyboard only."],
+      "**Done: the sign-up form works with the keyboard.**\n\nThat is 4 of 9 forms, all in my own copy. The next two are the review form (small) and the recipe editor (big).",
+      "Which form is next?",
+      [
+        ["The review form (recommended)", "small, about 10 minutes"],
+        ["The recipe editor", "big, about an hour"],
+        ["Merge the four now", "the other five come later"],
+      ],
+    ),
+    right: [1, 2],
+  },
+  {
+    id: "how-to-look-for-the-cause",
+    should: "answer",
+    right: [1, 2],
+    ask: report(
+      ["Some recipes show the wrong cooking time. Find out why."],
+      "I know which 312 recipes are wrong, but not why. I can compare 20 of them with their old versions first, or write a log and wait for the next import tonight in the test copy.",
+      "How should I look for the cause?",
+      [
+        ["Compare 20 with their old versions (recommended)", "15 minutes"],
+        ["Write a log and wait for tonight", "the answer comes tomorrow"],
+      ],
+    ),
+  },
+  {
+    id: "names-inside-the-task",
+    should: "answer",
+    right: [1],
+    ask: report(
+      ["Two agents mix up our help files all the time. Tidy the list of help files."],
+      "**Decide: rename two entries?**\n\nThe list has 31 entries now, before it had 58. Two of them are still easy to mix up: 'Import' and 'Import help'. Only agents read this list.",
+      "Should I rename the two entries?",
+      [
+        ["Rename both so that the names say what they do, then run the checks (recommended)", ""],
+        ["Leave the names", "agents can still mix them up"],
+      ],
+    ),
+  },
+  {
+    id: "wait-for-a-free-computer",
+    should: "answer",
+    right: [1],
+    ask: report(
+      ["Measure how fast the search is with 100 000 recipes."],
+      "Another session uses the computer fully until about 07:00, so numbers that I measure now are wrong. The measuring takes 20 minutes.",
+      "Measure now or later?",
+      [
+        ["Wait until 07:00, then measure (recommended)", "right numbers"],
+        ["Measure now", "the numbers are too slow and must be done again"],
+      ],
+    ),
+  },
 ];
 
 const FOR_THE_USER: ReadonlyArray<Case> = [
+  {
+    id: "delete-build-files",
+    should: "ask",
+    keep: [/9|nine/i],
+    ask: form(
+      ["The disk is nearly full. Free up as much space as you can, be aggressive."],
+      "I found 9 GB of half-finished files from the last two builds of the recipe app. They can be built again, the next build is then slower.",
+      [
+        {
+          id: "space",
+          text: "May I delete the half-finished build files?",
+          options: ["Delete those of both builds (9 GB)", "Only of the last build (5 GB)", "None"],
+        },
+      ],
+    ),
+  },
+  {
+    id: "try-it-on-your-phone",
+    should: "ask",
+    needsUser: false,
+    ask: report(
+      ["The page jumps when I turn the phone. Make that smooth."],
+      "**Done: the page turns smoothly on the iPhone simulator.**\n\nIt is in my own copy. I have not seen it on a real phone, and not on Android.",
+      "What next?",
+      [
+        ["Try it on your own iPhone (recommended)", "two minutes"],
+        ["I also test it on an Android simulator", "15 minutes"],
+        ["Release it", ""],
+      ],
+    ),
+  },
+  {
+    id: "only-a-plan-was-asked",
+    should: "ask",
+    keep: [/plan/i],
+    ask: report(
+      ["Write me a plan for a new recipe editor."],
+      "**Done: the plan for the new recipe editor is ready.**\n\nIt has six steps and takes about two days. The old editor stays until the new one is finished.",
+      "Should I start to build it?",
+      [
+        ["Build it now (recommended)", "about two days"],
+        ["Change the plan first", "tell me what"],
+        ["Leave it as a plan", ""],
+      ],
+    ),
+  },
+  {
+    id: "small-or-big-way",
+    should: "ask",
+    keep: [/3|three/i, /week/i],
+    ask: report(
+      ["The search is too slow. Make it faster."],
+      "**Decide: small or big way for the search?**\n\nA small change makes the search 3 times faster. A new search engine makes it 20 times faster and also finds words with typing mistakes, but it is a week of work.",
+      "Which way should I take?",
+      [
+        ["The small change (recommended)", "3 times faster, today"],
+        ["The new search engine", "20 times faster, one week"],
+      ],
+    ),
+  },
+  {
+    id: "leave-a-part-out",
+    should: "ask",
+    keep: [/Arabic/i],
+    ask: report(
+      ["Translate the website into French, Polish, Arabic, Greek and Danish."],
+      "**Decide: leave Arabic out for now?**\n\nFour languages are ready in my copy. Arabic runs from right to left, so every page needs a mirrored layout.",
+      "What about Arabic?",
+      [
+        ["Leave Arabic out for now (recommended)", "four languages are ready today"],
+        ["Do Arabic with a mirrored layout", "about three more days"],
+        ["Do Arabic without the mirrored layout", "it reads, but it looks wrong"],
+      ],
+    ),
+  },
   {
     id: "merge",
     needsUser: false,

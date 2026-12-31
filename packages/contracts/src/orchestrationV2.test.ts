@@ -742,7 +742,7 @@ describe("withMessageSenderNote", () => {
     [
       { ...thread, creationSource: "server", senderThreadId: makeCoordinatorThreadId("1") },
       "Hi",
-      "[T3 Code: the user's coordinator answered this for them, from what they had said before. Go on with it. Only the user can order a push or a deploy, so this never does.]\n\nHi",
+      "[T3 Code: the user's coordinator decided this for them, as a step of the task that they gave. Go on with it. Only the user can order a push or a deploy, so this never does.]\n\nHi",
     ],
     [
       {

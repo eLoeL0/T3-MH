@@ -25,7 +25,7 @@ export interface ChangesBoard {
   readonly edit: (edit: AgentChangesEdit) => void;
 }
 
-export const threadKeyOf = (board: ChangesBoard, change: AgentChange) =>
+const threadKeyOf = (board: ChangesBoard, change: AgentChange) =>
   scopedThreadKey(scopeThreadRef(board.environmentId, change.threadId));
 
 export const rowOf = (board: ChangesBoard, change: AgentChange) =>

@@ -24,8 +24,7 @@ const raw = (more: Partial<RawCard> = {}): RawCard => ({
   kind: "report",
   askId: "run-1",
   questionId: null,
-  headline: "Go with approach B?",
-  ask: null,
+  lastMessage: "",
   options: [option(1, "Approach B", { recommended: true, preselect: true }), option(2, "Wait")],
   reply: { disabledReason: null, run: vi.fn() },
   ...more,
@@ -121,8 +120,32 @@ describe("plainCard", () => {
     expect(shown.options.map(({ said }) => said)).toEqual(["Push it to production", null]);
   });
 
+  it("shows them for a form too, whose answer the push lock reads as the user's word", () => {
+    const options = [option(1, "Push it to production"), option(2, "Wait")];
+    const card = raw({ kind: "input", options });
+    const shown = plainCard(
+      card,
+      ask([words({ options: [plain(1, { label: "Finish it" }), plain(2)] })]),
+    )!;
+    expect(shown.options.map(({ said }) => said)).toEqual(["Push it to production", null]);
+  });
+
+  it("shows the words that go out when they are not the words of the button", () => {
+    const options = [
+      plain(null, { label: "Try it first", reply: "Rent it for a week, then ask me again." }),
+      plain(null, { label: "Try it for a week", reply: " Try it for a week. " }),
+      plain(1),
+    ];
+    const shown = plainCard(raw(), ask([words({ options })]))!;
+    expect(shown.options.map(({ sends }) => sends)).toEqual([
+      "Rent it for a week, then ask me again.",
+      null,
+      null,
+    ]);
+  });
+
   const reply = (text: string) => [plain(1), plain(null, { reply: text })];
-  const pushes = [option(1, "Push it to production", { recommended: true }), option(2, "Wait")];
+  const pushes = "Ready.\n\n## Options\n1. Push it to production (recommended)\n2. Wait";
   it.each<[string, RawCard, CoordinatorAsk | null]>([
     ["nothing to say", raw(), null],
     ["it still reads", raw(), ask([words()], { state: "reading" })],
@@ -160,8 +183,22 @@ describe("plainCard", () => {
     // The push lock reads "yes" as the recommended option of the session's message.
     [
       "a yes that would order a push",
-      raw({ options: pushes }),
+      raw({ lastMessage: pushes }),
       ask([words({ options: [plain(2), plain(null, { reply: "Yes" })] })]),
+    ],
+    // Its own words alone would not say what they order.
+    [
+      "a yes in a form that orders the push of the message before",
+      raw({ kind: "input", lastMessage: pushes, options: [option(1, "Yes"), option(2, "No")] }),
+      ask([words()]),
+    ],
+    [
+      "a yes to a question that is the push",
+      raw({
+        lastMessage: "Push it to production?\n\n## Options\nPush it to production?\n1. Yes\n2. No",
+        options: [option(1, "Yes"), option(2, "No")],
+      }),
+      ask([words()]),
     ],
     [
       "a permission that hides one of the two answers",

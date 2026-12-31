@@ -31,11 +31,10 @@ import {
   readAsk,
   type SessionAsk,
 } from "@t3tools/shared/coordinatorAsk";
-import { withAsk, withDecision } from "@t3tools/shared/coordinatorNotes";
+import { answeredByCoordinator, withAsk, withDecision } from "@t3tools/shared/coordinatorNotes";
 import { inboxBriefMessage } from "@t3tools/shared/inbox";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { createModelSelection } from "@t3tools/shared/model";
-import { stripReplyTags } from "@t3tools/shared/replyTags";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -136,6 +135,8 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
   const slots = yield* Semaphore.make(READS_AT_ONCE);
   /** What this process reads. An ask in state `reading` that is not here is from before a restart. */
   const inHand = new Set<string>();
+  /** What this process answered. The session can take a moment to go on. */
+  const answered = new Set<string>();
   /** The user's newest message at the last try to find a purpose. */
   const purposeTried = new Map<ThreadId, string>();
 
@@ -171,7 +172,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
       messageRoles: ["assistant"],
       ...(runId === undefined ? { recentMessageLimit: 1 } : { messageRunIds: [RunId.make(runId)] }),
     });
-    return stripReplyTags(messages.findLast(({ text }) => text.trim() !== "")?.text ?? "");
+    return messages.findLast(({ text }) => text.trim() !== "")?.text ?? "";
   });
 
   const requestOf = Effect.fn("CoordinatorAsks.requestOf")(function* (
@@ -473,6 +474,14 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
     ]);
   });
 
+  /** The answer did not reach the session, so the user has to give it. */
+  const takeBack = (ask: Omit<CoordinatorAsk, "state" | "cards">) =>
+    notebook.modify((notes) => {
+      const given = answeredByCoordinator(notes, ask);
+      const decisions = notes.decisions.filter((decision) => decision !== given);
+      return [undefined, withAsk({ ...notes, decisions }, { ...ask, state: "raw", cards: [] })];
+    });
+
   const settle = Effect.fn("CoordinatorAsks.settle")(function* (
     threadId: ThreadId,
     askId: string,
@@ -492,31 +501,38 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
       const { needsUser } = read.outcome;
       return yield* setState(threadId, askId, { state: "raw", needsUser });
     }
-    if (read === null || !notes.answers) {
-      return yield* setState(threadId, askId, { state: "raw" });
-    }
+    if (read === null) return yield* setState(threadId, askId, { state: "raw" });
     const { answer, asked } = read.outcome;
     const { what, why, others } = answer;
-    yield* giveAnswer(shell, askId, read.ask, answer);
     const at = DateTime.formatIso(yield* DateTime.now);
-    yield* notebook.modify((now) => [
-      undefined,
-      withDecisions(withoutAsk(now, threadId, askId), [
-        {
-          id: `${threadId}:${askId}`,
-          threadId,
-          projectId: shell.projectId,
-          title: shell.title,
-          at,
-          by: "coordinator",
-          asked,
-          what,
-          why,
-          others,
-          changed: null,
-        },
-      ]),
-    ]);
+    // One step decides who answers: from here on, the user's `mine` is refused.
+    const claimed = yield* notebook.modify((now) => {
+      const ask = now.asks.find(isAsk(threadId, askId));
+      if (ask?.state !== "reading" || !now.answers) return [null, now];
+      const decision: CoordinatorDecision = {
+        id: `${threadId}:${askId}`,
+        threadId,
+        projectId: shell.projectId,
+        title: shell.title,
+        at,
+        by: "coordinator",
+        asked,
+        what,
+        why,
+        others,
+        changed: null,
+      };
+      return [ask, withDecision(withoutAsk(now, threadId, askId), decision)];
+    });
+    if (claimed === null) return yield* setState(threadId, askId, { state: "raw" });
+    yield* giveAnswer(shell, askId, read.ask, answer).pipe(
+      Effect.andThen(Effect.sync(() => answered.add(`${threadId}:${askId}`))),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("answering a session for the user failed", { threadId, cause }).pipe(
+          Effect.andThen(takeBack(claimed)),
+        ),
+      ),
+    );
   }, Effect.uninterruptible);
 
   const read = Effect.fn("CoordinatorAsks.read")(function* (threadId: ThreadId, askId: string) {
@@ -546,7 +562,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
       Effect.sync(() => inHand.delete(`${threadId}:${askId}`)).pipe(
         Effect.andThen(settle(threadId, askId, result)),
         Effect.catchCause((cause) =>
-          Effect.logWarning("answering a session for the user failed", { threadId, cause }).pipe(
+          Effect.logWarning("ending the reading of a session failed", { threadId, cause }).pipe(
             Effect.andThen(setState(threadId, askId, { state: "raw" })),
             Effect.ignore({ log: true }),
           ),
@@ -612,7 +628,12 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
       if (known !== undefined && known.askId !== open?.askId) yield* close(known, shell);
       if (shell !== null && open !== null) {
         const { askId } = open;
-        if (known?.askId !== askId) {
+        const key = `${threadId}:${askId}`;
+        const at = DateTime.formatIso(yield* DateTime.now);
+        if (answeredByCoordinator(notes, { threadId, askId }) !== undefined) {
+          // The server stopped between the decision and the message, so the session still waits.
+          if (!answered.has(key)) yield* takeBack({ threadId, askId, at, needsUser: true });
+        } else if (known?.askId !== askId) {
           const ask = yield* describe(shell, open).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("preparing the question of a session failed", {
@@ -621,7 +642,6 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
               }).pipe(Effect.as(null)),
             ),
           );
-          const at = DateTime.formatIso(yield* DateTime.now);
           const state = ask === null ? "raw" : "reading";
           const needsUser = ask === null || !asksWhatNext(ask);
           // The user can take the question or turn the reading off in between, and that wins.
@@ -632,7 +652,6 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
               : withAsk(now, { threadId, askId, at, state, needsUser, cards: [] }),
           ]);
         }
-        const key = `${threadId}:${askId}`;
         if (isReading(yield* notebook.get, threadId, askId) && !inHand.has(key)) {
           inHand.add(key);
           yield* runner.run(`read:${key}`, read(threadId, askId));
