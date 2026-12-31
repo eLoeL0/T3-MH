@@ -555,6 +555,7 @@ describe("a session whose work is checked", () => {
     runId: "run-main",
     since: "message",
     after: "2026-12-31T00:00:00.000Z",
+    goodFrom: null,
     round: 1,
     state,
     checkerId: null,

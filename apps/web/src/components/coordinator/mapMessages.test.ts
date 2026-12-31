@@ -245,6 +245,7 @@ describe("the notebook", () => {
         runId: "run-1",
         since: "message",
         after: "2026-12-31T00:00:00.000Z",
+        goodFrom: null,
         round: 1,
         state,
         checkerId: state === "checking" ? ThreadId.make("checker") : null,

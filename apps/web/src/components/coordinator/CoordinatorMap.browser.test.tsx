@@ -247,6 +247,7 @@ describe("CoordinatorMap", () => {
       runId: "run-a",
       since: "message",
       after: "2026-12-31T00:00:00.000Z",
+      goodFrom: null,
       round: 1,
       state: "checking" as const,
       checkerId: ThreadId.make("checker-a"),

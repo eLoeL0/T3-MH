@@ -191,6 +191,7 @@ describe("a check of finished work", () => {
           runId,
           since: "message-1",
           after: "2026-12-31T00:00:00.000Z",
+          goodFrom: null,
           round: 1,
           state,
           checkerId: null,
