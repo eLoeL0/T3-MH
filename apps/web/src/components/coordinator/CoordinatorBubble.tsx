@@ -1,9 +1,8 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 /* oxlint-disable shadcn/no-unknown-classes -- the map's own stylesheet is coordinator.css */
 import { XIcon } from "lucide-react";
-import { type ReactNode, type Ref, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type Ref, useLayoutEffect, useRef, useState } from "react";
 
-import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -12,39 +11,6 @@ import { BubbleQuestion } from "./BubbleQuestion";
 import { BubbleSession } from "./BubbleSession";
 import { useCoordinatorUi } from "./coordinatorUi";
 import { type MapSession, nextQuestion } from "./mapModel";
-
-/** Soft edges while there is more to read. */
-function updateEdges(body: HTMLElement) {
-  const below = body.scrollHeight - body.clientHeight - body.scrollTop;
-  body.classList.toggle("more-below", below > 6);
-  body.classList.toggle("more-above", body.scrollTop > 6);
-}
-
-function BubbleBody(props: { readonly onSize: () => void; readonly children: ReactNode }) {
-  const body = useRef<HTMLDivElement>(null);
-  const reportSize = useEffectEvent(() => props.onSize());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the content's height, for the soft edges and for the map that places the bubble
-  useLayoutEffect(() => {
-    const node = body.current;
-    const content = node?.firstElementChild;
-    if (!node || !content) return;
-    updateEdges(node);
-    return observeResize([node, content], () => {
-      reportSize();
-      updateEdges(node);
-    });
-  }, []);
-  return (
-    <div
-      ref={body}
-      data-body
-      onScroll={(event) => updateEdges(event.currentTarget)}
-      className="max-h-(--max) scroll-pt-16 overflow-y-auto overscroll-contain rounded-[inherit] [scrollbar-width:thin]"
-    >
-      <div className="p-4.5">{props.children}</div>
-    </div>
-  );
-}
 
 /** The bubble beside a box of the map: its question, the session itself, or the coordinator. */
 export function CoordinatorBubble(props: {
@@ -55,14 +21,15 @@ export function CoordinatorBubble(props: {
   /** The height changed, so the map places it again. */
   readonly onSize: () => void;
 }) {
-  const { open, sessions } = props;
+  const { open, sessions, onSize } = props;
   const about = useCoordinatorUi((state) => state.about);
   const later = useCoordinatorUi((state) => state.later);
   const [sentKey, setSentKey] = useState<string | null>(null);
   const isCoordinator = open === "@coord";
   const session = sessions.find((entry) => entry.key === open) ?? null;
   const sent = sentKey === open;
-  const isWriting = useCoordinatorUi((state) => state.words[open] !== undefined);
+  const [writingKey, setWritingKey] = useState<string | null>(null);
+  const isWriting = writingKey === open;
   // Under the hands of a user who writes, the question stays, also when it is answered elsewhere.
   const asks = session !== null && (sent || (!about && (session.mood === "ask" || isWriting)));
 
@@ -97,25 +64,29 @@ export function CoordinatorBubble(props: {
       }
       className={cn(
         "bubble absolute top-0 left-0 z-5",
-        asks ? "w-[min(440px,calc(100%-24px))]" : "w-[min(400px,calc(100%-24px))]",
+        isCoordinator
+          ? "w-fit max-w-[min(560px,calc(100%-24px))] min-w-[min(400px,calc(100%-24px))]"
+          : asks
+            ? "w-[min(440px,calc(100%-24px))]"
+            : "w-[min(400px,calc(100%-24px))]",
       )}
     >
       <div className="bubble-in relative rounded-2xl border border-foreground/14 bg-popover text-popover-foreground shadow-xl shadow-black/20">
-        <BubbleBody key={`${open}:${asks}`} onSize={props.onSize}>
-          {session === null ? (
-            <BubbleCoordinator sessions={sessions} />
-          ) : asks ? (
-            <BubbleQuestion
-              key={session.key}
-              session={session}
-              sessions={sessions}
-              sent={sent}
-              onSent={(value) => setSentKey(value ? session.key : null)}
-            />
-          ) : (
-            <BubbleSession key={session.key} session={session} />
-          )}
-        </BubbleBody>
+        {session === null ? (
+          <BubbleCoordinator sessions={sessions} onSize={onSize} />
+        ) : asks ? (
+          <BubbleQuestion
+            key={session.key}
+            session={session}
+            sessions={sessions}
+            sent={sent}
+            onSent={(value) => setSentKey(value ? session.key : null)}
+            onWriting={(value) => setWritingKey(value ? session.key : null)}
+            onSize={onSize}
+          />
+        ) : (
+          <BubbleSession key={session.key} session={session} sessions={sessions} onSize={onSize} />
+        )}
         <div className="absolute top-3 right-3 rounded-lg bg-popover">
           <SharedTooltipTrigger
             label="Close (Esc)"

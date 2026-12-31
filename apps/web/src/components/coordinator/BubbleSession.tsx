@@ -11,7 +11,6 @@ import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import {
-  AlarmClockIcon,
   ArrowLeftIcon,
   BellRingIcon,
   BotIcon,
@@ -30,19 +29,20 @@ import { useProject, useThreadStructureValue } from "../../state/entities";
 import { useThreadColorStore } from "../../threadColorStore";
 import { unlockNotificationAudio } from "../../threadNotifications";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ComposerAlarmButton, ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
-import type { InboxCardModel } from "../inbox/InboxCard";
+import { ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarProviderStack } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
+import { BubbleBody } from "./BubbleBody";
+import { SessionChanges } from "./changes/SessionChanges";
 import { BubbleSection, reportFailure, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
+import { SessionComposer } from "./SessionComposer";
 import { useCoordinatorMap } from "./useCoordinatorMap";
 
 const DONE_MARK = (
@@ -53,7 +53,7 @@ function SubAgents({ session }: { readonly session: MapSession }) {
   if (session.subs.length === 0) return null;
   return (
     <BubbleSection title="Sub-agents">
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {session.subs.map((sub) => (
           <li key={sub.key} className="flex gap-2 text-sm">
             {sub.over ? (
@@ -106,7 +106,7 @@ function Tasks({ session }: { readonly session: MapSession }) {
           />
         ))}
       </span>
-      <ul className="grid gap-1.5 text-sm">
+      <ul className="grid grid-cols-1 gap-1.5 text-sm">
         {steps.map((step) => (
           <li
             key={step.id}
@@ -168,78 +168,32 @@ function Swatches({ threadKey }: { readonly threadKey: string }) {
   );
 }
 
-const focusOnMount = (field: HTMLTextAreaElement | null) => field?.focus();
-
-function Awake(props: { readonly session: MapSession; readonly later: InboxCardModel["later"] }) {
-  const { session, later } = props;
-  const { ref } = session;
-  const [snoozing, setSnoozing] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [text, setText] = useState("");
-  const isOff = later.disabledReason !== null;
+/** A click on a card opens it, and the user can type to its session at once. */
+function MessageBox(props: {
+  readonly session: MapSession;
+  readonly sessions: ReadonlyArray<MapSession>;
+}) {
+  const { session } = props;
+  const comeBack = () => useCoordinatorUi.setState({ open: session.key, about: true });
+  const card = useInboxCardModel(session.row, {
+    onActed: () => undefined,
+    onSendUndone: comeBack,
+  });
+  if (card === null) return null;
   return (
     <>
-      <SnoozeButton
-        label="Snooze"
-        environmentId={ref.environmentId}
-        disabledReason={later.disabledReason}
-        open={snoozing}
-        onOpenChange={setSnoozing}
-        onSnooze={later.run}
+      <SessionChanges session={session} />
+      <SessionComposer
+        session={session}
+        sessions={props.sessions}
+        card={card}
+        label="Message this session"
+        question={session.summary}
+        // A question that comes up must not take the box away from a user who writes.
+        onWords={() => useCoordinatorUi.setState({ about: true })}
+        onCancel={() => useCoordinatorUi.setState({ open: null })}
+        onUndone={comeBack}
       />
-      <SharedTooltipTrigger
-        label={later.disabledReason}
-        disabled={!isOff}
-        render={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            aria-disabled={isOff || undefined}
-            aria-expanded={writing}
-            data-pressed={writing || undefined}
-            onClick={() => setWriting(!writing && !isOff)}
-          />
-        }
-      >
-        <AlarmClockIcon />
-        Set alarm
-      </SharedTooltipTrigger>
-      {writing ? (
-        <div
-          role="group"
-          aria-label="Alarm"
-          className="order-last mx-2 mt-1 flex w-full items-start gap-2 rounded-lg bg-accent px-2.5 py-1.5"
-        >
-          <textarea
-            ref={focusOnMount}
-            rows={1}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-              event.stopPropagation();
-              event.currentTarget.blur();
-            }}
-            placeholder="Message to send when it wakes"
-            aria-label="Message to send when it wakes"
-            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
-          />
-          <div className="-my-1 shrink-0">
-            <ComposerAlarmButton
-              threadRef={ref}
-              disabledReason={
-                later.disabledReason ??
-                (text.trim() === "" ? "Type the message the alarm sends" : null)
-              }
-              readText={() => text}
-              onArmed={() => {
-                setText("");
-                setWriting(false);
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
     </>
   );
 }
@@ -289,12 +243,18 @@ function Bell({ threadKey }: { readonly threadKey: string }) {
   );
 }
 
-export function BubbleSession({ session }: { readonly session: MapSession }) {
+export function BubbleSession(props: {
+  readonly session: MapSession;
+  readonly sessions: ReadonlyArray<MapSession>;
+  readonly onSize: () => void;
+}) {
+  const { session } = props;
   const { key, ref, thread } = session;
   const navigate = useNavigate();
   const { map, change } = useCoordinatorMap();
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom).get(thread.environmentId);
+  const [snoozing, setSnoozing] = useState(false);
   const isIgnored = session.row.tab === "later" && effectiveIgnored(thread);
   const card = useInboxCardModel(session.row, {
     // A session that sleeps, or that comes back from Ignored, shows its new state here.
@@ -333,89 +293,101 @@ export function BubbleSession({ session }: { readonly session: MapSession }) {
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        {session.mood === "ask" ? (
-          <div className="mb-2 -ml-2">
+    <BubbleBody
+      onSize={props.onSize}
+      foot={<MessageBox session={session} sessions={props.sessions} />}
+    >
+      <div className="flex flex-col gap-5">
+        <div>
+          {session.mood === "ask" ? (
+            <div className="mb-2 -ml-2">
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={() => useCoordinatorUi.setState({ about: false })}
+              >
+                <ArrowLeftIcon />
+                Back to the question
+              </Button>
+            </div>
+          ) : null}
+          <h2 className="pr-8 text-xl leading-tight font-semibold tracking-tight text-balance break-words">
+            {session.title}
+          </h2>
+          {session.summary ? (
+            <p className="mt-1.5 text-sm text-pretty break-words text-foreground/85">
+              {stripReplyTags(session.summary)}
+            </p>
+          ) : null}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <StatusLabel session={session} canStopAlarm />
+            <span className="inline-flex items-center gap-1.5">
+              {providerEntries ? (
+                <SidebarProviderStack thread={thread} providerEntryByInstanceId={providerEntries} />
+              ) : null}
+              {formatModelSlugName(thread.modelSelection.model)}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              {project ? <ProjectFavicon project={project} className="size-3.5 shrink-0" /> : null}
+              {session.projectTitle}
+            </span>
+          </div>
+        </div>
+        <SubAgents session={session} />
+        <SiteList sites={session.sites.map((site) => ({ site, line: site.processName }))} />
+        <Tasks session={session} />
+        <BubbleSection title="Color">
+          <Swatches threadKey={key} />
+        </BubbleSection>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <Button
-              variant="ghost-muted"
-              size="xs"
-              onClick={() => useCoordinatorUi.setState({ about: false })}
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(ref),
+                })
+              }
             >
-              <ArrowLeftIcon />
-              Back to the question
+              Open session
+            </Button>
+            {done?.label === "Done" && done.disabledReason === null ? (
+              <Button size="sm" variant="ghost" onClick={() => done.run()}>
+                Mark as done
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={takeOff}>
+              <UnplugIcon />
+              Take off the map
             </Button>
           </div>
-        ) : null}
-        <h2 className="pr-8 text-xl leading-tight font-semibold tracking-tight text-balance break-words">
-          {session.title}
-        </h2>
-        {session.summary ? (
-          <p className="mt-1.5 text-sm text-pretty break-words text-foreground/85">
-            {stripReplyTags(session.summary)}
-          </p>
-        ) : null}
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-          <StatusLabel session={session} canStopAlarm />
-          <span className="inline-flex items-center gap-1.5">
-            {providerEntries ? (
-              <SidebarProviderStack thread={thread} providerEntryByInstanceId={providerEntries} />
-            ) : null}
-            {formatModelSlugName(thread.modelSelection.model)}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            {project ? <ProjectFavicon project={project} className="size-3.5 shrink-0" /> : null}
-            {session.projectTitle}
-          </span>
+          <div className="-mx-2 flex flex-wrap items-center gap-0.5">
+            {isIgnored && done ? (
+              <Button size="xs" variant="ghost-muted" onClick={() => done.run()}>
+                {done.label}
+              </Button>
+            ) : (
+              <>
+                {session.wakesAt !== null ? (
+                  <Asleep session={session} />
+                ) : card ? (
+                  <SnoozeButton
+                    label="Snooze"
+                    environmentId={ref.environmentId}
+                    disabledReason={card.later.disabledReason}
+                    open={snoozing}
+                    onOpenChange={setSnoozing}
+                    onSnooze={card.later.run}
+                  />
+                ) : null}
+                <Bell threadKey={key} />
+              </>
+            )}
+          </div>
         </div>
       </div>
-      <SubAgents session={session} />
-      <SiteList sites={session.sites.map((site) => ({ site, line: site.processName }))} />
-      <Tasks session={session} />
-      <BubbleSection title="Color">
-        <Swatches threadKey={key} />
-      </BubbleSection>
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(ref),
-              })
-            }
-          >
-            Open session
-          </Button>
-          {done?.label === "Done" && done.disabledReason === null ? (
-            <Button size="sm" variant="ghost" onClick={() => done.run()}>
-              Mark as done
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" onClick={takeOff}>
-            <UnplugIcon />
-            Take off the map
-          </Button>
-        </div>
-        <div className="-mx-2 flex flex-wrap items-center gap-0.5">
-          {isIgnored && done ? (
-            <Button size="xs" variant="ghost-muted" onClick={() => done.run()}>
-              {done.label}
-            </Button>
-          ) : (
-            <>
-              {session.wakesAt !== null ? (
-                <Asleep session={session} />
-              ) : card ? (
-                <Awake session={session} later={card.later} />
-              ) : null}
-              <Bell threadKey={key} />
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+    </BubbleBody>
   );
 }

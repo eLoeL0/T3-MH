@@ -58,7 +58,8 @@ export function optionText(option: {
   readonly label: string;
   readonly description: string | null;
 } {
-  const { label, description } = option;
+  const label = stripInlineMarkdown(option.label);
+  const description = option.description && stripInlineMarkdown(option.description);
   if (description) return { label, description: description === label ? null : description };
   const end = LABEL_END.exec(label);
   if (end === null || end.index === 0) return { label, description: null };

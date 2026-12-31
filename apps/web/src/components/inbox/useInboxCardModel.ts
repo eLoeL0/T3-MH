@@ -207,7 +207,7 @@ export function useInboxCardModel(
     what: string,
     outcome: InboxOutcome,
     plan?: { readonly planId: PlanId },
-    added?: Pick<InboxReplyMessage, "context" | "attachments">,
+    added?: Pick<InboxReplyMessage, "context" | "attachments" | "onNotSent">,
   ) => {
     const brief = inboxBriefMessage(text);
     const context = {
@@ -228,6 +228,7 @@ export function useInboxCardModel(
           });
           if (modeResult._tag === "Failure") {
             reportFailure("Failed to send the answer", modeResult);
+            added?.onNotSent?.();
             return;
           }
         }
@@ -250,8 +251,12 @@ export function useInboxCardModel(
           },
         });
         reportFailure("Failed to send the answer", result);
+        if (result._tag === "Failure") added?.onNotSent?.();
       },
-      onUndo: () => onSendUndone(key),
+      onUndo: () => {
+        added?.onNotSent?.();
+        onSendUndone(key);
+      },
     });
     // Only Needs you moves on: an answer from another tab keeps its card open.
     if (row.tab === "needs-you") onActed(outcome);

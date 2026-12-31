@@ -1,7 +1,9 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  EventId,
   GitRefName,
   MessageId,
   NodeId,
@@ -41,6 +43,7 @@ import {
   runEvent,
   threadCreatedEvent,
 } from "../../../testkit/PersistenceFixtures.ts";
+import * as AgentChanges from "../../agentChanges.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as ServerConfig from "../../config.ts";
 import { CodexProviderCapabilities } from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
@@ -53,10 +56,12 @@ import {
   OrchestratorProviderSelectionBusyError,
   OrchestratorThreadMovedError,
 } from "../../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
+import * as ProcessRunner from "../../processRunner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
@@ -439,6 +444,104 @@ it.effect("captures send_to_user results for providers that drop MCP outputs", (
       ),
     ),
   ),
+);
+
+it.effect("reports a change from the thread's folder, and passes on a refusal", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const checkout = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
+    yield* Effect.gen(function* () {
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const identity = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+      for (const args of [["init"], ["commit", "--allow-empty", "-m", "Search"]]) {
+        const { code } = yield* runner.run({
+          command: "git",
+          args: ["-C", checkout, ...identity, ...args],
+        });
+        expect(code).toBe(0);
+      }
+      const at = "2026-12-31T00:00:00.000Z";
+      const { projectId } = McpToolAccessTestkit.liveThreadShell(threadId);
+      yield* (yield* ProjectStore.ProjectStoreV2).apply({
+        sequence: 0,
+        eventId: EventId.make("event-project"),
+        aggregateKind: "project",
+        aggregateId: projectId,
+        type: "project.created",
+        occurredAt: at,
+        commandId: null,
+        causationEventId: null,
+        correlationId: null,
+        metadata: {},
+        payload: {
+          projectId,
+          title: "App",
+          workspaceRoot: checkout,
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt: at,
+          updatedAt: at,
+        },
+      });
+      const server = yield* McpServer.McpServer;
+      const words = { title: "Search", why: "It found nothing.", touches: ["Search"], tested: [] };
+      const call = (args: object, caller = scope) =>
+        server
+          .callTool({ name: "t3_change_report", arguments: { ...words, ...args } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      expect((yield* call({})).structuredContent).toEqual({
+        id: expect.any(String),
+        stage: "ready",
+        next: expect.stringContaining("Do not push it"),
+      });
+      expect(declaredFailure(yield* call({ checkout: "app" }))).toMatchObject({
+        code: "invalid_request",
+        message: "checkout must be an absolute path.",
+      });
+      expect(
+        declaredFailure(
+          yield* call(
+            {},
+            {
+              ...scope,
+              thread: { ...scope.thread!, threadId: ThreadId.make("helper") },
+            },
+          ),
+        ),
+      ).toMatchObject({ message: expect.stringContaining("started you") });
+      expect((yield* Effect.flip(call({}, clientScope("full-access")))).message).toContain(
+        "not found",
+      );
+    }).pipe(
+      Effect.provide(
+        McpHttpServer.layerChangesToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(AgentChanges.layer),
+          Layer.provideMerge(
+            layerCoreSupport({
+              seedThreads: [
+                { ...McpToolAccessTestkit.liveThreadShell(threadId), worktreePath: checkout },
+                {
+                  ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("helper"), {
+                    activeRunId: RunId.make("run:helper"),
+                  }),
+                  worktreePath: checkout,
+                  lineage: {
+                    rootThreadId: threadId,
+                    parentThreadId: threadId,
+                    relationshipToParent: "subagent",
+                  },
+                },
+              ],
+            }),
+          ),
+        ),
+      ),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("rejects an unknown organize target instead of archiving the calling thread", () => {

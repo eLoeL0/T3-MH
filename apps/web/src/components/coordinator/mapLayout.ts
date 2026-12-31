@@ -18,6 +18,7 @@ export interface LayoutSession {
   readonly id: string;
   readonly project: string;
   readonly subs: number;
+  /** Rows for its local sites. */
   readonly sites: number;
 }
 export interface Head {
@@ -898,6 +899,14 @@ export function focus(
   if (z === 0) {
     // Dragged too far away to show it all: the card and its bubble win.
     z = 0.85;
+    if (card.w * z + GAP_R + bubbleW > width) {
+      return {
+        cam: { z, x: width / 2 - (card.x + card.w / 2) * z, y: TOP - card.y * z },
+        side: "below",
+        dy: 0,
+        max: height - TOP - card.h * z - 14 - bottom,
+      };
+    }
     x = (width - card.w * z - GAP_R - bubbleW) / 2 - card.x * z;
     y = Math.max(TOP + 40, (height - bubbleH) / 2) - card.y * z;
   } else {

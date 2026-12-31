@@ -51,6 +51,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
+import * as PushLock from "../../../pushLock.ts";
 import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
@@ -161,6 +162,7 @@ function makeLink(
 }
 
 interface HarnessOptions {
+  readonly pushLock?: PushLock.PushAnswer;
   readonly thread?: PullRequestTestThread;
   readonly project?: OrchestrationProjectShell;
   readonly reject?: (command: OrchestrationCommand) => string | null;
@@ -213,6 +215,9 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
+    Layer.succeed(PushLock.PushLock, {
+      ask: () => Effect.succeed(options.pushLock ?? { allowed: true }),
+    }),
     Layer.succeed(
       PullRequestSyncReactor.PullRequestSyncReactor,
       PullRequestSyncReactor.PullRequestSyncReactor.of({
@@ -1428,6 +1433,20 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
             mergeMethod: "squash",
           },
         ]);
+      }),
+    );
+
+    it.effect("does not merge what the user's push lock stops", () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          pushLock: { allowed: false, message: "The user did not order this." },
+          pullRequests: { runAction: () => Effect.die("merged without the user's word") },
+        });
+        const error = yield* harness
+          .call("pull_request_merge", { expectedHeadSha: "abc123" })
+          .pipe(Effect.flip);
+        expect(error).toMatchObject({ message: "The user did not order this." });
       }),
     );
 

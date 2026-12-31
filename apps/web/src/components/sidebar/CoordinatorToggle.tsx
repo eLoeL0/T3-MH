@@ -1,6 +1,6 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useAtomValue } from "@effect/atom-react";
-import { NetworkIcon } from "lucide-react";
+import { CrownIcon } from "lucide-react";
 
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -20,7 +20,7 @@ export function CoordinatorToggle() {
       <TooltipTrigger
         render={<Toggle value="coordinator" aria-label="Coordinator" className="basis-full" />}
       >
-        <NetworkIcon />
+        <CrownIcon />
         Coordinator
         {count > 0 ? (
           <span

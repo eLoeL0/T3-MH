@@ -41,8 +41,8 @@ const GLIDE_MS = 280;
 const FIRST_LOOK_MS = 520;
 /** After an answer the map stands still this long, then it goes on to the next question. */
 const NEXT_QUESTION_MS = 1150;
-/** The button with the questions lies at the bottom, and it must cover no card. */
-const BUTTON_ROOM = 48;
+/** The dock with its button lies at the bottom, and it must cover no card. */
+const DOCK_ROOM = 116;
 const NEW_CARD_H = 92;
 const FAR_BELOW = 0.7;
 const NEAR_ABOVE = 0.74;
@@ -284,7 +284,7 @@ export class MapController {
   showWhole(how: "fly" | "jump" = "fly") {
     const { camera, scene } = this;
     camera.touched = false;
-    camera[how](whole(scene.goal, camera.w, camera.h - BUTTON_ROOM));
+    camera[how](whole(scene.goal, camera.w, camera.h - DOCK_ROOM));
   }
 
   showProject(id: string) {
@@ -301,7 +301,9 @@ export class MapController {
     const { camera, scene } = this;
     const bubble = this.elements.bubble();
     if (!scene.open || !bubble || !rectOf(scene.goal, scene.open)) return;
-    const height = (bubble.querySelector("[data-body]") ?? bubble).scrollHeight + 2;
+    const body = bubble.querySelector<HTMLElement>("[data-body]") ?? bubble;
+    // The whole text, the message box below it, and the border.
+    const height = body.scrollHeight + bubble.offsetHeight - body.offsetHeight;
     const next = focus(scene.goal, scene.open, camera.w, camera.h, bubble.offsetWidth, height);
     // The place of the bubble counts only for its own camera. If the user moved the map, both stay.
     this.spot =

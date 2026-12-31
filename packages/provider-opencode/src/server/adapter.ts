@@ -1311,6 +1311,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
         const environment = {
           ...options.environment,
           ...ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy),
+          T3CODE_THREAD_ID: input.threadId,
         };
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,

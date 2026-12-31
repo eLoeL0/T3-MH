@@ -27,6 +27,7 @@ import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
+import * as AgentChanges from "../agentChanges.ts";
 import * as HomeWidgets from "../homeWidgets.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -71,6 +72,7 @@ import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as PushLock from "../pushLock.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
@@ -230,6 +232,7 @@ const layerIdentityAndStores = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerSecrets));
 
 const layerVcs = Layer.mergeAll(
+  AgentChanges.layer,
   ServerBrowser.layer,
   GitVcsDriver.layer,
   VcsDriverRegistry.layer,
@@ -250,6 +253,7 @@ const layerSourceControlDrivers = Layer.mergeAll(
   ServerSourceControlHost.layer,
   CheckpointStore.layer,
   WorkspaceFolders.layer,
+  PushLock.layer,
 ).pipe(Layer.provideMerge(layerVcs));
 
 const layerSourceControl = Layer.mergeAll(

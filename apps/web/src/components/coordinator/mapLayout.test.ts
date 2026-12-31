@@ -310,14 +310,15 @@ describe("wire", () => {
 describe("where to look", () => {
   const width = 1200;
   const height = 800;
-  const inWindow = (map: Plan, id: string, bubble: { w: number; h: number }) => {
+  const inWindow = (map: Plan, id: string, bubble: { w: number; h: number }, width = 1200) => {
     const { cam, side, dy, max } = focus(map, id, width, height, bubble.w, bubble.h);
     const card = map.cards[id]!;
-    const top = card.y * cam.z + cam.y + dy;
-    const left =
-      side === "right"
-        ? (card.x + card.w) * cam.z + cam.x + 20
-        : card.x * cam.z + cam.x - 16 - bubble.w;
+    const top = (side === "below" ? card.y + card.h : card.y) * cam.z + cam.y + dy;
+    const left = {
+      right: (card.x + card.w) * cam.z + cam.x + 20,
+      left: card.x * cam.z + cam.x - 16 - bubble.w,
+      below: (card.x + card.w / 2) * cam.z + cam.x - bubble.w / 2,
+    }[side];
     return (
       left >= 0 &&
       left + bubble.w <= width &&
@@ -333,6 +334,12 @@ describe("where to look", () => {
     const shown = Object.keys(map.cards).filter((id) => inWindow(map, id, bubble));
     expect(shown).toEqual(Object.keys(map.cards));
     expect(inWindow(plan([session("a")], { a: { x: 9000, y: 6000 } }), "a", bubble)).toBe(true);
+  });
+
+  it("puts the bubble under its card when a narrow window has no room beside it", () => {
+    const map = plan(crowd(6));
+    const shown = Object.keys(map.cards).filter((id) => inWindow(map, id, { w: 366, h: 420 }, 390));
+    expect(shown).toEqual(Object.keys(map.cards));
   });
 
   it("shows the whole map with its room below, and never bigger than its real size", () => {

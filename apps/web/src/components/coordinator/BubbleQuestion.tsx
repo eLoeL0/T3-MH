@@ -6,6 +6,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CornerDownLeftIcon,
+  CrownIcon,
   FileTextIcon,
   ListChecksIcon,
   ListEndIcon,
@@ -17,17 +18,20 @@ import { isEditableFocused } from "../../lib/editableFocus";
 import { cn } from "../../lib/utils";
 import { claimsKey } from "../../shortcuts/inboxCommands";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ComposerAlarmButton } from "../chat/ComposerAlarmButton";
 import ChatMarkdown from "../ChatMarkdown";
+import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import type { InboxCardModel, InboxCardOption } from "../inbox/InboxCard";
+import type { ReplyDraft } from "../inbox/InboxReplyComposer";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { BubbleBody } from "./BubbleBody";
 import { bubbleText, optionText } from "./bubbleLines";
 import { SnoozeButton } from "./coordinatorButtons";
-import { setWords, useCoordinatorUi } from "./coordinatorUi";
+import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
 import { type MapSession, nextQuestion, questionLine } from "./mapModel";
+import { SessionComposer } from "./SessionComposer";
 
 const KEY_GUARD_MS = 600;
 const CLICK_GUARD_MS = 400;
@@ -139,15 +143,19 @@ export function BubbleQuestion(props: {
   /** This bubble has answered, so the question may leave the line now. */
   readonly sent: boolean;
   readonly onSent: (sent: boolean) => void;
+  /** The question must not go away under the hands of the user. */
+  readonly onWriting: (writing: boolean) => void;
+  readonly onSize: () => void;
 }) {
   const { session, sessions, sent } = props;
   const { key, ref } = session;
   const navigate = useNavigate();
   const later = useCoordinatorUi((state) => state.later);
-  const own = useCoordinatorUi((state) => state.words[key] ?? "");
+  const said = useCoordinatorUi((state) => state.notes[key]);
   const [more, setMore] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<ComposerPromptEditorHandle>(null);
+  const dropped = useRef<ReplyDraft | null>(null);
   const shown = useRef({ questionId: "", at: 0 });
 
   const closeSoon = () => {
@@ -159,17 +167,17 @@ export function BubbleQuestion(props: {
       useCoordinatorUi.setState({ answeredAt: Date.now(), ...(isOpen ? { open: null } : {}) });
     }, CHECK_SHOWS_MS);
   };
+  const comeBack = () => {
+    clearTimeout(closing);
+    props.onSent(false);
+    useCoordinatorUi.setState({ open: key, about: false, answeredAt: null });
+  };
   const model = useInboxCardModel(session.row, {
-    onActed: (outcome) => {
-      // The question comes back after a snooze, and so do the words for it.
-      if (outcome !== "later") setWords(key, null);
-      closeSoon();
-    },
+    onActed: closeSoon,
     onSendUndone: () => {
-      clearTimeout(closing);
-      setWords(key, own || null);
-      props.onSent(false);
-      useCoordinatorUi.setState({ open: key, about: false, answeredAt: null });
+      if (dropped.current !== null) returnDraft(key, dropped.current);
+      dropped.current = null;
+      comeBack();
     },
   });
   const line = questionLine(sessions, later);
@@ -219,22 +227,18 @@ export function BubbleQuestion(props: {
   const choose = (option: InboxCardOption | undefined) => {
     if (sent || option === undefined) return;
     if (option.opensReply) {
-      field.current?.focus();
+      editor.current?.focusAtEnd();
       return;
     }
     setPressed({ ...live, number: option.number });
+    // The option is the answer now, so half a sentence must not wait for the next question.
+    dropped.current = readDraft(key);
+    setDraft(key, null);
     option.run();
   };
-  const sendOwn = () => {
-    const text = own.trim();
-    if (sent || text === "" || card === null) return;
+  const leave = () => {
     setPressed({ ...live, number: null });
-    card.reply.run({ text, context: null, attachments: [] });
-    // The Inbox keeps a card open after an answer that nothing waited for.
-    if (over) {
-      setWords(key, null);
-      closeSoon();
-    }
+    closeSoon();
   };
   const snooze = (snoozedUntil: string) => {
     if (sent || card === null) return;
@@ -308,7 +312,7 @@ export function BubbleQuestion(props: {
         return setMore((open) => !open);
       case "r":
         event.preventDefault();
-        return field.current?.focus();
+        return editor.current?.focusAtEnd();
       case "j":
         return move(1);
       case "k":
@@ -326,6 +330,7 @@ export function BubbleQuestion(props: {
   const note = over
     ? "This session does not wait for an answer any more. You can still send it your words."
     : card.note;
+  const answer = over || said?.since !== session.since ? null : said.text;
   const markdown = {
     cwd: card.cwd,
     threadRef: ref,
@@ -333,228 +338,226 @@ export function BubbleQuestion(props: {
     replyStyle: true,
   };
 
+  const foot = answeredInThread ? null : (
+    <div
+      onFocus={() => props.onWriting(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && readDraft(key) === null) {
+          props.onWriting(false);
+        }
+      }}
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+        // Meant for the question before, or a key that is still held down.
+        if (event.repeat || pressedAt(event) - shown.current.at < KEY_GUARD_MS) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
+      <SessionComposer
+        session={session}
+        sessions={sessions}
+        card={card}
+        label="Answer in your own words"
+        placeholder="Answer in your own words (R)"
+        question={[words.title, card.detail, ...options.map(({ label }) => `- ${label}`), message]
+          .filter(Boolean)
+          .join("\n")}
+        autoFocus={false}
+        editorRef={editor}
+        onCancel={() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        }}
+        onSent={leave}
+        onUndone={comeBack}
+        onArmed={leave}
+      />
+    </div>
+  );
+
   return (
-    <article className="flex flex-col gap-3">
-      <h2 className="flex gap-2 pr-8 text-xl leading-tight font-semibold tracking-tight text-balance text-foreground">
-        {session.permission || card.kind === "approval" ? (
-          <ShieldIcon
-            role="img"
-            aria-label="Permission"
-            className="mt-0.5 size-5 shrink-0 text-warning-foreground"
-          />
-        ) : null}
-        <span className="min-w-0 break-words">{words.title}</span>
-      </h2>
-      {note || card.fields.length > 0 || words.lines.length > 0 ? (
-        <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
-          {note ? <p className="text-pretty break-words">{note}</p> : null}
-          {card.fields.length > 0 && card.ask === null
-            ? card.fields.map((entry) => (
-                <div
-                  key={entry.label}
-                  className={cn(
-                    "line-clamp-3 text-pretty",
-                    entry.label === "Risk" && "font-medium text-warning-foreground",
-                  )}
-                >
-                  <ChatMarkdown inline text={entry.text} {...markdown} />
-                </div>
-              ))
-            : words.lines.map((text) => (
-                <div key={text} className="line-clamp-3 text-pretty">
-                  <ChatMarkdown inline text={text} {...markdown} />
-                </div>
-              ))}
-        </div>
-      ) : null}
-      {card.detail ? (
-        <pre className="rounded-md bg-foreground/5 px-2 py-1.5 font-mono text-xs text-foreground/85 select-text">
-          <code
-            className={cn(
-              "block break-words whitespace-pre-wrap",
-              longCommand && !more && "line-clamp-6",
-            )}
-          >
-            {card.detail}
-          </code>
-        </pre>
-      ) : null}
-      {options.length > 0 || writable ? (
-        <div role="group" aria-label="Answers" className="-mx-1.5 flex flex-col gap-0.5">
-          {options.map((option, place) => (
-            <OptionButton
-              key={option.number}
-              option={option}
-              at={at === place}
-              armed={armed && at === place}
-              chosen={chosen === option.number}
-              out={sent && chosen !== option.number}
-              onHover={() => {
-                if (!sent) setCursor({ questionId, at: place, armed });
-              }}
-              onPress={(event) => {
-                // A key on the focused option comes as a click too.
-                const guard = event.detail === 0 ? KEY_GUARD_MS : CLICK_GUARD_MS;
-                if (pressedAt(event) - shown.current.at >= guard) choose(option);
-              }}
+    <BubbleBody onSize={props.onSize} foot={foot}>
+      <article className="flex flex-col gap-3">
+        <h2 className="flex gap-2 pr-8 text-xl leading-tight font-semibold tracking-tight text-balance text-foreground">
+          {session.permission || card.kind === "approval" ? (
+            <ShieldIcon
+              role="img"
+              aria-label="Permission"
+              className="mt-0.5 size-5 shrink-0 text-warning-foreground"
             />
-          ))}
-          {card.submit ? (
-            <div className="px-2.5 py-1">
-              <Button size="xs" variant="default" disabled={sent} onClick={card.submit}>
-                Send
-                <CornerDownLeftIcon />
-              </Button>
-            </div>
           ) : null}
-          {writable ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                sendOwn();
-              }}
-              className="flex items-start gap-3 rounded-lg px-2.5 py-1.5 focus-within:bg-accent"
+          <span className="min-w-0 break-words">{words.title}</span>
+        </h2>
+        {note || card.fields.length > 0 || words.lines.length > 0 ? (
+          <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
+            {note ? <p className="text-pretty break-words">{note}</p> : null}
+            {card.fields.length > 0 && card.ask === null
+              ? card.fields.map((entry) => (
+                  <div
+                    key={entry.label}
+                    className={cn(
+                      "line-clamp-3 text-pretty",
+                      entry.label === "Risk" && "font-medium text-warning-foreground",
+                    )}
+                  >
+                    <ChatMarkdown inline text={entry.text} {...markdown} />
+                  </div>
+                ))
+              : words.lines.map((text) => (
+                  <div key={text} className="line-clamp-3 text-pretty">
+                    <ChatMarkdown inline text={text} {...markdown} />
+                  </div>
+                ))}
+          </div>
+        ) : null}
+        {answer === null ? null : (
+          <p className="flex gap-2 rounded-lg bg-foreground/5 px-2.5 py-2 text-sm text-pretty break-words">
+            <CrownIcon
+              role="img"
+              aria-label="The coordinator says"
+              className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            />
+            <span className="min-w-0">
+              <ChatMarkdown inline text={answer} {...markdown} />
+            </span>
+          </p>
+        )}
+        {card.detail ? (
+          <pre className="rounded-md bg-foreground/5 px-2 py-1.5 font-mono text-xs text-foreground/85 select-text">
+            <code
+              className={cn(
+                "block break-words whitespace-pre-wrap",
+                longCommand && !more && "line-clamp-6",
+              )}
             >
-              <Kbd className="shrink-0 max-sm:hidden">R</Kbd>
-              <textarea
-                ref={field}
-                rows={1}
-                value={own}
-                onChange={(event) => setWords(key, event.target.value)}
-                onFocus={() => setWords(key, own)}
-                onBlur={() => {
-                  if (own.trim() === "") setWords(key, null);
+              {card.detail}
+            </code>
+          </pre>
+        ) : null}
+        {options.length > 0 ? (
+          <div role="group" aria-label="Answers" className="-mx-1.5 flex flex-col gap-0.5">
+            {options.map((option, place) => (
+              <OptionButton
+                key={option.number}
+                option={option}
+                at={at === place}
+                armed={armed && at === place}
+                chosen={chosen === option.number}
+                out={sent && chosen !== option.number}
+                onHover={() => {
+                  if (!sent) setCursor({ questionId, at: place, armed });
                 }}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === "Escape") {
-                    event.stopPropagation();
-                    event.currentTarget.blur();
-                  } else if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    const isRead = pressedAt(event) - shown.current.at >= KEY_GUARD_MS;
-                    if (!event.repeat && isRead) sendOwn();
-                  }
+                onPress={(event) => {
+                  // A key on the focused option comes as a click too.
+                  const guard = event.detail === 0 ? KEY_GUARD_MS : CLICK_GUARD_MS;
+                  if (pressedAt(event) - shown.current.at >= guard) choose(option);
                 }}
-                placeholder="Answer in your own words"
-                aria-label="Answer in your own words"
-                className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
               />
-              {own.trim() ? (
-                <div className="-my-1 flex shrink-0 items-center">
-                  <ComposerAlarmButton
-                    threadRef={ref}
-                    disabledReason={card.later.disabledReason}
-                    readText={() => own}
-                    onArmed={(text) => {
-                      // Text typed while the alarm was being set stays.
-                      if (useCoordinatorUi.getState().words[key] === text) setWords(key, null);
-                      setPressed({ ...live, number: null });
-                      closeSoon();
-                    }}
-                  />
-                  <Button size="xs" variant="ghost" type="submit" disabled={sent}>
-                    Send
-                    <CornerDownLeftIcon />
-                  </Button>
-                </div>
-              ) : null}
-            </form>
-          ) : null}
-        </div>
-      ) : null}
-      {answeredInThread ? (
-        <div>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(ref),
-              })
-            }
+            ))}
+            {card.submit ? (
+              <div className="px-2.5 py-1">
+                <Button size="xs" variant="default" disabled={sent} onClick={card.submit}>
+                  Send
+                  <CornerDownLeftIcon />
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {answeredInThread ? (
+          <div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(ref),
+                })
+              }
+            >
+              Open session
+            </Button>
+          </div>
+        ) : null}
+        {more && message !== "" ? (
+          <div
+            ref={scrollToMore}
+            className="min-w-0 border-t border-border pt-3 transition-opacity duration-200 starting:opacity-0"
           >
-            Open session
-          </Button>
-        </div>
-      ) : null}
-      {more && message !== "" ? (
-        <div
-          ref={scrollToMore}
-          className="min-w-0 border-t border-border pt-3 transition-opacity duration-200 starting:opacity-0"
-        >
-          <ChatMarkdown className="text-xs text-muted-foreground" text={message} {...markdown} />
-        </div>
-      ) : null}
-      {over ? null : (
-        <div className="-mx-1.5 -mb-1.5 flex flex-wrap items-center gap-0.5">
-          <Button size="xs" variant="ghost-muted" disabled={isLast} onClick={putOff}>
-            <ListEndIcon />
-            Later
-            <Kbd className="max-sm:hidden">L</Kbd>
-          </Button>
-          <SnoozeButton
-            environmentId={ref.environmentId}
-            disabledReason={card.later.disabledReason}
-            open={snoozing}
-            onOpenChange={setSnoozing}
-            onSnooze={snooze}
-          />
-          {hasMore ? (
+            <ChatMarkdown className="text-xs text-muted-foreground" text={message} {...markdown} />
+          </div>
+        ) : null}
+        {over ? null : (
+          <div className="-mx-1.5 -mb-1.5 flex flex-wrap items-center gap-0.5">
+            <Button size="xs" variant="ghost-muted" disabled={isLast} onClick={putOff}>
+              <ListEndIcon />
+              Later
+              <Kbd className="max-sm:hidden">L</Kbd>
+            </Button>
+            <SnoozeButton
+              environmentId={ref.environmentId}
+              disabledReason={card.later.disabledReason}
+              open={snoozing}
+              onOpenChange={setSnoozing}
+              onSnooze={snooze}
+            />
+            {hasMore ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-expanded={more}
+                data-pressed={more || undefined}
+                onClick={() => setMore(!more)}
+              >
+                <FileTextIcon />
+                More
+                <Kbd className="max-sm:hidden">O</Kbd>
+              </Button>
+            ) : null}
             <Button
               size="xs"
               variant="ghost-muted"
-              aria-expanded={more}
-              data-pressed={more || undefined}
-              onClick={() => setMore(!more)}
+              onClick={() => useCoordinatorUi.setState({ about: true })}
             >
-              <FileTextIcon />
-              More
-              <Kbd className="max-sm:hidden">O</Kbd>
+              <ListChecksIcon />
+              Its work
             </Button>
-          ) : null}
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            onClick={() => useCoordinatorUi.setState({ about: true })}
-          >
-            <ListChecksIcon />
-            Its work
-          </Button>
-          {count > 1 ? (
-            <span className="ml-auto flex items-center text-xs text-muted-foreground tabular-nums">
-              <SharedTooltipTrigger
-                label="Question before (K)"
-                render={
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    aria-label="Question before"
-                    onClick={() => move(-1)}
-                  />
-                }
-              >
-                <ChevronLeftIcon />
-              </SharedTooltipTrigger>
-              {index + 1} of {count}
-              <SharedTooltipTrigger
-                label="Next question (J)"
-                render={
-                  <Button
-                    size="xs"
-                    variant="ghost-muted"
-                    aria-label="Next question"
-                    onClick={() => move(1)}
-                  />
-                }
-              >
-                <ChevronRightIcon />
-              </SharedTooltipTrigger>
-            </span>
-          ) : null}
-        </div>
-      )}
-    </article>
+            {count > 1 ? (
+              <span className="ml-auto flex items-center text-xs text-muted-foreground tabular-nums">
+                <SharedTooltipTrigger
+                  label="Question before (K)"
+                  render={
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      aria-label="Question before"
+                      onClick={() => move(-1)}
+                    />
+                  }
+                >
+                  <ChevronLeftIcon />
+                </SharedTooltipTrigger>
+                {index + 1} of {count}
+                <SharedTooltipTrigger
+                  label="Next question (J)"
+                  render={
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      aria-label="Next question"
+                      onClick={() => move(1)}
+                    />
+                  }
+                >
+                  <ChevronRightIcon />
+                </SharedTooltipTrigger>
+              </span>
+            ) : null}
+          </div>
+        )}
+      </article>
+    </BubbleBody>
   );
 }

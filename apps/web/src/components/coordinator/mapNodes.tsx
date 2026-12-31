@@ -16,11 +16,11 @@ import {
   CircleDashedIcon,
   Clock3Icon,
   ClockIcon,
+  CrownIcon,
   FolderIcon,
   GlobeIcon,
   MessageCircleQuestionIcon,
   MoonIcon,
-  NetworkIcon,
   PlusIcon,
   ShieldIcon,
   type LucideIcon,
@@ -43,7 +43,8 @@ import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SessionAlarmMarker, SnoozeWakeLabel } from "../sidebar/SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { hoverBox, leaveHover } from "./mapHoverStore";
-import type { MapMood, MapSession, MapSite, MapSub } from "./mapModel";
+import { localhosts } from "./coordinatorButtons";
+import type { MapMood, MapSession, MapSub } from "./mapModel";
 
 /** The colour of the edge of a box is the colour of the line that goes through it. */
 export type Edge = "ask" | "wait" | "on";
@@ -386,27 +387,24 @@ export const SubPill = memo(function SubPill({
   );
 });
 
-/** A page that this session runs. It is no agent, so no message ever runs over its line. */
+/** How many pages this session runs. The card names them. No message ever runs over this line. */
 export const SitePill = memo(function SitePill({
-  site,
+  count,
   sessionKey,
   isLit,
   onOpen,
 }: {
-  readonly site: MapSite;
+  readonly count: number;
   readonly sessionKey: string;
   readonly isLit: boolean;
   readonly onOpen: OpenBox;
 }) {
-  const name = `localhost:${site.port}`;
+  const name = localhosts(count);
   return (
     <button
       type="button"
       data-box="pill"
-      aria-label={`Local site ${name}`}
       onClick={() => onOpen(sessionKey, true)}
-      onPointerEnter={(event) => hoverBox(event, "site", `${sessionKey}/${site.key}`)}
-      onPointerLeave={leaveHover}
       className={cn(PILL, "border-dashed", !isLit && "opacity-80")}
     >
       <Near className="flex min-w-0 items-center gap-1.5 tabular-nums">
@@ -494,12 +492,15 @@ export const ProjectChip = memo(function ProjectChip({
 export const CoordinatorCard = memo(function CoordinatorCard({
   working,
   asking,
+  state,
   isOpen,
   edge,
   onOpen,
 }: {
   readonly working: number;
   readonly asking: number;
+  /** What it does itself, if anything. */
+  readonly state: string | null;
   readonly isOpen: boolean;
   readonly edge: Edge | undefined;
   readonly onOpen: OpenBox;
@@ -522,11 +523,11 @@ export const CoordinatorCard = memo(function CoordinatorCard({
         "relative flex h-full w-full cursor-pointer items-center gap-3 rounded-2xl px-4",
       )}
     >
-      <NetworkIcon aria-hidden className="size-5.5 shrink-0 text-foreground" />
+      <CrownIcon aria-hidden className="size-5.5 shrink-0 text-foreground" />
       <Near className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-foreground">Coordinator</span>
         <span className="block text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          <TextMorph>{words || "Nothing to do"}</TextMorph>
+          <TextMorph>{state ?? (words || "Nothing to do")}</TextMorph>
         </span>
       </Near>
       <Far className="items-center justify-between pr-4 pl-13 font-semibold tracking-tight">

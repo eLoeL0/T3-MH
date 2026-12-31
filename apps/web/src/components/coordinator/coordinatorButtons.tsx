@@ -7,7 +7,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useMessages } from "gt-react";
-import { ClockIcon, GlobeIcon } from "lucide-react";
+import { ChevronDownIcon, ClockIcon, GlobeIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
@@ -128,7 +128,7 @@ function SiteRow(props: {
         >
           {name}
         </span>
-        <span className="block text-xs text-pretty text-muted-foreground">
+        <span className="block text-xs text-pretty wrap-anywhere text-muted-foreground">
           {stopped ? "stopped" : props.line}
         </span>
       </span>
@@ -164,11 +164,17 @@ function SiteRow(props: {
   );
 }
 
+export const localhosts = (count: number) => `${count} ${count === 1 ? "localhost" : "localhosts"}`;
+
+/** More than these stand behind their number. */
+const FEW_SITES = 3;
+
 /** A stopped site stays in the list as long as the bubble is open, so that Stop says what it did. */
 export function SiteList(props: {
   readonly sites: ReadonlyArray<{ readonly site: MapSite; readonly line: ReactNode }>;
 }) {
   const [stopped, setStopped] = useState<ReadonlyArray<MapSite>>([]);
+  const [isOpen, setOpen] = useState(false);
   const isStopped = (site: MapSite) =>
     stopped.some((entry) => entry.key === site.key && entry.pid === site.pid);
   const running = new Set(props.sites.map(({ site }) => site.key));
@@ -177,21 +183,41 @@ export function SiteList(props: {
     ...stopped.filter((site) => !running.has(site.key)).map((site) => ({ site, line: null })),
   ].sort((a, b) => a.site.port - b.site.port);
   if (rows.length === 0) return null;
+  const name = localhosts(props.sites.length);
+  const isLong = rows.length > FEW_SITES;
+  const title = isLong ? (
+    <button
+      type="button"
+      aria-expanded={isOpen}
+      onClick={() => setOpen(!isOpen)}
+      className="-mx-1 flex items-center gap-1 rounded-md px-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      {name}
+      <ChevronDownIcon
+        aria-hidden
+        className={cn("size-4 text-muted-foreground", isOpen && "rotate-180")}
+      />
+    </button>
+  ) : (
+    name
+  );
   return (
-    <BubbleSection title={rows.length === 1 ? "Local site" : "Local sites"}>
-      <ul className="grid gap-2">
-        {rows.map(({ site, line }) => (
-          <SiteRow
-            key={site.key}
-            site={site}
-            line={line}
-            stopped={isStopped(site)}
-            onStopped={() =>
-              setStopped((before) => [...before.filter((entry) => entry.key !== site.key), site])
-            }
-          />
-        ))}
-      </ul>
+    <BubbleSection title={title}>
+      {isLong && !isOpen ? null : (
+        <ul className="grid grid-cols-1 gap-2">
+          {rows.map(({ site, line }) => (
+            <SiteRow
+              key={site.key}
+              site={site}
+              line={line}
+              stopped={isStopped(site)}
+              onStopped={() =>
+                setStopped((before) => [...before.filter((entry) => entry.key !== site.key), site])
+              }
+            />
+          ))}
+        </ul>
+      )}
     </BubbleSection>
   );
 }

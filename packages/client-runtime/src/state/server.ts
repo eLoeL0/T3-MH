@@ -1810,6 +1810,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:coordinator-map:live",
       tag: WS_METHODS.coordinatorMapSubscribe,
     }),
+    agentChangesLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:agent-changes:live",
+      tag: WS_METHODS.agentChangesSubscribe,
+    }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
     // allow the server to reuse a recent superset scan; explicit Refresh forces a fresh scan.
@@ -2221,6 +2225,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:coordinator-map:change",
       tag: WS_METHODS.coordinatorMapChange,
       // Changes to one map land in the order the user made them.
+      concurrency: configConcurrency,
+    }),
+    editAgentChanges: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-changes:edit",
+      tag: WS_METHODS.agentChangesEdit,
       concurrency: configConcurrency,
     }),
     deleteHomeWidget: createEnvironmentRpcCommand(runtime, {

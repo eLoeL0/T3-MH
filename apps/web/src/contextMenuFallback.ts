@@ -141,12 +141,14 @@ const ICON_PATHS: Record<string, ReadonlyArray<{ tag: string; attrs: Record<stri
     { tag: "line", attrs: { x1: "19", x2: "19", y1: "8", y2: "14" } },
     { tag: "line", attrs: { x1: "22", x2: "16", y1: "11", y2: "11" } },
   ],
-  network: [
-    { tag: "rect", attrs: { x: "16", y: "16", width: "6", height: "6", rx: "1" } },
-    { tag: "rect", attrs: { x: "2", y: "16", width: "6", height: "6", rx: "1" } },
-    { tag: "rect", attrs: { x: "9", y: "2", width: "6", height: "6", rx: "1" } },
-    { tag: "path", attrs: { d: "M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" } },
-    { tag: "path", attrs: { d: "M12 12V8" } },
+  crown: [
+    {
+      tag: "path",
+      attrs: {
+        d: "M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z",
+      },
+    },
+    { tag: "path", attrs: { d: "M5 21h14" } },
   ],
   "monitor-up": [
     { tag: "path", attrs: { d: "m9 10 3-3 3 3" } },

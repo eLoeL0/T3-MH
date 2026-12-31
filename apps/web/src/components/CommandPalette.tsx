@@ -69,6 +69,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
+  CrownIcon,
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
@@ -88,7 +89,6 @@ import {
   UserPlusIcon,
   WorkflowIcon,
   InboxIcon,
-  NetworkIcon,
   LayoutGridIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -2122,7 +2122,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:coordinator",
       searchTerms: ["coordinator", "map", "sessions", "questions", "needs you"],
       title: gt`Open Coordinator`,
-      icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+      icon: <CrownIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "coordinator.open",
       run: async () => {
         await navigate({ to: "/coordinator" });

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as PushLockHook from "../pushLockHook.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -141,6 +142,11 @@ export const layerFromProjectStore: Layer.Layer<
     const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    // Optional, because the CLI and tests build this layer without an HTTP server to ask.
+    const pushLock = Option.match(yield* Effect.serviceOption(PushLockHook.PushLockHook), {
+      onNone: () => ({}),
+      onSome: ({ environment }) => environment,
+    });
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
@@ -211,9 +217,10 @@ export const layerFromProjectStore: Layer.Layer<
             instanceSetsToken ? Effect.succeed({}) : agentEnvironment.forCheckout(cwd),
           ),
         );
-        const [workspace, environment] = yield* Effect.all([readWorkspace, readEnvironment], {
+        const [workspace, sourceControl] = yield* Effect.all([readWorkspace, readEnvironment], {
           concurrency: 2,
         });
+        const environment = { ...sourceControl, ...pushLock };
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),

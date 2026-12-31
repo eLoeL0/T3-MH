@@ -476,6 +476,16 @@ it("closes a completion notification once the thread is read on another client",
   expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
+it("stays quiet for the coordinator, which answers on its own page", async () => {
+  await using app = setup();
+  state.shells.set("one", shell({ id: "coordinator-1" }));
+  app.start();
+  state.shells.set("one", shell({ id: "coordinator-1", hasPendingUserInput: true }));
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+});
+
 it("stays quiet for finished turns but still alerts approvals when only notifying on need", async () => {
   await using app = setup();
   state.mode = "notifications-and-sound";

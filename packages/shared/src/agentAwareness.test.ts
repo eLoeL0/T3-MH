@@ -158,6 +158,16 @@ describe("projectThreadAwarenessV2", () => {
     expect(finishedChild(false, 0)).toBeNull();
   });
 
+  it("says nothing about the coordinator's own thread", () => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: { ...v2Thread({ status: "completed" }), id: "coordinator-1" as ThreadId },
+      }),
+    ).toBeNull();
+  });
+
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(
       projectThreadAwarenessV2({

@@ -1,5 +1,7 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
+import type { ReplyDraft } from "../inbox/InboxReplyComposer";
 import type { PutOff } from "./mapModel";
 
 export interface CoordinatorCarry {
@@ -10,18 +12,40 @@ export interface CoordinatorCarry {
   readonly over: boolean;
 }
 
+/** What the coordinator said about an answer that it could not pass on. */
+interface CoordinatorNote {
+  /** The question that it is about: when that one came up. */
+  readonly since: string | null;
+  readonly text: string;
+}
+
+/** A message to a session that is not sent yet. */
+interface MessageDraft extends ReplyDraft {
+  /** How often a message came back here unsent, so its box shows the words again. */
+  readonly returned: number;
+}
+
 interface CoordinatorUiState {
+  /** What the page shows: the map, or what the sessions changed. */
+  readonly pane: "map" | "changes";
   /** The box whose bubble is open: a thread key, or `@coord`. */
   readonly open: string | null;
   /** The bubble shows the session itself, not its question. */
   readonly about: boolean;
   /** Questions the user put to the end of the line, oldest first. */
   readonly later: ReadonlyArray<PutOff>;
-  /**
-   * What the user wrote but did not send, by session. A session with an empty text has the focus
-   * in its field, so the user is about to write.
-   */
-  readonly words: Readonly<Record<string, string>>;
+  /** What the user wrote to a session but did not send, by session. */
+  readonly drafts: Readonly<Record<string, MessageDraft>>;
+  /** By session. */
+  readonly notes: Readonly<Record<string, CoordinatorNote>>;
+  /** The chat with the coordinator is open. */
+  readonly chat: boolean;
+  /** What the user wrote to the coordinator but did not send. */
+  readonly chatText: string;
+  /** What the user sent last, until the coordinator's own chat shows it. */
+  readonly chatSends: string | null;
+  /** The model that the user chose before the coordinator got its first message. */
+  readonly model: ModelSelection | null;
   /** When the last answer went out, so the map goes on to the next question by itself. */
   readonly answeredAt: number | null;
   /** A card of the map in the hand, outside the map. */
@@ -30,16 +54,49 @@ interface CoordinatorUiState {
 
 /** What the map and the sidebar share while the map is open. Nothing here is saved. */
 export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
+  pane: "map",
   open: null,
   about: false,
   later: [],
-  words: {},
+  drafts: {},
+  notes: {},
+  chat: false,
+  chatText: "",
+  chatSends: null,
+  model: null,
   answeredAt: null,
   carry: null,
 }));
 
-/** Null when there is nothing to keep. */
-export const setWords = (key: string, text: string | null) =>
-  useCoordinatorUi.setState(({ words: { [key]: _, ...others } }) => ({
-    words: text === null ? others : { ...others, [key]: text },
-  }));
+// A bubble takes the place of the chat.
+useCoordinatorUi.subscribe((state, before) => {
+  if (state.chat && state.open !== null && before.open === null) {
+    useCoordinatorUi.setState({ chat: false });
+  }
+});
+
+export const readDraft = (key: string): ReplyDraft | null =>
+  useCoordinatorUi.getState().drafts[key] ?? null;
+
+export const setDraft = (key: string, draft: ReplyDraft | null) =>
+  useCoordinatorUi.setState(({ drafts: { [key]: before, ...others } }) => {
+    const returned = before?.returned ?? 0;
+    if (draft === null && returned === 0) return { drafts: others };
+    return { drafts: { ...others, [key]: { ...(draft ?? { text: "", images: [] }), returned } } };
+  });
+
+/** The message did not leave, so its words stand in the box again, before newer ones. */
+export const returnDraft = (key: string, draft: ReplyDraft) =>
+  useCoordinatorUi.setState(({ drafts }) => {
+    const newer = drafts[key];
+    return {
+      drafts: {
+        ...drafts,
+        [key]: {
+          text: [draft.text, newer?.text ?? ""].filter((text) => text.trim() !== "").join("\n\n"),
+          images: [...draft.images, ...(newer?.images ?? [])],
+          returned: (newer?.returned ?? 0) + 1,
+        },
+      },
+    };
+  });

@@ -2,7 +2,9 @@
 
 The Coordinator is a map of the threads you pick. It shows what each one is
 doing, and where a question waits for you, so you can follow many threads in one
-place. It shows your threads and their questions. It does not act on its own.
+place. It also lists what they changed, ready for you to push. The coordinator
+itself is an agent that brings your words to the right thread. It acts only when
+you write to it.
 
 ## Open the map
 
@@ -19,7 +21,7 @@ back to your last thread.
 - Or right-click the thread and choose **Give it to the coordinator**.
 
 The thread keeps running as before. It stays in the sidebar, with a small
-network icon.
+crown.
 
 ## Answer a question
 
@@ -33,17 +35,62 @@ map.
 **Later** (`L`) only puts the question at the end of the line. **Snooze** (`S`)
 hides it until the time you pick.
 
+## Write to a thread
+
+Open its card and type in the box at the bottom. The switch below your words says
+who gets them:
+
+- **Coordinator** makes a clear message of your words and sends it to the thread.
+  It uses a turn of its own, and takes a little longer.
+- **Direct** sends exactly your words.
+
+Pictures, an order to push, and words for a thread on another computer always go
+direct. If the coordinator could not pass on your answer to a question, the
+question comes back and says why. What you did not send stays in the box until
+you reload.
+
+## Talk to the coordinator
+
+Type in the box at the bottom of the map. You need not name the thread: the
+coordinator finds it, or asks which one you mean. It can also start a new thread
+or tell you how a thread is doing. It cannot allow a permission, push, or tell a
+thread to push.
+
+Open the coordinator's card to read the chat, and to choose its model and
+effort.
+
 ## Snooze a thread or set an alarm
 
 Open a card and choose **Its work** if it shows a question.
 
 - **Snooze** lets the thread sleep until the time you pick. Its card stays on the
   map, faded, with the time left.
-- **Set alarm** also sends the thread your message when it wakes.
+- **Set alarm** is the clock in the message box. It lets the thread sleep and
+  sends what you typed when it wakes.
 - **Wake me with an alarm** rings on this device when the thread finishes or
   needs you.
 
 You can also right-click a card for the same menu as in the sidebar.
+
+## Changes and the lock
+
+**Changes**, at the top of the page, lists what your threads finished in each
+project: what changed, why, what was tested, and how far it got. A change is
+ready, on dev, or live. When you push one, its thread gets a message from you and
+does the push. You can take that message back for a few seconds. Production asks
+you a second time, because your customers see it.
+
+A locked project keeps its threads from pushing to dev or production until you
+press the button or tell the thread yourself, for example "push it to dev". Your
+word counts only for the place you name, until you ask that thread for something
+new, and for 12 hours at most. "Continue" or "are you done?" asks for nothing new.
+"Push it tomorrow" or "push it when the client agrees" is not an order yet. Open
+the lock of a project where threads may push on their own.
+
+The lock stops mistakes, not an agent that works around it on purpose. For that,
+protect the branches at your Git host too. It needs Git 2.54 or newer on the
+computer that runs T3 Code, and does not cover an OpenCode server that you started
+yourself.
 
 ## Take a thread off the map
 

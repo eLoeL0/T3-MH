@@ -46,6 +46,9 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
+import { CoordinatorDock } from "./CoordinatorDock";
+import { ProjectLines } from "./ProjectLines";
+import { coordinatorState, useCoordinator } from "./coordinatorChat";
 import { useCoordinatorUi } from "./coordinatorUi";
 import { MapController, type Held, type MapMemory } from "./mapController";
 import { CarryGhost, MapHoverCard } from "./mapHover";
@@ -87,6 +90,7 @@ function openBox(id: string, about = false) {
 }
 
 const closeBubble = () => useCoordinatorUi.setState({ open: null, about: false });
+const closeChat = () => useCoordinatorUi.setState({ chat: false });
 
 const placeStyle = (rect: Rect, hasHeight = true) => ({
   transform: `translate(${rect.x}px,${rect.y}px)`,
@@ -150,13 +154,14 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const answeredAt = useCoordinatorUi((state) => state.answeredAt);
   const carry = useCoordinatorUi((state) => state.carry);
   const later = useCoordinatorUi((state) => state.later);
+  const { thread: coordinator } = useCoordinator();
 
   const home = layout(
     sessions.map((session) => ({
       id: session.key,
       project: session.projectKey,
       subs: session.subs.length,
-      sites: session.sites.length,
+      sites: session.sites.length > 0 ? 1 : 0,
     })),
     heights,
     places,
@@ -173,6 +178,8 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     setHeights((known) => (known[id] === height ? known : { ...known, [id]: height })),
   );
   const onNextQuestion = useStableCallback(() => {
+    // It must not take the place of a chat that the user has opened in the meantime.
+    if (useCoordinatorUi.getState().chat) return true;
     const next = nextQuestion(sessions, useCoordinatorUi.getState().later);
     if (next !== null) useCoordinatorUi.setState({ open: next, about: false });
     return next !== null;
@@ -317,6 +324,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     else if (event.key === "-") map.camera.zoomTo(0.8);
     else if (event.key === "0") map.showWhole();
     else if (event.key === "Escape" && open !== null) closeBubble();
+    else if (event.key === "Escape" && useCoordinatorUi.getState().chat) closeChat();
     else if (event.key !== "z") return false;
     // The question comes back by itself.
     else if (cancelLatestInboxSend() === null && !undoLatestThreadAction()) return false;
@@ -393,20 +401,21 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
             data-lines
             className="pointer-events-none absolute top-0 left-0 size-px overflow-visible"
           >
-            <path
-              data-quiet
-              d={drawn
-                .filter(isQuiet)
-                .map((id) => branches.get(id)!.below)
-                .join("")}
-            />
-            <path
-              d={[
-                ...plan.heads.map((head) => trunk(plan, head.id)),
-                ...drawn.filter((id) => !isQuiet(id)).map((id) => branches.get(id)!.below),
-                ...drawn.map(twigsOf),
-              ].join("")}
-            />
+            {plan.heads.map((head) => {
+              const cards = head.cards.filter((id) => byKey.has(id));
+              const below = (ids: ReadonlyArray<string>) =>
+                ids.map((id) => branches.get(id)!.below).join("");
+              return cards.length === 0 ? null : (
+                <ProjectLines
+                  key={head.id}
+                  head={head}
+                  session={byKey.get(cards[0]!)!}
+                  quiet={below(cards.filter(isQuiet))}
+                  busy={below(cards.filter((id) => !isQuiet(id))) + cards.map(twigsOf).join("")}
+                />
+              );
+            })}
+            <path d={plan.heads.map((head) => trunk(plan, head.id)).join("")} />
             <path
               data-wait
               d={drawn
@@ -483,6 +492,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
             <CoordinatorCard
               working={sessions.filter((session) => session.mood === "working").length}
               asking={sessions.filter((session) => session.mood === "ask").length}
+              state={coordinator === null ? null : coordinatorState(coordinator)}
               isOpen={open === "@coord"}
               edge={lit === null ? undefined : edgeOf([lit])}
               onOpen={openBox}
@@ -586,17 +596,19 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
                     )
                   : null;
               }),
-              ...(plan.sites[key] ?? []).map((rect, index) => {
-                const site = sites[index];
-                return site
-                  ? pill(
-                      `${key}/${site.key}`,
-                      `${key}/${site.key}`,
-                      rect,
-                      <SitePill site={site} sessionKey={key} isLit={at === key} onOpen={openBox} />,
-                    )
-                  : null;
-              }),
+              ...(plan.sites[key] ?? []).map((rect) =>
+                pill(
+                  `${key}/sites`,
+                  `${key}/sites`,
+                  rect,
+                  <SitePill
+                    count={sites.length}
+                    sessionKey={key}
+                    isLit={at === key}
+                    onOpen={openBox}
+                  />,
+                ),
+              ),
             ];
           })}
         </div>
@@ -615,73 +627,68 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
             </div>
           ) : null}
         </div>
-      ) : isHinted || open !== null ? null : (
-        <p className="pointer-events-none absolute bottom-5 left-5 flex items-center gap-1.5 text-xs text-muted-foreground max-xl:hidden">
-          <HandIcon aria-hidden className="size-3.5" />
-          Drag to move. Each light is one message.
-        </p>
-      )}
-      {questions.length > 0 ? (
-        <div
-          data-dock
-          data-away={isBusy ? "" : undefined}
-          inert={isBusy}
-          className="pointer-events-none absolute inset-x-0 bottom-4 z-4 flex justify-center"
-        >
-          <span className="pointer-events-auto">
-            <Button onClick={() => openBox(questions[0]!)}>
-              <MessageCircleQuestionIcon />
-              {questions.length === 1
-                ? "Answer 1 question"
-                : `Answer ${questions.length} questions`}
-            </Button>
+      ) : null}
+      <CoordinatorDock sessions={sessions} isAway={isBusy}>
+        {questions.length > 0 ? (
+          <Button onClick={() => openBox(questions[0]!)}>
+            <MessageCircleQuestionIcon />
+            {questions.length === 1 ? "Answer 1 question" : `Answer ${questions.length} questions`}
+          </Button>
+        ) : null}
+      </CoordinatorDock>
+      {/* In a narrow window the buttons stand above the dock, and the hint has no room. */}
+      <div className="@container pointer-events-none absolute inset-0 z-4">
+        {isHinted || open !== null || sessions.length === 0 ? null : (
+          <p className="absolute bottom-5 left-5 flex items-center gap-1.5 text-xs text-muted-foreground @max-[1080px]:hidden">
+            <HandIcon aria-hidden className="size-3.5" />
+            Drag to move. Each light is one message.
+          </p>
+        )}
+        <div className="pointer-events-auto absolute right-4 bottom-4 flex flex-col items-center gap-1.5 @max-[600px]:bottom-28">
+          <ToolButton
+            label="Whole map (0)"
+            button={
+              <Button
+                size="icon"
+                variant="outline"
+                aria-label="Whole map"
+                onClick={() => controller.current?.showWhole()}
+              >
+                <MaximizeIcon />
+              </Button>
+            }
+          />
+          <span className="flex flex-col overflow-hidden rounded-(--control-radius) border border-input bg-popover">
+            <ToolButton
+              label="Bigger (+)"
+              button={
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Bigger"
+                  disabled={end === 1}
+                  onClick={() => controller.current?.camera.zoomTo(1.25)}
+                >
+                  <PlusIcon />
+                </Button>
+              }
+            />
+            <ToolButton
+              label="Smaller (-)"
+              button={
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Smaller"
+                  disabled={end === -1}
+                  onClick={() => controller.current?.camera.zoomTo(0.8)}
+                >
+                  <MinusIcon />
+                </Button>
+              }
+            />
           </span>
         </div>
-      ) : null}
-      <div className="absolute right-4 bottom-4 z-4 flex flex-col items-center gap-1.5">
-        <ToolButton
-          label="Whole map (0)"
-          button={
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label="Whole map"
-              onClick={() => controller.current?.showWhole()}
-            >
-              <MaximizeIcon />
-            </Button>
-          }
-        />
-        <span className="flex flex-col overflow-hidden rounded-(--control-radius) border border-input bg-popover">
-          <ToolButton
-            label="Bigger (+)"
-            button={
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Bigger"
-                disabled={end === 1}
-                onClick={() => controller.current?.camera.zoomTo(1.25)}
-              >
-                <PlusIcon />
-              </Button>
-            }
-          />
-          <ToolButton
-            label="Smaller (-)"
-            button={
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Smaller"
-                disabled={end === -1}
-                onClick={() => controller.current?.camera.zoomTo(0.8)}
-              >
-                <MinusIcon />
-              </Button>
-            }
-          />
-        </span>
       </div>
       {carry !== null && carried ? <CarryGhost carry={carry} session={carried} /> : null}
       <MapHoverCard sessions={sessions} />

@@ -10,6 +10,7 @@ import {
   isProviderNativeSubagentThread,
 } from "@t3tools/contracts/orchestrationV2";
 import { requestOutlivesRun } from "@t3tools/shared/agentAwareness";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -1279,15 +1280,16 @@ export function createEnvironmentThreadShellAtoms(input: {
   ).pipe(Atom.withLabel("environment-any-hiding-thread-tags"));
 
   /**
-   * threadShellsAtom without the threads the tag filter hides or moved copies whose continuation
-   * was archived or deleted, for pickers and palettes.
+   * threadShellsAtom without the threads the tag filter hides, moved copies whose continuation
+   * was archived or deleted, or the coordinator's own thread, for pickers and palettes.
    */
-  const visibleThreadShellsAtom = Atom.make((get) => {
+  const visibleThreadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);
-    if (hidden.size === 0 && movedCopies.size === 0) return threads;
     return threads.filter((thread) => {
+      if (isCoordinatorThreadId(thread.id)) return false;
+      if (hidden.size === 0 && movedCopies.size === 0) return true;
       const key = shellKey(thread);
       return !hidden.has(key) && !movedCopies.has(key);
     });
@@ -1344,6 +1346,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
+          isCoordinatorThreadId(thread.id) ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id }))) ||
           (liveDestinationCopies.size > 0 &&

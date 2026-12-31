@@ -149,7 +149,10 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
+import * as PushLock from "./pushLock.ts";
+import * as PushLockHook from "./pushLockHook.ts";
 import * as GitManager from "./git/GitManager.ts";
+import * as AgentChanges from "./agentChanges.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
@@ -920,7 +923,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
   Layer.provideMerge(
-    Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, CoordinatorMap.layer),
+    Layer.mergeAll(
+      EnvironmentTheme.layer,
+      HomeWidgets.layer,
+      CoordinatorMap.layer,
+      AgentChanges.layer.pipe(Layer.provide(Layer.merge(ProjectStore.layer, VcsProcess.layer))),
+    ),
   ),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
@@ -1071,6 +1079,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    PushLockHook.routeLayer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1118,8 +1127,14 @@ const layerMakeRoutes = Layer.mergeAll(
       LaunchNotices.layer,
     ),
   ),
-  // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
-  Layer.provide(PeerLinkRequests.layer),
+  Layer.provide(
+    Layer.merge(
+      // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
+      PeerLinkRequests.layer,
+      // Asked by agents' Git over HTTP, and by the pull request tools of /mcp.
+      PushLock.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+    ),
+  ),
   // Moving a thread to a linked environment, from Settings, menus and agents,
   // and applying one moved here (t3_thread_import).
   Layer.provide(
@@ -1549,7 +1564,12 @@ export const layerApplication = Layer.unwrap(
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),
       Layer.provideMerge(McpServerIcons.layer),
-      Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
+      Layer.provideMerge(
+        Layer.merge(
+          McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment)),
+          PushLockHook.layer,
+        ),
+      ),
       Layer.provide(layerActivation),
       Layer.provideMerge(
         RelayTracing.layerServerRelayBroker.pipe(

@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
@@ -149,6 +150,7 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
+  if (isCoordinatorThreadId(thread.id)) return null;
   const sideChat = thread.lineage.sideChat === true;
   if (!sideChat && !isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;

@@ -138,6 +138,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.homeWidgetsApplyEdits]: "homeWidgets",
   [WS_METHODS.coordinatorMapSubscribe]: "coordinatorMap",
   [WS_METHODS.coordinatorMapChange]: "coordinatorMap",
+  [WS_METHODS.agentChangesSubscribe]: "agentChanges",
+  [WS_METHODS.agentChangesEdit]: "agentChanges",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",
   [WS_METHODS.scheduledTasksDelete]: "scheduledTasks",
