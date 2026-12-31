@@ -59,6 +59,23 @@ function Drawing({ rows }: { readonly rows: CoordinatorPicture["rows"] }) {
   );
 }
 
+/** A picture file of the session. A click makes it large. */
+export function SessionPicture({
+  path,
+  alt,
+  cwd,
+  threadRef,
+}: Place & { readonly path: string; readonly alt: string }) {
+  return (
+    <ChatMarkdown
+      text={`![${alt}](<${path}>)`}
+      cwd={cwd}
+      threadRef={threadRef}
+      environmentId={threadRef.environmentId}
+    />
+  );
+}
+
 function Picture({
   picture,
   cwd,
@@ -69,11 +86,11 @@ function Picture({
     return picture.rows.length === 0 ? null : <Drawing rows={picture.rows} />;
   }
   return (
-    <ChatMarkdown
-      text={`![The picture that the session shows](<${picture.image}>)`}
+    <SessionPicture
+      path={picture.image}
+      alt="The picture that the session shows"
       cwd={cwd}
       threadRef={threadRef}
-      environmentId={threadRef.environmentId}
     />
   );
 }

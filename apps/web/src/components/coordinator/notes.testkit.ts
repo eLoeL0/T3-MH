@@ -1,4 +1,9 @@
-import type { CoordinatorNotes, CoordinatorNotesChange } from "@t3tools/contracts/coordinatorNotes";
+import { type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorCheck,
+  CoordinatorNotes,
+  CoordinatorNotesChange,
+} from "@t3tools/contracts/coordinatorNotes";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   applyCoordinatorNotesChange,
@@ -17,6 +22,28 @@ export const withNotes = {
   acceptCommands: true,
   capabilities: { coordinatorMap: true, coordinatorNotes: true },
 };
+
+/** The check of a session's run. */
+export const checkOfRun = (
+  thread: { readonly id: string; readonly runs: ReadonlyArray<{ readonly id: RunId }> },
+  state: CoordinatorCheck["state"],
+  more: Partial<CoordinatorCheck> = {},
+): CoordinatorCheck => ({
+  threadId: ThreadId.make(thread.id),
+  runId: thread.runs.at(-1)!.id,
+  since: "message-1",
+  after: "2026-01-01T00:00:00.000Z",
+  round: 1,
+  state,
+  checkerId: null,
+  at: NOTES_NOW,
+  summary: "",
+  proof: [],
+  pictures: [],
+  faults: [],
+  earlier: [],
+  ...more,
+});
 
 // The app stays subscribed from one test to the next, so the server outlives them too.
 let notes: CoordinatorNotes = emptyCoordinatorNotes;

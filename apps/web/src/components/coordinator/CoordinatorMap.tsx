@@ -2,13 +2,14 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
   CoordinatorMap as CoordinatorMapState,
   CoordinatorMapChange,
   CoordinatorMapPlace,
 } from "@t3tools/contracts/coordinatorMap";
+import { useNavigate } from "@tanstack/react-router";
 import {
   HandIcon,
   MaximizeIcon,
@@ -38,6 +39,7 @@ import { cn } from "../../lib/utils";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { registerCommands } from "../../shortcuts/dispatcher";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
 import { threadContextDropTargetProps, useThreadContextDrop } from "../chat/threadContextDrag";
 import { cancelLatestInboxSend } from "../inbox/inboxSendHold";
@@ -54,7 +56,9 @@ import { MapController, type Held, type MapMemory } from "./mapController";
 import { CarryGhost, MapHoverCard } from "./mapHover";
 import { closeHover, hoverLine, leaveHover } from "./mapHoverStore";
 import {
+  arm,
   branch,
+  checkerNode,
   inHand,
   layout,
   MOST,
@@ -65,9 +69,10 @@ import {
   way,
   type Rect,
 } from "./mapLayout";
-import { mapMessages } from "./mapMessages";
+import { mapMessages, noteMessages } from "./mapMessages";
 import { nextQuestion, questionLine, type MapSession } from "./mapModel";
 import {
+  CheckerPill,
   CoordinatorCard,
   MorePill,
   ProjectChip,
@@ -76,6 +81,7 @@ import {
   SubPill,
   type Edge,
 } from "./mapNodes";
+import { useCoordinatorNotes } from "./useCoordinatorNotes";
 
 /** One change can carry this many sessions. */
 const MOST_KEYS = 200;
@@ -166,6 +172,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     heights,
     places,
     wide,
+    sessions.flatMap(({ key, checkerId }) => (checkerId === null ? [] : [checkerNode(key)])),
   );
   const goal = held ? inHand(home, held.kind, held.id, held.to) : home;
   const [shown, setShown] = useState(goal);
@@ -288,6 +295,32 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
     }
   }, [threads, sessions]);
 
+  const { open: notebook } = useCoordinatorNotes();
+  const knownNotebook = useRef(notebook);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a light is the difference between two states of the notebook, and it runs outside React
+  useEffect(() => {
+    const before = knownNotebook.current;
+    knownNotebook.current = notebook;
+    if (before === notebook || before?.environmentId !== notebook?.environmentId) return;
+    if (!before || !notebook) return;
+    const { environmentId } = notebook;
+    controller.current?.tell(
+      noteMessages(
+        before.notes,
+        notebook.notes,
+        sessions.filter((session) => session.ref.environmentId === environmentId),
+        toServerClock(environmentId, Date.now()),
+      ),
+    );
+  }, [notebook, sessions]);
+
+  const navigate = useNavigate();
+  const openChecker = (environmentId: EnvironmentId, checkerId: ThreadId) =>
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(environmentId, checkerId)),
+    });
+
   useThreadContextDrop(root, null, "coordinator-map", (refs, _isActive, point) => {
     const onMap = new Set(members.map((member) => member.key));
     const keys = refs
@@ -369,6 +402,10 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   );
   const twigsOf = (id: string) =>
     [...plan.subs[id]!, ...plan.sites[id]!].map((pill) => twig(plan.cards[id]!, pill)).join("");
+  const armOf = (id: string) => {
+    const node = checkerNode(id);
+    return plan.checkers[node] ? arm(plan, node) : "";
+  };
   const isHeld = (id: string, project: string) =>
     held !== null && (held.id === id || (held.kind === "head" && held.id === project));
   const liftOf = (isUp: boolean) => (isUp ? "z-3 drop-shadow-xl" : "");
@@ -421,7 +458,9 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
                 />
               );
             })}
-            <path d={plan.heads.map((head) => trunk(plan, head.id)).join("")} />
+            <path
+              d={[...plan.heads.map((head) => trunk(plan, head.id)), ...drawn.map(armOf)].join("")}
+            />
             <path
               data-wait
               d={drawn
@@ -439,7 +478,12 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
               />
             ))}
             {drawn.map((id) => (
-              <path key={id} data-way="" data-on={id === lit ? "hot" : undefined} d={twigsOf(id)} />
+              <path
+                key={id}
+                data-way=""
+                data-on={id === lit ? "hot" : undefined}
+                d={twigsOf(id) + armOf(id)}
+              />
             ))}
             {/* A line is thin, so a wide one that nobody sees lies around it for the pointer. */}
             {drawn.flatMap((id) => {
@@ -455,6 +499,8 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
                     : [];
                 }),
               ];
+              const checker = armOf(id);
+              if (checker !== "") lines.push({ node: checkerNode(id), line: checker });
               return lines.map(({ node, line }) => (
                 <path
                   key={node}
@@ -496,7 +542,9 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
             style={placeStyle(plan.coord)}
           >
             <CoordinatorCard
-              working={sessions.filter((session) => session.mood === "working").length}
+              working={
+                sessions.filter(({ mood }) => mood === "working" || mood === "checking").length
+              }
               asking={sessions.filter((session) => session.mood === "ask").length}
               state={coordinator === null ? null : coordinatorState(coordinator)}
               isOpen={open === "@coord"}
@@ -504,6 +552,33 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
               onOpen={openBox}
             />
           </div>
+          {sessions.map(({ key, ref, title, checkerId }) => {
+            const node = checkerNode(key);
+            const rect = plan.checkers[node];
+            return rect && checkerId !== null ? (
+              // It belongs to the coordinator, so the hand moves both.
+              <div
+                key={checkerId}
+                data-node="coord"
+                data-id="@coord"
+                data-n={node}
+                data-new
+                data-on={at === key || open === "@coord" ? "" : undefined}
+                className={cn("rounded-full", liftOf(held?.kind === "coord"))}
+                style={placeStyle(rect)}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse" && event.buttons === 0) setHot(key);
+                }}
+                onPointerLeave={() => setHot(null)}
+              >
+                <CheckerPill
+                  title={title}
+                  isLit={at === key}
+                  onOpen={() => openChecker(ref.environmentId, checkerId)}
+                />
+              </div>
+            ) : null;
+          })}
           {plan.heads.map((head) => {
             const session = head.cards.map((id) => byKey.get(id)).find(Boolean);
             return session ? (

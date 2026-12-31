@@ -10,6 +10,7 @@ import { closeHover, quietHover } from "./mapHoverStore";
 import {
   blockOf,
   CARD_W,
+  checkerNode,
   focus,
   free,
   GAP_L,
@@ -18,6 +19,7 @@ import {
   port,
   rectOf,
   snap,
+  topOf,
   union,
   whole,
   wire,
@@ -322,7 +324,7 @@ export class MapController {
     const { goal } = scene;
     const bounds = this.elements.box.getBoundingClientRect();
     const others = [
-      goal.coord,
+      topOf(goal),
       ...goal.heads.map((head) => head.rect),
       ...Object.keys(goal.cards).map((id) => blockOf(goal, id)),
     ];
@@ -354,20 +356,23 @@ export class MapController {
 
   private send({ node, up, ask }: MapMessage) {
     const { goal, held, open, sessions } = this.scene;
-    const session = sessions.find(({ key }) => node === key || node.startsWith(`${key}/`));
+    const isChecker = goal.checkers[node] !== undefined;
+    const session = sessions.find(({ key }) =>
+      isChecker ? node === checkerNode(key) : node === key || node.startsWith(`${key}/`),
+    );
     if (!session) return;
     const subs = goal.subs[session.key] ?? [];
-    const isSub = node !== session.key;
+    const isSub = !isChecker && node !== session.key;
     const index = session.subs.findIndex((sub) => node === `${session.key}/${sub.key}`);
     if (isSub && (index === -1 || subs.length === 0)) return;
-    const low = isSub ? `${session.key}/${Math.min(index, subs.length - 1)}` : session.key;
+    const low = isSub ? `${session.key}/${Math.min(index, subs.length - 1)}` : node;
     const line = held ? null : wire(goal, low);
     const at = open !== "@coord" ? open : null;
     const projectOf = (key: string) => goal.heads.find((head) => head.cards.includes(key))?.id;
     const dim =
       at === null || at === session.key
         ? null
-        : !isSub && projectOf(at) === session.projectKey
+        : node === session.key && projectOf(at) === session.projectKey
           ? "same"
           : "other";
     const onArrive = () => {
@@ -712,11 +717,11 @@ export class MapController {
       isHead
         ? union([head.rect, ...cards.map((card) => blockOf(goal, card))])
         : kind === "coord"
-          ? goal.coord
+          ? topOf(goal)
           : blockOf(goal, id),
     );
     const others = [
-      ...(kind === "coord" ? [] : [goal.coord]),
+      ...(kind === "coord" ? [] : [topOf(goal)]),
       ...goal.heads.filter((other) => !isHead || other.id !== id).map((other) => other.rect),
       ...Object.keys(goal.cards)
         .filter((card) => card !== id && !cards.includes(card))

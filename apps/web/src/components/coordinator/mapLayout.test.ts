@@ -5,6 +5,7 @@ import {
   blockOf,
   branch,
   CARD_W,
+  checkerNode,
   inHand,
   focus,
   free,
@@ -32,7 +33,8 @@ const session = (id: string, project = "one", subs = 0, sites = 0): LayoutSessio
 const plan = (
   sessions: ReadonlyArray<LayoutSession>,
   places: Record<string, CoordinatorMapPlace> = {},
-) => layout(sessions, {}, places, {});
+  checkers: ReadonlyArray<string> = [],
+) => layout(sessions, {}, places, {}, checkers);
 
 /** 30 sessions stand in five projects, with sub-agents and sites under some of them. */
 const crowd = (count: number) =>
@@ -219,12 +221,49 @@ describe("layout", () => {
     const many = [session("a", "one", MOST + 3, 1)];
     expect(plan(many).subs["a"]).toHaveLength(MOST);
     expect(plan(many).sites["a"]).toHaveLength(1);
-    expect(layout(many, {}, {}, { a: true }).subs["a"]).toHaveLength(MOST + 4);
+    expect(layout(many, {}, {}, { a: true }, []).subs["a"]).toHaveLength(MOST + 4);
   });
 
   it("stands with no session at all", () => {
     const empty = plan([]);
     expect(empty.box).toEqual(empty.coord);
+  });
+});
+
+describe("checkers", () => {
+  const nodes = ["a", "b", "c"].map(checkerNode);
+
+  it.each([1, 2, 3])("stand beside the coordinator with an arm each, %i of them", (count) => {
+    const ids = nodes.slice(0, count);
+    const map = plan([session("a"), session("b", "two")], {}, ids);
+    const { coord, checkers, box } = map;
+    const pills = ids.map((id) => checkers[id]!);
+    const right = coord.x + coord.w;
+    const mid = coord.y + coord.h / 2;
+    expect(ids.map((id) => corners(wire(map, id)!)).map((way) => [way[0], way.at(-1)])).toEqual(
+      pills.map((pill) => [
+        [right, mid],
+        [pill.x, pill.y + pill.h / 2],
+      ]),
+    );
+    expect(union([box, ...pills])).toEqual(box);
+    const boxes = [coord, ...pills, ...map.heads.map((head) => head.rect)];
+    const hits = boxes.flatMap((a, index) => boxes.slice(index + 1).filter((b) => overlap(a, b)));
+    expect(hits).toEqual([]);
+  });
+
+  it("move with the coordinator in the hand, and move no other box when they come", () => {
+    const all = [session("a"), session("b", "two")];
+    const { box: _, checkers, ...others } = plan(all, {}, nodes.slice(0, 1));
+    expect(plan(all)).toMatchObject(others);
+    const pill = checkers[nodes[0]!]!;
+    const home = plan(all, {}, nodes.slice(0, 1));
+    const to = { x: home.coord.x + 30, y: home.coord.y - 40 };
+    expect(inHand(home, "coord", "@coord", to).checkers[nodes[0]!]).toEqual({
+      ...pill,
+      x: pill.x + 30,
+      y: pill.y - 40,
+    });
   });
 });
 

@@ -541,16 +541,17 @@ export function startThreadNotifications(
         if (!state) return;
         // A run that ended on blocked tool calls alerts like a finished one, but asks for the user.
         const kind = hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
-        const say = () =>
+        const say = (isStuck: boolean) =>
           void getMessages().then((m) => {
             if (watched.get(environmentId) !== entry) return;
             const current = entry.previous.get(threadId);
-            if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-              present(environmentId, state, kind, m);
+            // The faults that are left are news also for a user who has read the report since.
+            if (current && (isStuck || visitedAtMs(current.thread) <= visitedAtMs(state.thread))) {
+              present(environmentId, state, isStuck ? "input" : kind, m);
             }
           });
         const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
-        if (kind !== gateKind || !registry.get(memberKeysAtom).has(key)) return say();
+        if (kind !== gateKind || !registry.get(memberKeysAtom).has(key)) return say(false);
         hold.announce({
           key,
           rowNow: () => {

@@ -1,4 +1,6 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
+import { faultsMessage } from "@t3tools/shared/coordinatorCheck";
 import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -22,19 +24,21 @@ import ChatMarkdown from "../ChatMarkdown";
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import type { InboxCardModel, InboxOutcome } from "../inbox/InboxCard";
 import type { ReplyDraft } from "../inbox/InboxReplyComposer";
+import { holdInboxSend } from "../inbox/inboxSendHold";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BubbleBody } from "./BubbleBody";
 import { bubbleText, optionText } from "./bubbleLines";
+import { CheckFaults, CheckResult, stillFaults } from "./CheckResult";
 import { SnoozeButton } from "./coordinatorButtons";
 import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
 import { hasQuestion, type MapSession, nextQuestion, questionLine } from "./mapModel";
 import { PlainLines, PlainMore } from "./PlainQuestion";
-import { type AnswerOption, plainCard } from "./plainWords";
+import { type AnswerOption, type PlainCard, plainCard } from "./plainWords";
 import { SessionComposer } from "./SessionComposer";
-import { useOpenAsk } from "./useCoordinatorNotes";
+import { changeCoordinatorNotes, useOpenAsk, useOpenCheck } from "./useCoordinatorNotes";
 
 const KEY_GUARD_MS = 600;
 const CLICK_GUARD_MS = 400;
@@ -96,6 +100,66 @@ function messageOf(card: InboxCardModel, title: string, isPlain: boolean): strin
   ]
     .filter((part) => part !== null)
     .join("\n\n");
+}
+
+/** The faults that are left after the last round, as a question like any other. */
+function useStuckCard(
+  session: MapSession,
+  card: InboxCardModel | null,
+  callbacks: { readonly onActed: () => void; readonly onSendUndone: () => void },
+): (PlainCard & { readonly check: CoordinatorCheck }) | null {
+  const check = useOpenCheck(session.row);
+  // A request of the session comes first: it stands still until it has the answer.
+  if (check?.state !== "stuck" || card?.kind !== "report") return null;
+  const { faults } = check;
+  const them = faults.length === 1 ? "it" : "them";
+  const option = { selected: false, final: null, said: null, sends: null };
+  const take = () => {
+    holdInboxSend({
+      label: `Taken as it is → ${session.title} · Z undo`,
+      key: session.key,
+      send: async () => {
+        await changeCoordinatorNotes({ type: "check-accept", threadId: check.threadId });
+      },
+      onUndo: callbacks.onSendUndone,
+    });
+    callbacks.onActed();
+  };
+  return {
+    check,
+    words: {
+      questionId: null,
+      title: `${stillFaults(check)}. Try once more?`,
+      lines: faults.map(({ what }) => what),
+      catch: null,
+      picture: null,
+      options: [],
+      verdict: null,
+      facts: [],
+      why: "",
+      meanwhile: "",
+    },
+    options: [
+      {
+        ...option,
+        number: 1,
+        label: `Mend ${them} once more`,
+        description: `The session gets ${them} as your message, with how to see ${them}.`,
+        recommended: true,
+        preselect: true,
+        run: () => card.reply.run({ text: faultsMessage(faults), context: null, attachments: [] }),
+      },
+      {
+        ...option,
+        number: 2,
+        label: "Take it as it is",
+        description: `You keep the work with ${faults.length === 1 ? "this fault" : "these faults"}.`,
+        recommended: false,
+        preselect: false,
+        run: take,
+      },
+    ],
+  };
 }
 
 function OptionButton(props: {
@@ -214,19 +278,20 @@ export function BubbleQuestion(props: {
     props.onSent(false);
     useCoordinatorUi.setState({ open: key, about: false, answeredAt: null });
   };
-  const model = useInboxCardModel(session.row, {
-    onActed: closeSoon,
-    onSendUndone: () => {
-      if (dropped.current !== null) returnDraft(key, dropped.current);
-      dropped.current = null;
-      comeBack();
-    },
-  });
+  const undo = () => {
+    if (dropped.current !== null) returnDraft(key, dropped.current);
+    dropped.current = null;
+    comeBack();
+  };
+  const model = useInboxCardModel(session.row, { onActed: closeSoon, onSendUndone: undo });
   const ask = useOpenAsk(session.row);
+  const check = useOpenCheck(session.row);
+  const stuck = useStuckCard(session, model, { onActed: closeSoon, onSendUndone: undo });
   const line = questionLine(sessions, later);
   const live = {
     card: model,
-    plain: model && plainCard(model, ask),
+    plain: stuck ?? (model && plainCard(model, ask)),
+    stuck: stuck?.check ?? null,
     reading: session.mood === "reading",
     index: line.indexOf(key),
     count: line.length,
@@ -238,6 +303,7 @@ export function BubbleQuestion(props: {
   const {
     card,
     plain,
+    stuck: shownStuck,
     reading,
     index,
     count,
@@ -482,7 +548,9 @@ export function BubbleQuestion(props: {
           ) : null}
           <span className="min-w-0 break-words">{title}</span>
         </h2>
-        {words !== null && !over ? (
+        {shownStuck !== null && !over ? (
+          <CheckFaults check={shownStuck} threadRef={ref} cwd={card.cwd} />
+        ) : words !== null && !over ? (
           <PlainLines words={words} cwd={card.cwd} threadRef={ref} />
         ) : note || card.fields.length > 0 || own.lines.length > 0 ? (
           <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
@@ -536,6 +604,9 @@ export function BubbleQuestion(props: {
             </code>
           </pre>
         ) : null}
+        {check === null || shownStuck !== null ? null : (
+          <CheckResult check={check} threadRef={ref} cwd={card.cwd} />
+        )}
         {options.length > 0 ? (
           <div role="group" aria-label="Answers" className="-mx-1.5 flex flex-col gap-0.5">
             {options.map((option, place) => (

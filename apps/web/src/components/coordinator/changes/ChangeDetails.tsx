@@ -1,6 +1,8 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { AgentChange } from "@t3tools/contracts/agentChanges";
 import type { AssetResource } from "@t3tools/contracts/assets";
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { notGoodText, takeBackText } from "@t3tools/shared/pushOrder";
 import { useMessages } from "gt-react";
@@ -14,6 +16,7 @@ import { assetMediaActionsSource } from "../../chat/ChatMarkdownMedia";
 import { ExpandedImageDialog } from "../../chat/ExpandedImageDialog";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { CheckResult } from "../CheckResult";
 import { reportFailure } from "../coordinatorButtons";
 import {
   type ChangesBoard,
@@ -130,10 +133,12 @@ const Nothing = ({ children }: { readonly children: ReactNode }) => (
 export function ChangeDetails(props: {
   readonly change: AgentChange;
   readonly board: ChangesBoard;
+  /** What a checker found since. */
+  readonly check: CoordinatorCheck | null;
   /** Who made it, if the row above does not say it. */
   readonly madeBy: ReactNode;
 }) {
-  const { change, board, madeBy } = props;
+  const { change, board, check, madeBy } = props;
   const { link } = change;
   const m = useMessages();
   const openInBrowser = useOpenInSystemBrowser(board.environmentId);
@@ -182,6 +187,15 @@ export function ChangeDetails(props: {
               <Nothing>The session named no check.</Nothing>
             )}
           </Fact>
+          {check === null ? null : (
+            <Fact name="Checked">
+              <CheckResult
+                check={check}
+                threadRef={scopeThreadRef(board.environmentId, change.threadId)}
+                cwd={undefined}
+              />
+            </Fact>
+          )}
           {madeBy === null ? null : <Fact name="Made by">{madeBy}</Fact>}
         </dl>
         <div className="flex flex-wrap items-center gap-1.5">

@@ -20,6 +20,7 @@ import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { BubbleBody } from "./BubbleBody";
+import { NoChecksLeft } from "./CheckResult";
 import { CoordinatorBox } from "./CoordinatorBox";
 import { BubbleSection, SiteList } from "./coordinatorButtons";
 import { chooseCoordinatorModel, coordinatorState, useCoordinator } from "./coordinatorChat";
@@ -127,6 +128,10 @@ export function BubbleCoordinator(props: {
   const { open, mayEdit, change } = useCoordinatorNotes();
   const [wantsRules, setWantsRules] = useState(false);
   const showsRules = wantsRules && open !== null;
+  const heldBack =
+    open?.notes.checking.on === true
+      ? open.notes.checks.filter(({ state }) => state === "held").length
+      : 0;
   const said = thread && (coordinatorState(thread) ?? thread.latestReport?.line);
   return (
     <BubbleBody
@@ -187,6 +192,15 @@ export function BubbleCoordinator(props: {
                 </div>
               ) : null}
             </div>
+            {heldBack === 0 ? null : (
+              <NoChecksLeft
+                says={
+                  heldBack === 1
+                    ? "1 result is not checked yet."
+                    : `${heldBack} results are not checked yet.`
+                }
+              />
+            )}
             <SessionList
               title="Waits for you"
               sessions={questionLine(props.sessions, later)
@@ -196,7 +210,11 @@ export function BubbleCoordinator(props: {
             <SessionList
               title="Works"
               sessions={props.sessions.filter(
-                ({ mood }) => mood === "working" || mood === "waiting" || mood === "reading",
+                ({ mood }) =>
+                  mood === "working" ||
+                  mood === "waiting" ||
+                  mood === "reading" ||
+                  mood === "checking",
               )}
             />
             <SiteList

@@ -44,7 +44,8 @@ import { prepareTurnAttachments } from "../chat/chatViewSend";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { coordinatorBoxTarget, useCoordinatorUi } from "./coordinatorUi";
 import { hasQuestion, type MapSession } from "./mapModel";
-import { askOf, type OpenNotes } from "./mapMood";
+import { stillFaults } from "./CheckResult";
+import { askOf, type OpenNotes, stuckCheckOf } from "./mapMood";
 import { mapEnvironmentIdAtom } from "./useCoordinatorMap";
 import { changeCoordinatorNotes, claimAsk, openNotesAtom } from "./useCoordinatorNotes";
 
@@ -174,6 +175,10 @@ interface Words {
 
 /** What the user reads on the card of a session: the plain words when there are some. */
 function saysOf(open: OpenNotes | null, session: MapSession): string {
+  const stuck = stuckCheckOf(open, session.row);
+  if (stuck) {
+    return [stillFaults(stuck), ...stuck.faults.map(({ what }) => what)].join(". ");
+  }
   const ask = askOf(open, session.row);
   const [card] = ask?.state === "ready" ? ask.cards : [];
   return card === undefined ? session.summary : [card.title, ...card.lines].join(" ");

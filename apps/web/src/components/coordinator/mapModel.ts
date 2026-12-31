@@ -7,16 +7,33 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorMap } from "@t3tools/contracts/coordinatorMap";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import * as DateTime from "effect/DateTime";
 
-import { isBeingRead, isWaitingRow, needsUser, type OpenNotes } from "./mapMood";
+import {
+  checkOf,
+  isBeingChecked,
+  isBeingRead,
+  isWaitingRow,
+  mendedCheckOf,
+  needsUser,
+  type OpenNotes,
+  stuckCheckOf,
+} from "./mapMood";
 
-export type MapMood = "working" | "waiting" | "reading" | "ask" | "failed" | "done" | "idle";
+export type MapMood =
+  | "working"
+  | "waiting"
+  | "checking"
+  | "reading"
+  | "ask"
+  | "failed"
+  | "done"
+  | "idle";
 
 export interface MapSub {
   readonly key: string;
@@ -59,6 +76,10 @@ export interface MapSession {
     readonly total: number;
   } | null;
   readonly summary: string;
+  /** The thread of the checker that looks at its work right now. */
+  readonly checkerId: ThreadId | null;
+  /** A checker found no faults in the work that it stands at. */
+  readonly isChecked: boolean;
   readonly row: InboxRow;
   readonly thread: EnvironmentThreadShell;
   readonly subs: ReadonlyArray<MapSub>;
@@ -168,11 +189,22 @@ function siteOf(environmentId: EnvironmentId, server: DiscoveredLocalServer): Ma
 
 type Mood = Pick<MapSession, "mood" | "label"> & Partial<Pick<MapSession, "offers">>;
 
+/** The mood of finished work while it is checked, or once its faults are left to the user. */
+function checkMoodOf(row: InboxRow, open: OpenNotes | null): Mood | null {
+  if (isBeingChecked(open, row)) return { mood: "checking", label: "Checking" };
+  return stuckCheckOf(open, row) ? { mood: "ask", label: "Needs you" } : null;
+}
+
 function moodOf(row: InboxRow, open: OpenNotes | null): Mood {
   if (isWaitingRow(row)) {
-    if (isBeingRead(open, row)) return { mood: "reading", label: "The coordinator reads it" };
-    if (!needsUser(open, row)) return { mood: "done", label: "What next?", offers: true };
-    return { mood: "ask", label: row.reason === "approval" ? "Permission" : "Needs you" };
+    return (
+      checkMoodOf(row, open) ??
+      (needsUser(open, row)
+        ? { mood: "ask", label: row.reason === "approval" ? "Permission" : "Needs you" }
+        : isBeingRead(open, row)
+          ? { mood: "reading", label: "The coordinator reads it" }
+          : { mood: "done", label: "What next?", offers: true })
+    );
   }
   if (row.tab === "later") return { mood: "idle", label: "Ignored" };
   if (row.activity === "queued") return { mood: "idle", label: "Queued" };
@@ -182,7 +214,22 @@ function moodOf(row: InboxRow, open: OpenNotes | null): Mood {
   if (row.reason === "failed" || row.reason === "start-failed") {
     return { mood: "failed", label: "Failed" };
   }
-  return { mood: "done", label: "Done" };
+  return checkMoodOf(row, open) ?? { mood: "done", label: "Done" };
+}
+
+const countFaults = (count: number) => `${count} ${count === 1 ? "fault" : "faults"}`;
+
+/** What its checker has to do with what it does now. Null when the row says it better. */
+function checkLineOf(mood: MapMood, row: InboxRow, open: OpenNotes | null): string | null {
+  if (mood === "checking") {
+    return checkOf(open, row)?.state === "waiting"
+      ? "Waits for a free checker"
+      : "A checker looks at the result";
+  }
+  const stuck = mood === "ask" ? stuckCheckOf(open, row) : null;
+  if (stuck) return `Still ${countFaults(stuck.faults.length)} after ${stuck.round} rounds`;
+  const mended = mood === "working" ? mendedCheckOf(open, row) : null;
+  return mended ? `Mends ${countFaults(mended.faults.length)} that the checker found` : null;
 }
 
 /** It stands still until it gets an answer, also while the coordinator reads. */
@@ -284,6 +331,7 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
     const runStart = runStartOf(thread);
     const runStartMs = Date.parse(runStart ?? "");
     const project = input.projectOf(thread);
+    const check = checkOf(input.open, row);
     sessions.push({
       key,
       ref: scopeThreadRef(thread.environmentId, thread.id),
@@ -298,13 +346,17 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       since:
         mood === "working" || mood === "waiting"
           ? runStart
-          : hasQuestion({ mood, offers })
-            ? askedAt(row, below)
-            : mood === "done" || mood === "failed"
-              ? (thread.latestRun?.completedAt ?? null)
-              : null,
+          : check && (mood === "checking" || (mood === "ask" && stuckCheckOf(input.open, row)))
+            ? check.at
+            : hasQuestion({ mood, offers })
+              ? askedAt(row, below)
+              : mood === "done" || mood === "failed"
+                ? (thread.latestRun?.completedAt ?? null)
+                : null,
       progress: thread.taskProgress ?? null,
-      summary: row.summary,
+      summary: checkLineOf(mood, row, input.open) ?? row.summary,
+      checkerId: check?.state === "checking" ? check.checkerId : null,
+      isChecked: check?.state === "good",
       row,
       thread,
       subs: below

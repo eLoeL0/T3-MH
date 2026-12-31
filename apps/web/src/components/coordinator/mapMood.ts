@@ -72,10 +72,36 @@ export function checkOf(open: OpenNotes | null, row: WaitingRow): CoordinatorChe
   );
 }
 
+export const isAtEndOfWork = ({ reason }: WaitingRow) =>
+  reason === "finished" || reason === "completed";
+
+/** A sub-agent can still ask after the session has ended its work. That comes before the check. */
+const asksBesides = (row: WaitingRow) => isWaitingRow(row) && !isAtEndOfWork(row);
+
 /** A checker looks at the work, or does so in a moment. So there is no news for the user yet. */
 export function isBeingChecked(open: OpenNotes | null, row: WaitingRow): boolean {
+  if (asksBesides(row)) return false;
   const state = checkOf(open, row)?.state;
   return state === "waiting" || state === "checking";
+}
+
+/** The check that still found faults after the last round, so the user decides. */
+export function stuckCheckOf(open: OpenNotes | null, row: WaitingRow): CoordinatorCheck | null {
+  const check = asksBesides(row) ? null : checkOf(open, row);
+  return check?.state === "stuck" ? check : null;
+}
+
+/** The check whose faults the session mends in its new run. Null once it has a newer task. */
+export function mendedCheckOf(
+  open: OpenNotes | null,
+  { thread, activity }: Pick<InboxRow, "thread" | "activity">,
+): CoordinatorCheck | null {
+  const { environmentId, id, latestUserAuthoredMessageAt } = thread;
+  if (activity === null || open?.notes.checking.on !== true) return null;
+  if (open.environmentId !== environmentId) return null;
+  const check = open.notes.checks.find(({ threadId }) => threadId === id);
+  const isNewTask = Date.parse(latestUserAuthoredMessageAt ?? "") > Date.parse(check?.at ?? "");
+  return check?.state === "faults" && !isNewTask ? check : null;
 }
 
 /**
@@ -83,10 +109,10 @@ export function isBeingChecked(open: OpenNotes | null, row: WaitingRow): boolean
  * could come next, and for one that the coordinator still reads or checks.
  */
 export function needsUser(open: OpenNotes | null, row: WaitingRow): boolean {
-  if (checkOf(open, row)?.state === "stuck") return true;
+  if (stuckCheckOf(open, row) !== null) return true;
   if (isBeingChecked(open, row)) return false;
   if (!isWaitingRow(row) || isBeingRead(open, row)) return false;
-  if (row.reason !== "finished" && row.reason !== "completed") return true;
+  if (!isAtEndOfWork(row)) return true;
   const ask = askOf(open, row);
   if (ask !== null) return ask.needsUser;
   const headline = row.thread.latestReport?.headline ?? "";

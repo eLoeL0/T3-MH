@@ -1,5 +1,6 @@
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AgentChange } from "@t3tools/contracts/agentChanges";
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -8,6 +9,7 @@ import {
   applyChangesEdit,
   type Cell,
   cellsOf,
+  checkOn,
   groupChanges,
   noteOf,
   pushAllOf,
@@ -113,6 +115,53 @@ describe("an order that does not arrive", () => {
     const look = { place: WITH_DEV, changes: [], isStill: () => true, now: NOW };
     expect(noteOf(change("a", { asked: toDev }), look)?.kind).toBe("asked");
     expect(noteOf(change("a"), look)).toBeNull();
+  });
+});
+
+describe("what a checker says about a change", () => {
+  const LATER = "2026-12-31T10:05:00.000Z";
+  const FROM = "2026-12-31T00:00:00.000Z";
+  const check = (
+    state: CoordinatorCheck["state"],
+    at = LATER,
+    id = "a",
+    after = FROM,
+  ): CoordinatorCheck => ({
+    threadId: ThreadId.make(`thread-${id}`),
+    runId: "run",
+    since: "message",
+    after,
+    round: 1,
+    state,
+    checkerId: null,
+    at,
+    summary: "",
+    proof: [],
+    pictures: [],
+    faults: [],
+    earlier: [],
+  });
+  it.each([
+    ["good", check("good"), "checked"],
+    ["at the same time", check("good", AT), "checked"],
+    ["older than the change", check("good", "2026-12-31T09:59:59.000Z"), null],
+    ["of another session", check("good", LATER, "b"), null],
+    ["in the line", check("waiting"), "checking"],
+    ["at work", check("checking"), "checking"],
+    ["faults", check("faults"), "faults"],
+    ["faults after the last round", check("stuck"), "faults"],
+    ["faults that the user took", check("accepted"), "faults"],
+    ["could not see it", check("unsure"), null],
+    ["no check left today", check("held"), null],
+    ["faults in newer work, after this was good", check("faults", LATER, "a", AT), "checked"],
+  ])("%s", (_name, one, kind) => {
+    expect(checkOn(change("a"), [one], FROM)?.kind ?? null).toBe(kind);
+  });
+
+  it("does not show the result of newer work, and says nothing about work before the first check", () => {
+    const newer = check("good", LATER, "a", AT);
+    expect(checkOn(change("a"), [newer], FROM)).toEqual({ kind: "checked", check: null });
+    expect(checkOn(change("a", { at: FROM }), [newer], FROM)).toBeNull();
   });
 });
 

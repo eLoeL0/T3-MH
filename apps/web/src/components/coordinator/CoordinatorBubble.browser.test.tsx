@@ -12,6 +12,7 @@ import {
   CoordinatorNotesError,
   type CoordinatorNotesChange,
   type CoordinatorOption,
+  type CoordinatorStrictNote,
 } from "@t3tools/contracts/coordinatorNotes";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -19,6 +20,8 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
+import { orderedTargets } from "@t3tools/shared/pushOrder";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -52,7 +55,7 @@ import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
 import { setDraft, useCoordinatorUi } from "./coordinatorUi";
 import { type MapMood, type MapSession, nextQuestion } from "./mapModel";
-import { NOTES_NOW, serveNotes, withNotes } from "./notes.testkit";
+import { checkOfRun, NOTES_NOW, serveNotes, withNotes } from "./notes.testkit";
 import { serveUploads, uploadedPicture } from "./pictures.testkit";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
@@ -156,6 +159,8 @@ function session(fake: FakeThread, mood: MapMood = "ask"): MapSession {
     label: isAsking ? "Needs you" : "Working",
     since: null,
     offers: false,
+    isChecked: false,
+    checkerId: null,
     woke: false,
     progress: null,
     summary: "",
@@ -947,6 +952,191 @@ describe("a question in plain words", () => {
   });
 });
 
+describe("the check of finished work", () => {
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  const saved = (notes: ReturnType<typeof serveNotes>) =>
+    notes.changes.map(({ commandsBefore: _, ...change }) => change);
+  const faults = [
+    { what: "The button is hidden on a phone", how: "Push to production, then open it." },
+    { what: "One error has no text", how: "Send an empty form." },
+  ];
+  const finished = (thread: FakeThread): MapSession => ({
+    ...session(thread),
+    mood: "done",
+    label: "Done",
+  });
+  const usedUp = { ...emptyCoordinatorNotes.checking, perDay: 30, started: [NOTES_NOW] };
+
+  it("asks the user after the last round, and sends the faults once more", async () => {
+    const thread = asking("stuck-a", "The new page is ready.");
+    const other = asking("stuck-b", "Delete the files?");
+    using _environment = installFakeEnvironment([thread, other], withNotes);
+    serveNotes({ checks: [checkOfRun(thread, "stuck", { round: 3, faults })] });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread), session(other)]} />);
+    await expect.element(question(/^Still 2 faults after 3 rounds/)).toBeVisible();
+    await expect.element(page.getByText("The button is hidden on a phone")).toBeVisible();
+    await expect.element(page.getByText("One error has no text")).toBeVisible();
+    await expect.element(page.getByText("1 of 2")).toBeVisible();
+    // What the session itself offers comes back only when the faults are decided.
+    await expect.element(button(/Yes, rent it/)).not.toBeInTheDocument();
+
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("1");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toHaveLength(1));
+    const [text] = sentTexts();
+    expect(text).toContain("Send an empty form.");
+    // The checker wrote these words, so they must never open the push lock.
+    expect([...(orderedTargets(text!) ?? [])]).toEqual([]);
+  });
+
+  it("takes the work with its faults, and Undo asks again", async () => {
+    const thread = asking("stuck-c", "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const notes = serveNotes({ checks: [checkOfRun(thread, "stuck", { round: 3, faults })] });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(question(/^Still 2 faults/)).toBeVisible();
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("2");
+    await act(() => vi.advanceTimersByTimeAsync(220));
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    await act(() => cancelLatestInboxSend());
+    await expect.element(question(/^Still 2 faults/)).toBeVisible();
+    expect(notes.changes).toEqual([]);
+
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("2");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() =>
+      expect(saved(notes)).toEqual([{ type: "check-accept", threadId: "stuck-c" }]),
+    );
+    expect(dispatchedCommands()).toEqual([]);
+  });
+
+  it("shows a request of the session before the faults", async () => {
+    const thread = permissionThread("stuck-d", "ls ./docs");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    serveNotes({ checks: [checkOfRun(thread, "stuck", { round: 3, faults })] });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(page.getByText("ls ./docs")).toBeVisible();
+    await expect.element(button(/^3 ?Decline/)).toBeVisible();
+    await expect.element(question(/^Still 2 faults/)).not.toBeInTheDocument();
+  });
+
+  it("opens the checker, and shows what it found when it is over", async () => {
+    const thread = asking("check-a", "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const checkerId = ThreadId.make("checker-1");
+    const notes = serveNotes({ checks: [checkOfRun(thread, "checking", { round: 2, checkerId })] });
+    using _clock = setup(thread);
+    await using screen = await render(<Map sessions={[finished(thread)]} />);
+    await expect.element(page.getByText(/Round 2 of 3/)).toBeVisible();
+    await userEvent.click(button("Watch it"));
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/checker-1`),
+    );
+    await act(() =>
+      notes.put({
+        checks: [
+          checkOfRun(thread, "good", {
+            checkerId,
+            summary: "I found no faults.",
+            proof: ["I pressed every button on a phone."],
+          }),
+        ],
+      }),
+    );
+    await expect.element(page.getByText("I found no faults.")).toBeVisible();
+    await expect.element(page.getByText("I pressed every button on a phone.")).toBeVisible();
+    await expect.element(button("Watch it")).not.toBeInTheDocument();
+  });
+
+  it("shows the good check with what could come next", async () => {
+    const thread = asking("check-b", "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    serveNotes({
+      asks: [{ ...askFor(thread, "ready"), needsUser: false }],
+      checks: [checkOfRun(thread, "good", { summary: "I found no faults.", proof: ["I looked."] })],
+    });
+    using _clock = setup(thread);
+    await using _screen = await render(
+      <Map sessions={[{ ...finished(thread), offers: true, label: "What next?" }]} />,
+    );
+    await expect.element(question("Rent a small Czech server?")).toBeVisible();
+    await expect.element(page.getByText("I found no faults.")).toBeVisible();
+  });
+
+  it("says what the session mends while it works, but nothing about an older good check", async () => {
+    const thread = asking("check-c", "The new page is ready.");
+    const older = { runId: "check-c-an-older-run" };
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const notes = serveNotes({ checks: [checkOfRun(thread, "faults", { ...older, faults })] });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(page.getByText("One error has no text")).toBeVisible();
+    await act(() =>
+      notes.put({ checks: [checkOfRun(thread, "good", { ...older, summary: "No faults." })] }),
+    );
+    await expect.element(page.getByText("One error has no text")).not.toBeInTheDocument();
+    await expect.element(page.getByText("No faults.")).not.toBeInTheDocument();
+  });
+
+  it("says nothing about the faults once the user gave a newer task", async () => {
+    const thread = asking("check-d", "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const older = checkOfRun(thread, "faults", { runId: "check-d-an-older-run", faults });
+    serveNotes({ checks: [older] });
+    using _clock = setup(thread);
+    const working = session(thread, "working");
+    const latestUserAuthoredMessageAt = new Date(Date.parse(older.at) + 1).toISOString();
+    const row = { ...working.row, thread: { ...working.row.thread, latestUserAuthoredMessageAt } };
+    await using _screen = await render(<Map sessions={[{ ...working, row }]} />);
+    await expect.element(page.getByRole("heading", { name: working.title })).toBeVisible();
+    await expect.element(page.getByText("One error has no text")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Check again", "unsure", { type: "check-again", threadId: "again-unsure" }],
+    ["Check 30 more", "held", { type: "check-more" }],
+  ] as const)("starts what did not happen: %s", async (name, state, change) => {
+    const thread = asking(`again-${state}`, "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const summary = "Nothing starts here.";
+    const notes = serveNotes({
+      checking: usedUp,
+      checks: [checkOfRun(thread, state, { summary })],
+    });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[finished(thread)]} />);
+    await userEvent.click(button(name));
+    await expect.element(page.getByText("Waits for a free checker")).toBeVisible();
+    await expect.element(button(name)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(saved(notes)).toEqual([change]));
+  });
+
+  it("counts on the coordinator what nobody could check today", async () => {
+    const thread = asking("held-a", "The new page is ready.");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const held = checkOfRun(thread, "held");
+    const notes = serveNotes({
+      checking: usedUp,
+      checks: [held, { ...held, threadId: ThreadId.make("held-b") }],
+    });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[finished(thread)]} />);
+    await show("@coord");
+    await expect.element(page.getByText(/^2 results are not checked yet/)).toBeVisible();
+    await userEvent.click(button("Check 30 more"));
+    await expect.element(page.getByText(/not checked yet/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(saved(notes)).toEqual([{ type: "check-more" }]));
+  });
+});
+
 describe("an answer that comes after the coordinator's", () => {
   const tooLate = {
     title: "The coordinator answered this a moment ago",
@@ -1053,6 +1243,73 @@ describe("the rules of the coordinator", () => {
         { type: "switch", reads: false },
       ]),
     );
+  });
+
+  it("switches the checks, and sets how many a day", async () => {
+    const thread = asking("rules-d", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const notes = serveNotes({ checking: { ...emptyCoordinatorNotes.checking, perDay: 25 } });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await openRules();
+    const perDay = page.getByRole("combobox", { name: "Checks a day" });
+    await expect.element(perDay).toHaveTextContent("25");
+    await userEvent.click(perDay);
+    // A number that somebody saved elsewhere stays in the list.
+    await expect
+      .poll(() =>
+        page
+          .getByRole("option")
+          .elements()
+          .map(({ textContent }) => textContent),
+      )
+      .toEqual(["10", "25", "30", "60", "100"]);
+    await userEvent.click(page.getByRole("option", { name: "60" }));
+    await expect.element(perDay).toHaveTextContent("60");
+    await userEvent.click(toggle("Check finished work"));
+    await expect.element(perDay).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(saved(notes)).toEqual([
+        { type: "check-limit", perDay: 60 },
+        { type: "switch", checks: false },
+      ]),
+    );
+  });
+
+  it("shows the trial of the strict check, the mistakes first", async () => {
+    const thread = asking("rules-e", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], withNotes);
+    const note = (
+      id: number,
+      would: CoordinatorStrictNote["would"],
+      user: CoordinatorStrictNote["user"] = null,
+    ): CoordinatorStrictNote => ({
+      id: `strict-${id}`,
+      threadId: ThreadId.make(thread.id),
+      at: NOTES_NOW,
+      what: `Command ${id}`,
+      would,
+      why: `Reason ${id}`,
+      user,
+    });
+    const strict = [
+      note(1, "allow", "refused"),
+      note(2, "ask", "refused"),
+      ...[3, 4, 5, 6, 7, 8, 9, 10, 11].map((id) => note(id, "rewrite", "allowed")),
+    ];
+    const notes = serveNotes();
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await openRules();
+    await expect.element(toggle("Check finished work")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: /^Trial/ })).not.toBeInTheDocument();
+    await act(() => notes.put({ strict }));
+    await expect.element(page.getByRole("heading", { name: /^Trial/ })).toBeVisible();
+    await expect.element(page.getByText(/^You refused 1 /)).toBeVisible();
+    await expect.element(page.getByText("Reason 1", { exact: true })).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Show the newest 10" }));
+    await expect.element(page.getByText("Reason 10", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Reason 11", { exact: true })).not.toBeInTheDocument();
   });
 
   it("adds, forgets and uses a rule again, and removes a note", async () => {

@@ -190,6 +190,7 @@ describe("a check of finished work", () => {
           threadId,
           runId,
           since: "message-1",
+          after: "2026-12-31T00:00:00.000Z",
           round: 1,
           state,
           checkerId: null,
@@ -211,6 +212,13 @@ describe("a check of finished work", () => {
     // The day's checks are used up, so the question must not wait until tomorrow.
     ["has no check left today", checked("held"), asking, { checked: false, needed: true }],
     ["checked older work", checked("stuck", "run-0"), done, { checked: false, needed: false }],
+    // A sub-agent can ask for a permission after the session has ended its own work.
+    [
+      "is being checked, and a sub-agent needs a permission",
+      checked("checking"),
+      row("approval", { ...requested("request-1"), ...ran("run-1") }),
+      { checked: false, needed: true },
+    ],
     [
       "is switched off",
       checked("checking", "run-1", false),

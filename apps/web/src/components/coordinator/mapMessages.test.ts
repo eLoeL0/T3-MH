@@ -3,13 +3,25 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
-import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorCheck,
+  CoordinatorDecision,
+  CoordinatorNotes,
+} from "@t3tools/contracts/coordinatorNotes";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
-import { mapMessages } from "./mapMessages";
+import { mapMessages, noteMessages } from "./mapMessages";
 import { buildMapSessions } from "./mapModel";
 
 type Source = Partial<OrchestrationV2ThreadShell>;
@@ -71,12 +83,10 @@ const child = (source: Source = {}): EnvironmentThreadShell =>
 const mapOf = (threads: ReadonlyArray<EnvironmentThreadShell>) =>
   new Map(threads.map((thread) => [key(thread.id), thread]));
 
-function messages(
-  before: ReadonlyArray<EnvironmentThreadShell>,
-  after: ReadonlyArray<EnvironmentThreadShell>,
-) {
-  const threads = mapOf(after);
-  const members = after.filter((thread) => thread.lineage.relationshipToParent === null);
+function sessionsOf(threads: ReadonlyMap<string, EnvironmentThreadShell>) {
+  const members = [...threads.values()].filter(
+    (thread) => thread.lineage.relationshipToParent === null,
+  );
   const rows = members
     .filter((thread) => thread.hasPendingApprovals)
     .map((thread): InboxRow => ({
@@ -92,7 +102,7 @@ function messages(
       queuePosition: null,
       summary: "",
     }));
-  const sessions = buildMapSessions({
+  return buildMapSessions({
     map: {
       members: members.map((thread) => ({ key: key(thread.id), addedAt: thread.createdAt })),
     },
@@ -105,10 +115,20 @@ function messages(
     now: NOW,
     lastVisitedAt: () => undefined,
   });
-  return mapMessages(mapOf(before), threads, sessions, NOW).map(
+}
+
+const told = (messages: ReturnType<typeof mapMessages>) =>
+  messages.map(
     ({ node, up, ask }) =>
       `${node.replaceAll("env:", "")} ${up ? "up" : "down"}${ask ? " ask" : ""}`,
   );
+
+function messages(
+  before: ReadonlyArray<EnvironmentThreadShell>,
+  after: ReadonlyArray<EnvironmentThreadShell>,
+) {
+  const threads = mapOf(after);
+  return told(mapMessages(mapOf(before), threads, sessionsOf(threads), NOW));
 }
 
 describe("a session", () => {
@@ -208,5 +228,71 @@ describe("after a reconnect", () => {
       many((index) => ended("completed", 1 + index / 100)),
     );
     expect(found).toEqual(Array.from({ length: 12 }, (_, index) => `s${11 - index} up`));
+  });
+});
+
+describe("the notebook", () => {
+  const main = ThreadId.make("main");
+  const when = (seconds: number) => DateTime.formatIso(ago(seconds));
+  const check = (
+    state: CoordinatorCheck["state"],
+    seconds = 1,
+    threadId = main,
+  ): Partial<CoordinatorNotes> => ({
+    checks: [
+      {
+        threadId,
+        runId: "run-1",
+        since: "message",
+        after: "2026-12-31T00:00:00.000Z",
+        round: 1,
+        state,
+        checkerId: state === "checking" ? ThreadId.make("checker") : null,
+        at: when(seconds),
+        summary: "",
+        proof: [],
+        pictures: [],
+        faults: [],
+        earlier: [],
+      },
+    ],
+  });
+  const decided = (more: Partial<CoordinatorDecision> = {}): Partial<CoordinatorNotes> => ({
+    decisions: [
+      {
+        id: "main:run-1",
+        threadId: main,
+        projectId: ProjectId.make("project"),
+        title: "main",
+        at: when(1),
+        by: "coordinator",
+        asked: "",
+        what: "",
+        why: "",
+        others: [],
+        changed: null,
+        ...more,
+      },
+    ],
+  });
+  const step = { id: "main:step", step: "faults" as const };
+
+  it.each<[string, Partial<CoordinatorNotes>, Partial<CoordinatorNotes>, ReadonlyArray<string>]>([
+    ["a checker starts", check("waiting", 3), check("checking"), ["@checker/main down"]],
+    ["a check waits", {}, check("waiting"), []],
+    ["a checker is still there", check("checking"), check("checking"), []],
+    ["a checker started long ago", {}, check("checking", 21), []],
+    ["a checker of a session that is not here", {}, check("checking", 1, ThreadId.make("x")), []],
+    ["the faults go to the session", check("checking"), decided(step), ["main down"]],
+    ["the coordinator answers a report", {}, decided(), ["main down"]],
+    // The summary of the session tells this answer already.
+    ["the coordinator answers a request", {}, decided({ id: "main:request" }), []],
+    ["the user decides", {}, decided({ by: "user" }), []],
+    ["a decision that is known", decided(step), decided(step), []],
+    ["an old decision", {}, decided({ ...step, at: when(21) }), []],
+  ])("%s", (_name, before, after, expected) => {
+    const sessions = sessionsOf(mapOf([shell("main", ended("completed"))]));
+    const notes = (more: Partial<CoordinatorNotes>) => ({ ...emptyCoordinatorNotes, ...more });
+    expect(told(noteMessages(notes(before), notes(after), sessions, NOW))).toEqual(expected);
   });
 });
