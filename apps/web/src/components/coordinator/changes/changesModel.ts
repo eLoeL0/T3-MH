@@ -7,6 +7,7 @@ import type {
   AgentChangesProject,
   AgentChangeTarget,
 } from "@t3tools/contracts/agentChanges";
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 /** A session that stands still this long after an order did not do it. */
@@ -107,6 +108,37 @@ export function noteOf(
   return change.asked === null
     ? null
     : { kind: "asked", words: `The session wants to push this to ${change.asked.target}.` };
+}
+
+export type ChangeCheck =
+  /** Null when only the result of newer work is known: an older check has passed this. */
+  | { readonly kind: "checked"; readonly check: CoordinatorCheck | null }
+  | { readonly kind: "checking" | "faults"; readonly check: CoordinatorCheck };
+
+/** A state that is not here says nothing about the work: nobody looked at it. */
+const CHECK_KINDS: Partial<Record<CoordinatorCheck["state"], ChangeCheck["kind"]>> = {
+  waiting: "checking",
+  checking: "checking",
+  good: "checked",
+  faults: "faults",
+  stuck: "faults",
+  accepted: "faults",
+};
+
+/** What the checker of its session says about a change. Null when no check covers it. */
+export function checkOn(
+  change: Pick<AgentChange, "threadId" | "at">,
+  checks: ReadonlyArray<CoordinatorCheck>,
+): ChangeCheck | null {
+  const check = checks.find(({ threadId }) => threadId === change.threadId);
+  const at = Date.parse(change.at);
+  if (check === undefined || at > Date.parse(check.at)) return null;
+  if (at <= Date.parse(check.after)) {
+    const isGood = check.goodFrom !== null && at > Date.parse(check.goodFrom);
+    return isGood ? { kind: "checked", check: null } : null;
+  }
+  const kind = CHECK_KINDS[check.state];
+  return kind === undefined ? null : { kind, check };
 }
 
 export const countWaiting = (changes: ReadonlyArray<AgentChange>) =>

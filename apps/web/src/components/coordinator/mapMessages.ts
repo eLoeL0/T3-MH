@@ -3,12 +3,14 @@ import {
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
+import type { CoordinatorNotes } from "@t3tools/contracts/coordinatorNotes";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
 
+import { checkerNode } from "./mapLayout";
 import type { MapSession } from "./mapModel";
 
 export interface MapMessage {
-  /** A session key, or `${sessionKey}/${subKey}`. */
+  /** A session key, `${sessionKey}/${subKey}`, or the node of a checker. */
   readonly node: string;
   readonly up: boolean;
   readonly ask: boolean;
@@ -16,6 +18,16 @@ export interface MapMessage {
 
 const FRESH_MS = 20_000;
 const MOST_AT_ONCE = 12;
+
+type Timed = MapMessage & { readonly at: number };
+
+/** The newest ones, the oldest of them first. */
+const newest = (found: Timed[]): MapMessage[] =>
+  found
+    .sort((a, b) => b.at - a.at)
+    .slice(0, MOST_AT_ONCE)
+    .reverse()
+    .map(({ node, up, ask }) => ({ node, up, ask }));
 
 const timeOf = (value: string | null | undefined) => (value ? Date.parse(value) : NaN);
 
@@ -101,7 +113,7 @@ export function mapMessages(
   sessions: ReadonlyArray<MapSession>,
   nowMs: number,
 ): MapMessage[] {
-  const found: Array<MapMessage & { readonly at: number }> = [];
+  const found: Timed[] = [];
   // One light per line and direction, also if two changes tell the same event.
   const add = (node: string, up: boolean, ask: boolean, times: ReadonlyArray<number>) => {
     const fresh = times.filter((at) => nowMs - at <= FRESH_MS);
@@ -133,9 +145,35 @@ export function mapMessages(
       ]);
     }
   }
-  return found
-    .sort((a, b) => b.at - a.at)
-    .slice(0, MOST_AT_ONCE)
-    .reverse()
-    .map(({ node, up, ask }) => ({ node, up, ask }));
+  return newest(found);
+}
+
+/**
+ * What the coordinator sent between two states of its notebook: a checker to its work, and an
+ * answer, faults or open tasks to a session. `sessions` are the ones of its server.
+ */
+export function noteMessages(
+  before: CoordinatorNotes,
+  after: CoordinatorNotes,
+  sessions: ReadonlyArray<MapSession>,
+  nowMs: number,
+): MapMessage[] {
+  const found: Timed[] = [];
+  const add = (node: string, at: string) => {
+    if (nowMs - timeOf(at) <= FRESH_MS) found.push({ node, up: false, ask: false, at: timeOf(at) });
+  };
+  const checkers = new Set(before.checks.map(({ checkerId }) => checkerId));
+  const known = new Set(before.decisions.map(({ id }) => id));
+  for (const { key, thread } of sessions) {
+    const check = after.checks.find(({ threadId }) => threadId === thread.id);
+    if (check?.state === "checking" && !checkers.has(check.checkerId)) {
+      add(checkerNode(key), check.at);
+    }
+    for (const { id, threadId, by, step, at } of after.decisions) {
+      if (threadId !== thread.id || by !== "coordinator" || known.has(id)) continue;
+      // The summary of the session tells the answer to a request already.
+      if (step !== undefined || id === `${threadId}:${thread.latestRun?.runId}`) add(key, at);
+    }
+  }
+  return newest(found);
 }

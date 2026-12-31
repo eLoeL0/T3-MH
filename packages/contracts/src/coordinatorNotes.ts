@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -84,6 +85,8 @@ export const CoordinatorDecision = Schema.Struct({
   others: Schema.Array(Schema.Struct({ label: Schema.String, happens: Schema.String })),
   /** The user took it back and decided this instead. */
   changed: Schema.NullOr(Schema.Struct({ at: IsoDateTime, to: Schema.String })),
+  /** A step that no session asked for: faults of a check, or open tasks. Absent for an answer. */
+  step: Schema.optionalKey(Schema.Literals(["faults", "go-on"])),
 });
 export type CoordinatorDecision = typeof CoordinatorDecision.Type;
 
@@ -110,6 +113,85 @@ export const CoordinatorPurpose = Schema.Struct({
 });
 export type CoordinatorPurpose = typeof CoordinatorPurpose.Type;
 
+/** Something that the person would meet. The words go to the session as a task. */
+export const CoordinatorFault = Schema.Struct({
+  what: Schema.String,
+  /** What to do to see it, what happens, and what should happen. */
+  how: Schema.String,
+});
+export type CoordinatorFault = typeof CoordinatorFault.Type;
+
+/** The newest check of a session's finished work. */
+export const CoordinatorCheck = Schema.Struct({
+  threadId: ThreadId,
+  /** The run whose result is checked. */
+  runId: Schema.String,
+  /** The user's newest message in the session. The rounds count from there. */
+  since: Schema.String,
+  /** What the session changed after this is not checked yet. */
+  after: IsoDateTime,
+  /** Good checks without a gap cover what it changed after this, up to `after`. */
+  goodFrom: Schema.NullOr(IsoDateTime),
+  /** From 1. */
+  round: Schema.Int,
+  /**
+   * `waiting`: for a free checker. `held`: the day's checks are used up. `faults`: they went to
+   * the session. `stuck`: faults after the last round, so the user decides. `unsure`: no result, so
+   * the work is not checked. `accepted`: the user takes it with its faults.
+   */
+  state: Schema.Literals([
+    "waiting",
+    "held",
+    "checking",
+    "good",
+    "faults",
+    "stuck",
+    "unsure",
+    "accepted",
+  ]),
+  /** The thread of the checker, hidden from every list. Null until it starts. */
+  checkerId: Schema.NullOr(ThreadId),
+  at: IsoDateTime,
+  /** The result in one sentence. */
+  summary: Schema.String,
+  /** What the checker did and saw. */
+  proof: Schema.Array(Schema.String),
+  /** Paths of its screenshots. */
+  pictures: Schema.Array(Schema.String),
+  faults: Schema.Array(CoordinatorFault),
+  /** The rounds before this one, oldest first. */
+  earlier: Schema.Array(
+    Schema.Struct({ summary: Schema.String, faults: Schema.Array(CoordinatorFault) }),
+  ),
+});
+export type CoordinatorCheck = typeof CoordinatorCheck.Type;
+
+export const CoordinatorChecking = Schema.Struct({
+  on: Schema.Boolean,
+  perDay: Schema.Int,
+  /** Work that ended before this is never checked. Null until the server starts with it. */
+  from: Schema.NullOr(IsoDateTime),
+  /** When the checks of the last 24 hours started. */
+  started: Schema.Array(IsoDateTime),
+});
+export type CoordinatorChecking = typeof CoordinatorChecking.Type;
+
+/** What the strict checker would do with a permission. In the trial it only writes it down. */
+export const CoordinatorStrictNote = Schema.Struct({
+  /** The session and its request. */
+  id: Schema.String,
+  threadId: ThreadId,
+  at: IsoDateTime,
+  /** The command in one plain sentence. */
+  what: Schema.String,
+  /** `allow`: once, after an hour without an answer. `rewrite`: back for a simpler command. */
+  would: Schema.Literals(["allow", "rewrite", "ask"]),
+  why: Schema.String,
+  /** Null until the user answers. */
+  user: Schema.NullOr(Schema.Literals(["allowed", "refused"])),
+});
+export type CoordinatorStrictNote = typeof CoordinatorStrictNote.Type;
+
 export const CoordinatorNotes = Schema.Struct({
   revision: NonNegativeInt,
   /** Puts questions of the sessions on the map into plain words. */
@@ -122,6 +204,13 @@ export const CoordinatorNotes = Schema.Struct({
   asks: Schema.Array(CoordinatorAsk),
   /** Newest first. */
   decisions: Schema.Array(CoordinatorDecision),
+  // A notebook from before the checks has none of these, and it must stay readable.
+  checking: CoordinatorChecking.pipe(
+    Schema.withDecodingDefault(Effect.succeed({ on: true, perDay: 30, from: null, started: [] })),
+  ),
+  checks: Schema.Array(CoordinatorCheck).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Newest first. */
+  strict: Schema.Array(CoordinatorStrictNote).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type CoordinatorNotes = typeof CoordinatorNotes.Type;
 
@@ -132,6 +221,7 @@ export const CoordinatorNotesChange = Schema.Union([
     type: Schema.Literal("switch"),
     reads: Schema.optionalKey(Schema.Boolean),
     answers: Schema.optionalKey(Schema.Boolean),
+    checks: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("rule-add"), text: RuleText }),
   Schema.Struct({ type: Schema.Literal("rule-off"), id: Schema.String, off: Schema.Boolean }),
@@ -150,6 +240,15 @@ export const CoordinatorNotesChange = Schema.Union([
     id: Schema.String,
     to: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("check-limit"),
+    perDay: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
+  }),
+  /** The day's checks are used up, and the user wants the same number again now. */
+  Schema.Struct({ type: Schema.Literal("check-more") }),
+  Schema.Struct({ type: Schema.Literal("check-again"), threadId: ThreadId }),
+  /** The user takes the work with the faults that are left. */
+  Schema.Struct({ type: Schema.Literal("check-accept"), threadId: ThreadId }),
 ]);
 export type CoordinatorNotesChange = typeof CoordinatorNotesChange.Type;
 

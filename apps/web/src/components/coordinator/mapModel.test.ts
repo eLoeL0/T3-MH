@@ -4,7 +4,7 @@ import {
 } from "@t3tools/client-runtime/state/models";
 import { buildInboxView, type InboxThreadStatus } from "@t3tools/client-runtime/state/inbox";
 import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { CoordinatorAsk } from "@t3tools/contracts/coordinatorNotes";
+import type { CoordinatorAsk, CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
@@ -97,6 +97,7 @@ function build(
     readonly unknownProject?: boolean;
     readonly visitedAt?: string;
     readonly asks?: ReadonlyArray<CoordinatorAsk>;
+    readonly checks?: ReadonlyArray<CoordinatorCheck>;
   } = {},
 ): MapSession[] {
   const view = buildInboxView({
@@ -118,9 +119,17 @@ function build(
     projectOf: () => (options.unknownProject ? null : { key: "shop", title: "Shop" }),
     localServers: new Map([[env, options.servers ?? []]]),
     heldKeys: new Set(options.held?.map(key)),
-    open: options.asks
-      ? { environmentId: env, notes: { ...emptyCoordinatorNotes, asks: options.asks } }
-      : null,
+    open:
+      options.asks || options.checks
+        ? {
+            environmentId: env,
+            notes: {
+              ...emptyCoordinatorNotes,
+              asks: options.asks ?? [],
+              checks: options.checks ?? [],
+            },
+          }
+        : null,
     now: Date.parse(clock("12:00")),
     lastVisitedAt: () => options.visitedAt,
   });
@@ -533,5 +542,152 @@ describe("a finished session that only says what could come next", () => {
     expect(nextQuestion(sessions, [{ key: key("main"), since }])).toBe(key("asks"));
     const snoozed = offers("main", { snoozedAt: at("11:00"), snoozedUntil: at("18:00") });
     expect(build([snoozed])).toEqual([]);
+  });
+});
+
+describe("a session whose work is checked", () => {
+  const fault = (what: string) => ({ what, how: "Press it" });
+  const check = (
+    state: CoordinatorCheck["state"],
+    more: Partial<CoordinatorCheck> = {},
+  ): CoordinatorCheck => ({
+    threadId: ThreadId.make("main"),
+    runId: "run-main",
+    since: "message",
+    after: "2026-12-31T00:00:00.000Z",
+    goodFrom: null,
+    round: 1,
+    state,
+    checkerId: null,
+    at: clock("10:31"),
+    summary: "",
+    proof: [],
+    pictures: [],
+    faults: [],
+    earlier: [],
+    ...more,
+  });
+  const checkerId = ThreadId.make("checker");
+  const two = [fault("The button is dead"), fault("The price is wrong")];
+  const asking = { latestReport: { ...report({ asksUser: true }), headline: "Which one?" } };
+  const reading: CoordinatorAsk = {
+    threadId: ThreadId.make("main"),
+    askId: "run-main",
+    at: clock("10:30"),
+    state: "reading",
+    needsUser: true,
+    cards: [],
+  };
+  const looks = "A checker looks at the result";
+  const mending = { ...running, latestReport: report() };
+  const lastRound = { round: 3, faults: two };
+
+  it.each<
+    [
+      string,
+      Partial<OrchestrationV2ThreadShell>,
+      InboxThreadStatus,
+      CoordinatorCheck,
+      Partial<MapSession>,
+    ]
+  >([
+    [
+      "waits for a checker",
+      {},
+      null,
+      check("waiting"),
+      { mood: "checking", label: "Checking", summary: "Waits for a free checker", checkerId: null },
+    ],
+    [
+      "is checked",
+      {},
+      null,
+      check("checking", { checkerId }),
+      { mood: "checking", summary: looks, checkerId, since: clock("10:31"), isChecked: false },
+    ],
+    [
+      "is checked before its question is read",
+      asking,
+      null,
+      check("checking"),
+      { mood: "checking", summary: looks, offers: false },
+    ],
+    [
+      "failed, whatever the check says",
+      { status: "failed" },
+      "failed",
+      check("checking"),
+      { mood: "failed" },
+    ],
+    [
+      "works again, and the check is old",
+      running,
+      "working",
+      check("checking", { runId: "old" }),
+      { mood: "working", checkerId: null },
+    ],
+    [
+      "still has faults after the last round",
+      {},
+      null,
+      check("stuck", lastRound),
+      {
+        mood: "ask",
+        label: "Needs you",
+        summary: "Still 2 faults after 3 rounds",
+        since: clock("10:31"),
+      },
+    ],
+    [
+      "still has faults, also while its question is read",
+      asking,
+      null,
+      check("stuck", { round: 3, faults: [two[0]!] }),
+      { mood: "ask", summary: "Still 1 fault after 3 rounds" },
+    ],
+    [
+      "is good",
+      { latestReport: report() },
+      null,
+      check("good"),
+      { mood: "done", summary: report().line, isChecked: true },
+    ],
+    [
+      "is checked while a sub-agent needs a permission",
+      {},
+      "approval",
+      check("checking", { checkerId }),
+      { mood: "ask", label: "Permission", checkerId },
+    ],
+    [
+      "still has faults, but a sub-agent needs a permission first",
+      {},
+      "approval",
+      check("stuck", lastRound),
+      { mood: "ask", label: "Permission", summary: "Wants your approval" },
+    ],
+    ["could not be checked", {}, null, check("unsure"), { mood: "done", isChecked: false }],
+    [
+      "mends the faults",
+      mending,
+      "working",
+      check("faults", { runId: "old", faults: two }),
+      { mood: "working", summary: "Mends 2 faults that the checker found" },
+    ],
+    [
+      "works on newer words of the user, not on the faults",
+      { ...mending, latestUserAuthoredMessageAt: at("10:40") },
+      "working",
+      check("faults", { runId: "old", faults: two }),
+      { mood: "working", summary: "" },
+    ],
+  ])("%s", (_name, source, status, found, expected) => {
+    const sessions = build([shell("main", source)], {
+      statuses: { main: status },
+      asks: [reading],
+      checks: [found],
+    });
+    expect(sessions).toMatchObject([expected]);
+    expect(questionLine(sessions, [])).toHaveLength(expected.mood === "ask" ? 1 : 0);
   });
 });

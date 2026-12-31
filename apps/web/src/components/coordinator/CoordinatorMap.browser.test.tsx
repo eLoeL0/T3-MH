@@ -8,8 +8,10 @@ import type {
   CoordinatorMap as CoordinatorMapState,
   CoordinatorMapChange,
 } from "@t3tools/contracts/coordinatorMap";
+import type { CoordinatorNotes } from "@t3tools/contracts/coordinatorNotes";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { applyCoordinatorMapChange, emptyCoordinatorMap } from "@t3tools/shared/coordinatorMap";
+import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import { useState } from "react";
@@ -79,9 +81,10 @@ interface Fixture {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly members: ReadonlyArray<string>;
   readonly statuses?: Readonly<Record<string, InboxThreadStatus>>;
+  readonly notes?: Partial<CoordinatorNotes>;
 }
 
-function sessionsOf({ threads, statuses = {} }: Fixture, map: CoordinatorMapState) {
+function sessionsOf({ threads, statuses = {}, notes = {} }: Fixture, map: CoordinatorMapState) {
   const view = buildInboxView({
     threads,
     statusOf: (thread) => statuses[thread.id] ?? null,
@@ -96,7 +99,7 @@ function sessionsOf({ threads, statuses = {} }: Fixture, map: CoordinatorMapStat
     projectOf: () => ({ key: "shop", title: "Shop" }),
     localServers: new Map(),
     heldKeys: new Set(),
-    open: null,
+    open: { environmentId: env, notes: { ...emptyCoordinatorNotes, ...notes } },
     now: Date.parse("2026-12-30T12:00:00.000Z"),
     lastVisitedAt: () => undefined,
   });
@@ -236,6 +239,38 @@ describe("CoordinatorMap", () => {
     expect(document.querySelector(`[data-n="${keyOf("a")}/0"]`)).not.toBeNull();
     expect(card("b")).toHaveAttribute("data-calls");
     expect(card("a")).not.toHaveAttribute("data-calls");
+  });
+
+  it("shows a pill for each checker, which opens the thread of the checker", async () => {
+    const check = {
+      threadId: ThreadId.make("a"),
+      runId: "run-a",
+      since: "message",
+      after: "2026-12-31T00:00:00.000Z",
+      goodFrom: null,
+      round: 1,
+      state: "checking" as const,
+      checkerId: ThreadId.make("checker-a"),
+      at: "2026-12-30T10:31:00.000Z",
+      summary: "",
+      proof: [],
+      pictures: [],
+      faults: [],
+      earlier: [],
+    };
+    const { screen, show } = await setup({ ...TWO, notes: { checks: [check] } });
+    await using _screen = screen;
+    const pill = screen.getByRole("button", { name: "Checker: Checks Session a" });
+    await expect.element(screen.getByRole("button", { name: /1 working/ })).toBeVisible();
+    await userEvent.click(pill);
+    expect(screen.router!.state.location.pathname).toBe(`/${env}/checker-a`);
+    expect(useCoordinatorUi.getState().open).toBeNull();
+
+    await show({ ...TWO, notes: { checks: [{ ...check, state: "good", checkerId: null }] } });
+    await expect.element(pill).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("img", { name: "Checked, no faults found" }))
+      .toBeVisible();
   });
 
   it("saves the place of a dragged card once, when it is let go", async () => {

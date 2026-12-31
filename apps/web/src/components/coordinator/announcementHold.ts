@@ -4,13 +4,17 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   askIdOf,
   askOf,
+  checkOf,
+  isAtEndOfWork,
+  isBeingChecked,
   isWaitingRow,
   needsUser,
   type OpenNotes,
+  stuckCheckOf,
   type WaitingRow,
 } from "./mapMood";
 
-/** So long the coordinator has to say that it takes a new question. */
+/** So long the coordinator has to say that it takes a new question, or finished work to check. */
 export const NEWS_MS = 3_000;
 
 interface Announcement {
@@ -19,12 +23,26 @@ interface Announcement {
   readonly rowNow: () => WaitingRow | null;
   /** The user set an alarm for this session, so it rings also when nothing is needed. */
   readonly isArmed: boolean;
-  readonly say: () => void;
+  /** `isStuck`: the checker still finds faults after the last round, so the user decides. */
+  readonly say: (isStuck: boolean) => void;
 }
+
+/** The run ended a moment ago, and the notebook does not say yet if a checker looks at it. */
+function mayBeChecked(open: OpenNotes | null, row: WaitingRow): boolean {
+  if (!isAtEndOfWork(row) || open === null || open.environmentId !== row.thread.environmentId)
+    return false;
+  const { on, from } = open.notes.checking;
+  // Its question was read by now, so a check would stand in the notebook.
+  return on && from !== null && checkOf(open, row) === null && !needsUser(open, row);
+}
+
+/** Without a question, the run tells one end of work from the next. Null while it works. */
+const newsIdOf = (row: WaitingRow) =>
+  askIdOf(row) ?? (row.reason === null ? null : (row.thread.latestRun?.runId ?? null));
 
 /**
  * Holds the sound and the message of a session on the map while the coordinator reads its
- * question, and drops them when the user is not needed.
+ * question or a checker looks at its work, and drops them when the user is not needed.
  */
 export function createAnnouncementHold(
   registry: AtomRegistry.AtomRegistry,
@@ -40,20 +58,26 @@ export function createAnnouncementHold(
       stop(key);
       const first = rowNow();
       const askId = first && askIdOf(first);
+      const newsId = first && newsIdOf(first);
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let hasSaid = false;
       const look = (isLate: boolean) => {
         const row = rowNow();
         // It goes on, or asks something else, which has a call of its own.
-        if (row === null || askIdOf(row) !== askId) return stop(key);
+        if (row === null || newsIdOf(row) !== newsId) return stop(key);
         const open = registry.get(openAtom);
         const ask = askOf(open, row);
+        const check = checkOf(open, row)?.state;
         const isNew =
-          ask === null &&
-          askId !== null &&
-          open?.notes.reads === true &&
-          open.environmentId === row.thread.environmentId;
-        if (ask?.state === "reading" || (isNew && !isLate)) {
-          if (isNew) timer ??= setTimeout(() => look(true), NEWS_MS);
+          (ask === null &&
+            askId !== null &&
+            open?.notes.reads === true &&
+            open.environmentId === row.thread.environmentId) ||
+          mayBeChecked(open, row);
+        // The session gets the faults in a moment, and then its next run brings the news.
+        const isChecked = isAtEndOfWork(row) && (isBeingChecked(open, row) || check === "faults");
+        if (ask?.state === "reading" || isChecked || (isNew && !isLate)) {
+          if (isNew && !isChecked) timer ??= setTimeout(() => look(true), NEWS_MS);
           else {
             clearTimeout(timer);
             timer = undefined;
@@ -67,8 +91,14 @@ export function createAnnouncementHold(
           }
           return;
         }
-        stop(key);
-        if (isArmed || !isWaitingRow(row) || needsUser(open, row)) say();
+        // The check can still be written down late, and end with faults for the user.
+        if (!mayBeChecked(open, row)) stop(key);
+        const isStuck = stuckCheckOf(open, row) !== null;
+        if (hasSaid && !isStuck) return;
+        if (isArmed || !isWaitingRow(row) || needsUser(open, row)) {
+          hasSaid = true;
+          say(isStuck);
+        }
       };
       look(false);
     },

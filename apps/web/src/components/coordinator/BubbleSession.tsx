@@ -25,6 +25,7 @@ import { SidebarProviderStack } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { BubbleBody } from "./BubbleBody";
+import { CheckResult } from "./CheckResult";
 import { SessionChanges } from "./changes/SessionChanges";
 import { BubbleSection, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
@@ -32,6 +33,7 @@ import { hasQuestion, type MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
 import { SessionComposer } from "./SessionComposer";
 import { useCoordinatorMap } from "./useCoordinatorMap";
+import { useOpenCheck } from "./useCoordinatorNotes";
 
 const DONE_MARK = (
   <CheckIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-success-foreground" />
@@ -227,6 +229,7 @@ export function BubbleSession(props: {
     onSendUndone: () => undefined,
   });
   const done = card?.done;
+  const check = useOpenCheck(session.row);
 
   const markVisited = useMarkThreadVisited();
   const onWokeSeen = useEffectEvent(() => {
@@ -277,9 +280,10 @@ export function BubbleSession(props: {
           <h2 className="pr-8 text-xl leading-tight font-semibold tracking-tight text-balance break-words">
             {session.title}
           </h2>
-          {session.summary ? (
+          {/* Not the summary of the card: that can name the check, which has its own place below. */}
+          {session.row.summary ? (
             <p className="mt-1.5 text-sm text-pretty break-words text-foreground/85">
-              {stripReplyTags(session.summary)}
+              {stripReplyTags(session.row.summary)}
             </p>
           ) : null}
           <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
@@ -296,6 +300,7 @@ export function BubbleSession(props: {
             </span>
           </div>
         </div>
+        {check === null ? null : <CheckResult check={check} threadRef={ref} cwd={card?.cwd} />}
         <SubAgents session={session} />
         <SiteList sites={session.sites.map((site) => ({ site, line: site.processName }))} />
         <Tasks session={session} />

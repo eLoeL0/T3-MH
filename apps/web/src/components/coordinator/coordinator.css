@@ -285,7 +285,7 @@
   & [data-ping][data-ask] {
     border-color: var(--line-ask);
   }
-  &[data-zoom="far"] [data-node="card"]:not([data-solid]) > [data-ping] {
+  &[data-zoom="far"] [data-node]:not([data-solid]) > [data-ping] {
     display: none;
   }
 }

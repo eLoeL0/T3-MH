@@ -1,6 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { CoordinatorAsk } from "@t3tools/contracts/coordinatorNotes";
+import type { CoordinatorAsk, CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -341,6 +341,51 @@ it("calls for a session on the map only when the coordinator leaves the question
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
   put("ready");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]?.title).toBe("Input needed");
+});
+
+it("calls for faults that are left after the last round, also when only needed", async () => {
+  await using app = setup();
+  state.onlyWhenNeeded = true;
+  app.setEnvironmentIds(["one"]);
+  const put = (check: CoordinatorCheck["state"]) =>
+    registry.set(openNotesAtom as Atom.Writable<OpenNotes | null>, {
+      environmentId: EnvironmentId.make("one"),
+      notes: {
+        ...emptyCoordinatorNotes,
+        checks: [
+          {
+            threadId: ThreadId.make("thread"),
+            runId: "turn",
+            since: "message",
+            after: "2026-12-31T00:00:00.000Z",
+            goodFrom: null,
+            round: 3,
+            state: check,
+            checkerId: null,
+            at: "2026-09-13T07:06:00.000Z",
+            summary: "",
+            proof: [],
+            pictures: [],
+            faults: [],
+            earlier: [],
+          },
+        ],
+      },
+    });
+  registry.set(memberKeysAtom as Atom.Writable<ReadonlySet<string>>, new Set(["one:thread"]));
+  put("checking");
+  app.start();
+  // The second thread is not on the map, so its approval calls at once.
+  state.shells.set("one", shell({}, { id: "other" }));
+  const done = {
+    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+  };
+  state.shells.set("one", shell(done, { id: "other", hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  put("stuck");
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
   expect(TestNotification.sent[1]?.title).toBe("Input needed");
 });

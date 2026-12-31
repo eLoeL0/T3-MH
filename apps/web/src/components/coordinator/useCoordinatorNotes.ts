@@ -10,6 +10,7 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   type CoordinatorAsk,
+  type CoordinatorCheck,
   type CoordinatorNotes,
   type CoordinatorNotesChange,
   CoordinatorNotesError,
@@ -24,7 +25,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { toastManager } from "../ui/toast";
 import { createCoordinatorOverlay, type LiveValue } from "./coordinatorOverlay";
-import { askIdOf, askOf, type OpenNotes } from "./mapMood";
+import { askIdOf, askOf, checkOf, mendedCheckOf, type OpenNotes } from "./mapMood";
 import { isOnCoordinatorMap, mapEnvironmentIdAtom } from "./useCoordinatorMap";
 
 /** The server that keeps the map, if it is new enough to read the questions too. */
@@ -98,6 +99,12 @@ export function useCoordinatorNotes(): {
 /** What the coordinator has for the question that the row holds now. */
 export function useOpenAsk(row: InboxRow): CoordinatorAsk | null {
   return askOf(useAtomValue(openNotesAtom), row);
+}
+
+/** The check of the work that the session stands at, or whose faults it mends right now. */
+export function useOpenCheck(row: InboxRow): CoordinatorCheck | null {
+  const open = useAtomValue(openNotesAtom);
+  return checkOf(open, row) ?? mendedCheckOf(open, row);
 }
 
 /**

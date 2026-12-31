@@ -21,6 +21,7 @@ import {
   MessageCircleQuestionIcon,
   MoonIcon,
   PlusIcon,
+  ScanSearchIcon,
   ShieldIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -54,6 +55,7 @@ export type OpenBox = (id: string, about?: boolean) => void;
 const MOODS: Record<MapMood, { readonly className: string; readonly Icon: LucideIcon }> = {
   working: { className: "text-info-foreground", Icon: CircleDashedIcon },
   waiting: { className: "text-muted-foreground", Icon: CircleDashedIcon },
+  checking: { className: "text-foreground", Icon: ScanSearchIcon },
   reading: { className: "text-muted-foreground", Icon: CrownIcon },
   ask: { className: "text-warning-foreground", Icon: MessageCircleQuestionIcon },
   failed: { className: "text-destructive-foreground", Icon: CircleAlertIcon },
@@ -222,7 +224,7 @@ const BOX =
 const quietClassOf = ({ mood, woke }: MapSession) =>
   mood === "ask" || woke
     ? ""
-    : mood === "working" || mood === "waiting" || mood === "reading"
+    : mood === "working" || mood === "waiting" || mood === "checking" || mood === "reading"
       ? "opacity-72"
       : "opacity-60";
 
@@ -286,7 +288,12 @@ export const SessionCard = memo(function SessionCard({
             <SessionLogo session={session} />
           </span>
           <span className="flex h-4 items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
-            <StatusLabel session={session} canStopAlarm />
+            <span className="flex shrink-0 items-center gap-1">
+              <StatusLabel session={session} canStopAlarm />
+              {session.isChecked ? (
+                <CheckIcon role="img" aria-label="Checked, no faults found" className="size-3.5" />
+              ) : null}
+            </span>
             {machine === null ? null : (
               <span dir="auto" className="min-w-0 truncate">
                 {machine}
@@ -353,6 +360,39 @@ export const SubPill = memo(function SubPill({
       <Far className="right-auto w-64 items-center gap-2 px-1">
         <BotIcon className="size-5 shrink-0" />
         <span className="min-w-0 truncate">{name}</span>
+      </Far>
+    </button>
+  );
+});
+
+/** An agent of the coordinator that tests the finished work of a session. */
+export const CheckerPill = memo(function CheckerPill({
+  title,
+  isLit,
+  onOpen,
+}: {
+  /** The session that it checks. */
+  readonly title: string;
+  readonly isLit: boolean;
+  readonly onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-box="pill"
+      aria-label={`Checker: Checks ${title}`}
+      onClick={onOpen}
+      className={cn(PILL, !isLit && "opacity-80")}
+    >
+      <Near className="flex min-w-0 items-center gap-1.5">
+        <ScanSearchIcon aria-hidden className="size-3.5 shrink-0" />
+        <span dir={textDirection(title)} className={WORDS}>
+          Checks {title}
+        </span>
+      </Near>
+      <Far className="items-center gap-2 px-1 whitespace-nowrap">
+        <ScanSearchIcon className="size-5 shrink-0" />
+        Checker
       </Far>
     </button>
   );

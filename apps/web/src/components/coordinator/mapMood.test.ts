@@ -1,12 +1,12 @@
 import type { InboxReason, InboxRow } from "@t3tools/client-runtime/state/inbox";
 import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { CoordinatorAsk } from "@t3tools/contracts/coordinatorNotes";
+import type { CoordinatorAsk, CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
-import { askIdOf, askOf, isWaitingRow, needsUser, type OpenNotes } from "./mapMood";
+import { askIdOf, askOf, isBeingChecked, isWaitingRow, needsUser, type OpenNotes } from "./mapMood";
 
 type Thread = InboxRow["thread"];
 
@@ -173,5 +173,62 @@ describe("needsUser", () => {
     ["a finished report without options", null, row("finished", { latestReport: report }), false],
   ])("%s", (_name, open, input, expected) => {
     expect(needsUser(open, input)).toBe(expected);
+  });
+});
+
+describe("a check of finished work", () => {
+  const done = row("finished", { latestReport: report, ...ran("run-1") });
+  const asking = row("finished", { ...asks, ...ran("run-1") });
+  const { environmentId, id: threadId } = done.thread;
+  const checked = (state: CoordinatorCheck["state"], runId = "run-1", on = true): OpenNotes => ({
+    environmentId,
+    notes: {
+      ...emptyCoordinatorNotes,
+      checking: { ...emptyCoordinatorNotes.checking, on },
+      checks: [
+        {
+          threadId,
+          runId,
+          since: "message-1",
+          after: "2026-12-31T00:00:00.000Z",
+          goodFrom: null,
+          round: 1,
+          state,
+          checkerId: null,
+          at: "2026-11-03T10:00:00.000Z",
+          summary: "",
+          proof: [],
+          pictures: [],
+          faults: [],
+          earlier: [],
+        },
+      ],
+    },
+  });
+  it.each<[string, OpenNotes, InboxRow, { checked: boolean; needed: boolean }]>([
+    ["waits for a free checker", checked("waiting"), asking, { checked: true, needed: false }],
+    ["is being checked", checked("checking"), asking, { checked: true, needed: false }],
+    ["found faults after the last round", checked("stuck"), done, { checked: false, needed: true }],
+    ["is good", checked("good"), done, { checked: false, needed: false }],
+    // The day's checks are used up, so the question must not wait until tomorrow.
+    ["has no check left today", checked("held"), asking, { checked: false, needed: true }],
+    ["checked older work", checked("stuck", "run-0"), done, { checked: false, needed: false }],
+    // A sub-agent can ask for a permission after the session has ended its own work.
+    [
+      "is being checked, and a sub-agent needs a permission",
+      checked("checking"),
+      row("approval", { ...requested("request-1"), ...ran("run-1") }),
+      { checked: false, needed: true },
+    ],
+    [
+      "is switched off",
+      checked("checking", "run-1", false),
+      asking,
+      { checked: false, needed: true },
+    ],
+  ])("%s", (_name, open, input, expected) => {
+    expect({ checked: isBeingChecked(open, input), needed: needsUser(open, input) }).toEqual(
+      expected,
+    );
   });
 });

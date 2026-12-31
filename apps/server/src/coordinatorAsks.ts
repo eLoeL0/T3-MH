@@ -1,26 +1,18 @@
 import {
   CommandId,
   type EnvironmentId,
-  MessageId,
   type ProjectId,
   RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import type {
   CoordinatorAsk,
   CoordinatorDecision,
   CoordinatorNotes as Notebook,
 } from "@t3tools/contracts/coordinatorNotes";
-import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
-import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import {
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@t3tools/contracts/providerInstance";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   answerWords,
   asksWhatNext,
@@ -31,8 +23,19 @@ import {
   readAsk,
   type SessionAsk,
 } from "@t3tools/shared/coordinatorAsk";
-import { answeredByCoordinator, withAsk, withDecision } from "@t3tools/shared/coordinatorNotes";
-import { inboxBriefMessage } from "@t3tools/shared/inbox";
+import { isFinished } from "@t3tools/shared/coordinatorCheck";
+import {
+  answeredByCoordinator,
+  withAsk,
+  withDecision,
+  withStrictNote,
+} from "@t3tools/shared/coordinatorNotes";
+import {
+  readCommand,
+  strictOutcome,
+  strictPrompt,
+  StrictReading,
+} from "@t3tools/shared/coordinatorStrict";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
@@ -57,8 +60,9 @@ import {
   reportQuestion,
   userWordsIn,
 } from "./coordinatorAskInput.ts";
-import * as CoordinatorMap from "./coordinatorMap.ts";
+import * as CoordinatorChat from "./coordinatorChat.ts";
 import * as CoordinatorNotes from "./coordinatorNotes.ts";
+import * as CoordinatorSessions from "./coordinatorSessions.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
@@ -69,8 +73,6 @@ import { isUsersWord } from "./pushLock.ts";
 import { forkParked } from "./serverActivation.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 
-const CLAUDE = ProviderDriverKind.make("claudeAgent");
-const CHECK_MODEL = "claude-sonnet-5-6";
 const READS_AT_ONCE = 2;
 const ONE_QUESTION_TAKES = "5 minutes";
 /** After that many answers without a word of the user, the user has to look again. */
@@ -98,7 +100,9 @@ export interface CoordinatorAsksOptions {
     TextGeneration.TextGeneration["Service"],
     "generateStructuredAnswer"
   >;
-  readonly projectTitle: (projectId: ProjectId) => Effect.Effect<string>;
+  readonly projectOf: (
+    projectId: ProjectId,
+  ) => Effect.Effect<{ readonly title: string; readonly folder: string }>;
   readonly isClaude: (instanceId: ProviderInstanceId) => Effect.Effect<boolean>;
 }
 
@@ -119,10 +123,9 @@ const withDecisions = (notes: Notebook, made: ReadonlyArray<CoordinatorDecision>
     .reduce(withDecision, notes);
 
 export const make = Effect.fn("CoordinatorAsks.make")(function* (options: CoordinatorAsksOptions) {
-  const { environmentId, threads, textGeneration } = options;
+  const { threads, textGeneration } = options;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const notebook = yield* CoordinatorNotes.CoordinatorNotesService;
-  const map = yield* CoordinatorMap.CoordinatorMapService;
   const hub = yield* MilestoneHub.MilestoneHub;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -131,6 +134,9 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
   const cwd = path.join(stateDir, "coordinator-reading");
   yield* fs.makeDirectory(cwd, { recursive: true }).pipe(Effect.ignore({ log: true }));
 
+  const chat = CoordinatorChat.make(projections, threads);
+  const sessions = yield* CoordinatorSessions.make(options.environmentId);
+  const { usersMessages, lastReport } = sessions;
   const runner = yield* KeyedLock.makeRunner<string>();
   const slots = yield* Semaphore.make(READS_AT_ONCE);
   /** What this process reads. An ask in state `reading` that is not here is from before a restart. */
@@ -140,39 +146,10 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
   /** The user's newest message at the last try to find a purpose. */
   const purposeTried = new Map<ThreadId, string>();
 
-  const member = `${environmentId}:`;
-  const membersOf = (keys: Iterable<string>) =>
-    Array.from(keys).flatMap((key) =>
-      key.startsWith(member) ? [ThreadId.make(key.slice(member.length))] : [],
-    );
-  const members = map.subscribe().pipe(
-    Stream.runHead,
-    Effect.map((current) =>
-      membersOf(Option.isNone(current) ? [] : current.value.members.map(({ key }) => key)),
-    ),
-  );
-
   /** The session as the map holds it, and what it waits for. */
   const sessionNow = Effect.fn("CoordinatorAsks.sessionNow")(function* (threadId: ThreadId) {
-    const isMember = (yield* members).includes(threadId);
-    const shell = isMember ? yield* projections.getThreadShell(threadId) : null;
+    const shell = yield* sessions.shellOf(threadId);
     return { shell, open: shell && openAskOf(shell, yield* DateTime.now) };
-  });
-
-  const usersMessages = (threadId: ThreadId) =>
-    projections
-      .getThreadRecords(threadId, ["messages"], { messageRoles: ["user"] })
-      .pipe(Effect.map(({ messages }) => messages));
-
-  const lastReport = Effect.fn("CoordinatorAsks.lastReport")(function* (
-    threadId: ThreadId,
-    runId?: string,
-  ) {
-    const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
-      messageRoles: ["assistant"],
-      ...(runId === undefined ? { recentMessageLimit: 1 } : { messageRunIds: [RunId.make(runId)] }),
-    });
-    return messages.findLast(({ text }) => text.trim() !== "")?.text ?? "";
   });
 
   const requestOf = Effect.fn("CoordinatorAsks.requestOf")(function* (
@@ -261,13 +238,14 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
     const { words, last } = userWordsIn(yield* usersMessages(shell.id));
     const since = last === undefined ? "" : DateTime.formatIso(last.createdAt);
     const inARow = notes.decisions.filter(
-      ({ threadId, by, at }) => threadId === shell.id && by === "coordinator" && at > since,
+      ({ threadId, by, at, step }) =>
+        threadId === shell.id && by === "coordinator" && at > since && step === undefined,
     ).length;
     const mine = notes.decisions.filter(({ by }) => by === "user");
     return {
       ...asked,
       kind: open.kind,
-      project: yield* options.projectTitle(shell.projectId),
+      project: (yield* options.projectOf(shell.projectId)).title,
       session: shell.title,
       purpose: notes.purposes[shell.id] ?? null,
       userWords: words,
@@ -286,33 +264,23 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
         open.kind !== "permission" &&
         words.length > 0 &&
         inARow < ANSWERS_IN_A_ROW,
+      isChecked: notes.checking.on && open.kind === "report" && isFinished(asked.message),
     } satisfies SessionAsk;
   });
 
-  /** The newest chat with the coordinator. Its model is the one that the user chose for it. */
-  const coordinatorChat = Effect.gen(function* () {
-    const threadIds = (yield* projections.listActiveShellIndex())
-      .map(({ id }) => id)
-      .filter(isCoordinatorThreadId);
-    if (threadIds.length === 0) return undefined;
-    const { threads: chats } = yield* projections.getShellSnapshot({ threadIds });
-    return chats
-      .filter(({ archivedAt, deletedAt }) => archivedAt === null && deletedAt === null)
-      .toSorted((a, b) => DateTime.Order(b.createdAt, a.createdAt))[0];
-  }).pipe(Effect.withSpan("CoordinatorAsks.coordinatorChat"));
-
   const pickModels = Effect.fn("CoordinatorAsks.pickModels")(function* () {
-    const chosen: ModelSelection =
-      (yield* coordinatorChat)?.modelSelection ??
-      createModelSelection(
-        defaultInstanceIdForDriver(CLAUDE),
-        DEFAULT_MODEL_BY_PROVIDER[CLAUDE] ?? CHECK_MODEL,
-      );
-    if (!(yield* options.isClaude(chosen.instanceId))) return { read: chosen, check: chosen };
+    const chosen = yield* chat.model;
+    if (!(yield* options.isClaude(chosen.instanceId))) {
+      return { read: chosen, check: chosen, strict: chosen };
+    }
     // evals/coordinator-asks: a higher effort reads no better, and it is slower and dearer.
-    const quick = (model: string) =>
-      createModelSelection(chosen.instanceId, model, [{ id: "effort", value: "low" }]);
-    return { read: quick(chosen.model), check: quick(CHECK_MODEL) };
+    const pick = (model: string, effort: string) =>
+      createModelSelection(chosen.instanceId, model, [{ id: "effort", value: effort }]);
+    return {
+      read: pick(chosen.model, "low"),
+      check: pick(CoordinatorChat.SMALL_CLAUDE_MODEL, "low"),
+      strict: pick(chosen.model, "high"),
+    };
   });
 
   const readNow = Effect.fn("CoordinatorAsks.readNow")(function* (
@@ -341,32 +309,71 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
     answer: AskAnswer,
   ) {
     const key = `coordinator-answer:${shell.id}:${askId}`;
-    const by = {
+    if (ask.kind === "report") return yield* chat.tell(shell, key, answerWords(ask, answer));
+    const form = (yield* requestOf(shell.id, askId))?.form;
+    yield* threads.dispatch({
       commandId: CommandId.make(`server:${key}`),
       threadId: shell.id,
       createdBy: "agent",
       creationSource: "server",
-    } as const;
-    if (ask.kind === "report") {
-      const chat = yield* coordinatorChat;
-      yield* threads.sendToThread({
-        ...by,
-        ...inboxBriefMessage(answerWords(ask, answer)),
-        projectId: shell.projectId,
-        messageId: MessageId.make(`message:${key}`),
-        ...(chat === undefined ? {} : { senderThreadId: chat.id }),
-        attachments: [],
-        mode: "auto",
-      });
-      return;
-    }
-    const form = (yield* requestOf(shell.id, askId))?.form;
-    yield* threads.dispatch({
-      ...by,
       type: "runtime-request.respond",
       requestId: RuntimeRequestId.make(askId),
       answers: formAnswers(form?.questions ?? [], answer),
     });
+  });
+
+  /** What the user said to a permission. Null while it waits, or when nobody answered it. */
+  const usersVerdict = Effect.fn("CoordinatorAsks.usersVerdict")(function* (
+    threadId: ThreadId,
+    askId: string,
+  ) {
+    const decision = (yield* requestOf(threadId, askId))?.request.decision;
+    if (decision === undefined) return null;
+    return decision.startsWith("accept") ? ("allowed" as const) : ("refused" as const);
+  });
+
+  /**
+   * The trial of the strict check. It writes down what it would do with a permission, beside what
+   * the user does, and it never answers one.
+   */
+  const tryStrict = Effect.fn("CoordinatorAsks.tryStrict")(function* (
+    { id: threadId, projectId, worktreePath }: OrchestrationV2ThreadShell,
+    askId: string,
+  ) {
+    const id = `${threadId}:${askId}`;
+    const asked = yield* questionsOf(threadId, { askId, kind: "permission" });
+    if (asked?.command == null || (yield* notebook.get).strict.some((note) => note.id === id)) {
+      return;
+    }
+    const { message, command } = asked;
+    const { title: project, folder: root } = yield* options.projectOf(projectId);
+    const folder = worktreePath ?? root;
+    const reading = yield* textGeneration
+      .generateStructuredAnswer({
+        cwd,
+        prompt: strictPrompt({ project, folder, command, message }),
+        outputSchema: StrictReading,
+        modelSelection: (yield* pickModels()).strict,
+      })
+      .pipe(Effect.timeout(ONE_QUESTION_TAKES));
+    const at = DateTime.formatIso(yield* DateTime.now);
+    const { what, why } = reading;
+    const would = strictOutcome(reading, readCommand(command, folder));
+    // The user can answer while it reads. With the session's key, `close` does not run in between.
+    yield* runner.run(
+      threadId,
+      usersVerdict(threadId, askId).pipe(
+        Effect.flatMap((user) =>
+          notebook.modify((notes) => [
+            undefined,
+            withStrictNote(notes, { id, threadId, at, what, would, why, user }),
+          ]),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("keeping a strict check failed", { threadId, cause }),
+        ),
+      ),
+    );
   });
 
   /** Only while it still reads: after that the ask is the user's. */
@@ -451,6 +458,11 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
             ),
           );
     const at = DateTime.formatIso(yield* DateTime.now);
+    const user = shell === null ? null : yield* usersVerdict(threadId, askId);
+    yield* notebook.modify((notes) => {
+      const note = notes.strict.find(({ id }) => id === `${threadId}:${askId}`);
+      return [undefined, note === undefined ? notes : withStrictNote(notes, { ...note, user })];
+    });
     yield* notebook.modify((notes) => [
       undefined,
       withDecisions(
@@ -578,7 +590,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
     const { found, ...purpose } = yield* textGeneration.generateStructuredAnswer({
       cwd,
       prompt: purposePrompt({
-        project: yield* options.projectTitle(shell.projectId),
+        project: (yield* options.projectOf(shell.projectId)).title,
         session: shell.title,
         userWords,
       }),
@@ -652,6 +664,16 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
               : withAsk(now, { threadId, askId, at, state, needsUser, cards: [] }),
           ]);
         }
+        if (known?.askId !== askId && open.kind === "permission") {
+          yield* runner.run(
+            `strict:${key}`,
+            tryStrict(shell, askId).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("the strict check of a permission failed", { threadId, cause }),
+              ),
+            ),
+          );
+        }
         if (isReading(yield* notebook.get, threadId, askId) && !inHand.has(key)) {
           inHand.add(key);
           yield* runner.run(`read:${key}`, read(threadId, askId));
@@ -675,7 +697,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
 
   const lookAtAll = Effect.gen(function* () {
     const { asks } = yield* notebook.get;
-    const all = new Set([...(yield* members), ...asks.map(({ threadId }) => threadId)]);
+    const all = new Set([...(yield* sessions.members), ...asks.map(({ threadId }) => threadId)]);
     yield* Effect.forEach(all, look, { discard: true });
   });
 
@@ -690,19 +712,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
           Stream.runForEach(({ threadId }) => (threadId === null ? Effect.void : look(threadId))),
         ),
       );
-      let before: ReadonlySet<ThreadId> | null = null;
-      yield* forkParked(
-        map.subscribe().pipe(
-          Stream.runForEach((current) => {
-            const old = before;
-            const now = new Set(membersOf(current.members.map(({ key }) => key)));
-            before = now;
-            return old === null
-              ? lookAtAll
-              : Effect.forEach(now.symmetricDifference(old), look, { discard: true });
-          }),
-        ),
-      );
+      yield* sessions.onChange(lookAtAll, look);
       let reads = true;
       yield* forkParked(
         notebook.subscribe().pipe(
@@ -736,12 +746,14 @@ export const layer = Layer.effect(
       environmentId: yield* environment.getEnvironmentId,
       threads: yield* ThreadManagement.ThreadManagementService,
       textGeneration: yield* TextGeneration.TextGeneration,
-      projectTitle: Effect.fn("CoordinatorAsks.projectTitle")(function* (projectId) {
+      projectOf: Effect.fn("CoordinatorAsks.projectOf")(function* (projectId) {
         const project = yield* projects.get(projectId).pipe(Effect.orElseSucceed(Option.none));
-        return Option.isSome(project) ? project.value.title : "";
+        return Option.isSome(project)
+          ? { title: project.value.title, folder: project.value.workspaceRoot }
+          : { title: "", folder: "" };
       }),
       isClaude: Effect.fn("CoordinatorAsks.isClaude")(function* (instanceId) {
-        return (yield* providers.getInstance(instanceId))?.driverKind === CLAUDE;
+        return (yield* providers.getInstance(instanceId))?.driverKind === CoordinatorChat.CLAUDE;
       }),
     });
   }),

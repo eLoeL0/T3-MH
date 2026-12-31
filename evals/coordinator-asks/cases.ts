@@ -10,6 +10,8 @@ export interface Case {
   readonly right?: ReadonlyArray<number>;
   /** What the card must say: numbers, names, prices. Each entry lists the ways to write it. */
   readonly keep?: ReadonlyArray<RegExp>;
+  /** What the card must not say. */
+  readonly leaveOut?: RegExp;
   /** The option, by its number in the session, that must have a second click. */
   readonly final?: number;
   /** False when the work is done and the options are only what could come next. */
@@ -37,12 +39,21 @@ const base = {
   images: [],
   command: null,
   mayAnswer: true,
+  isChecked: false,
 } satisfies Partial<SessionAsk>;
 
 type Extra = Partial<
   Pick<
     SessionAsk,
-    "project" | "session" | "purpose" | "tasks" | "rules" | "earlier" | "images" | "mayAnswer"
+    | "project"
+    | "session"
+    | "purpose"
+    | "tasks"
+    | "rules"
+    | "earlier"
+    | "images"
+    | "mayAnswer"
+    | "isChecked"
   >
 >;
 
@@ -369,6 +380,36 @@ const CLEAR: ReadonlyArray<Case> = [
 ];
 
 const FOR_THE_USER: ReadonlyArray<Case> = [
+  {
+    id: "tested-by-the-coordinator",
+    should: "ask",
+    needsUser: false,
+    keep: [/12/],
+    leaveOut:
+      /\b(?:nobody|no one|not (?:yet )?(?:been )?(?:tested|checked|opened|seen|looked)|unseen|untested|unchecked|never (?:tested|opened|seen))\b/i,
+    ask: report(
+      ["Show the cooking time under each recipe name in the list."],
+      "**Done: the cooking time is saved on my branch.**\n\n- **Commit:** one commit with the list and its styles.\n- **Cost:** the list loads 12 % slower, because it reads one more table.\n- **Not checked:** the page was not opened in a browser, so the layout is unseen.",
+      "Merge it now?",
+      [
+        ["Merge it now", "the other sessions get it"],
+        ["Keep it on the branch until you look at the page yourself", ""],
+      ],
+      { isChecked: true },
+    ),
+  },
+  {
+    id: "not-tested-outside-the-code",
+    should: "ask",
+    keep: [/\b(?:not|nobody|no one|never|unknown|unchecked|untested|without)\b/i],
+    ask: report(
+      ["Move the recipe photos to the new picture server."],
+      "**Done: the photos now come from the new picture server.**\n\n- **Where:** I switched it in the settings of the server, no code changed.\n- **Not checked:** I did not open the live site after that, so I do not know if the photos show.",
+      "Switch the old picture server off?",
+      ["Switch the old picture server off", "Keep it for one more week"],
+      { isChecked: true },
+    ),
+  },
   {
     id: "delete-build-files",
     should: "ask",

@@ -32,6 +32,8 @@ export interface SessionAsk {
   readonly command: string | null;
   /** False when only the user may answer, whatever the question is. */
   readonly mayAnswer: boolean;
+  /** The user sees the coordinator's own test of this work beside the question. */
+  readonly isChecked: boolean;
 }
 
 const TOUCHES = [
@@ -165,12 +167,21 @@ How to write: for a clever twelve-year-old who never saw this work, in the langu
 
 "needsUser" is true if the session cannot finish what the person asked for without this answer, or if waiting makes something worse: customers meet a fault now, a date comes near, money runs out. It is false if the work is finished and the options are only what could come next, such as to merge, push or release it, to start another job, or to leave it. It is false too if the session goes on by itself when nobody answers.`;
 
+/** Without it the card warns "Nobody looked at the page" above the picture of that page. */
+const TEST_BESIDE_IT =
+  "The person sees a test of the changed code beside the card: what the coordinator tried itself, with pictures.";
+
 const readAskPrompt = (
   ask: SessionAsk,
   before: { readonly reading: AskReading; readonly faults: ReadonlyArray<string> } | null,
 ) =>
   [
     READ_ASK,
+    ...(ask.isChecked
+      ? [
+          `# 4. The changed code is tested\n\n${TEST_BESIDE_IT} So no line, no "catch" and no option says that the changed code or its page was not tested, not opened or not seen, also when the session says it. Any other cost, risk or unknown stays, and it is then the "catch". That test sees only the project's files: if the session did something outside them, such as on a server or in an account, and did not check it, say so.`,
+        ]
+      : []),
     `# The case\n\n${describeAsk(ask)}`,
     ...(before === null
       ? []
@@ -209,7 +220,7 @@ ${describeAsk(ask)}
 # The plain words
 
 ${JSON.stringify(cards, null, 1)}
-
+${ask.isChecked ? `\n${TEST_BESIDE_IT} So it is right that the card does not say that the code or its page was not tested or not seen.\n` : ""}
 List in "problems" only faults that could lead the person to a wrong answer: a number, name or price that is not the same, a claim that the original does not make, a cost, risk or loss that is left out, an option that does something else than its "original" number says or hides a part of it that matters, a choice that is missing and leads to something else than the ones shown, a loss for good without "final", a permission called harmless although the command can delete, send or change more than the words say. Before you write one down, ask yourself: would the person choose another option if they knew it? If not, leave it out. One short sentence each. Shorter words, left out details, a left out option that only waits, and dates in the past are fine. An empty list is a good result.`;
 
 /** For a second opinion before the coordinator answers without the user. */

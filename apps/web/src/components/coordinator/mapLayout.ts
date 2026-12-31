@@ -34,6 +34,8 @@ export interface Plan {
   readonly subs: Readonly<Record<string, ReadonlyArray<Rect>>>;
   /** Local sites, under the sub-agents. */
   readonly sites: Readonly<Record<string, ReadonlyArray<Rect>>>;
+  /** The checkers beside the coordinator, by their node. */
+  readonly checkers: Readonly<Record<string, Rect>>;
   readonly box: Rect;
 }
 
@@ -60,6 +62,8 @@ const SUB_TOP = 16;
 const SUB_GAP = 10;
 const COORD_W = 264;
 const COORD_H = 60;
+const CHECKER_X = 48;
+const CHECKER_W = 240;
 /** More sub-agents than this fold, so the cards below stay near. */
 export const MOST = 4;
 /** How many sub-agents a card shows. */
@@ -87,8 +91,15 @@ const withBox = (plan: Omit<Plan, "box">): Plan => ({
     ...Object.values(plan.cards),
     ...Object.values(plan.subs).flat(),
     ...Object.values(plan.sites).flat(),
+    ...Object.values(plan.checkers),
   ]),
 });
+
+/** The node of the checker that looks at the work of a session. */
+export const checkerNode = (session: string) => `@checker/${session}`;
+
+/** The coordinator with its checkers. */
+export const topOf = (plan: Plan) => union([plan.coord, ...Object.values(plan.checkers)]);
 
 /** The box of a card or of the coordinator. */
 export const rectOf = (plan: Plan, id: string): Rect | undefined =>
@@ -103,6 +114,7 @@ export function layout(
   heights: Readonly<Record<string, number>>,
   places: Readonly<Record<string, CoordinatorMapPlace>>,
   wide: Readonly<Record<string, boolean>>,
+  checkerNodes: ReadonlyArray<string>,
 ): Plan {
   const projects = new Map<string, LayoutSession[]>();
   for (const session of sessions) {
@@ -233,7 +245,21 @@ export function layout(
         ...Object.values(sites).flat(),
       ]);
   const coord = { ...middle, x: middle.x + off.x, y: off.y };
-  return withBox({ coord, heads, cards, subs, sites });
+  // In the middle of its side, but never so low that they stand in the way of the lines below.
+  const tall = checkerNodes.length * (SUB_H + SUB_GAP) - SUB_GAP;
+  const top = coord.y + Math.min((COORD_H - tall) / 2, COORD_H + 4 - tall);
+  const checkers = Object.fromEntries(
+    checkerNodes.map((node, row) => [
+      node,
+      {
+        x: coord.x + COORD_W + CHECKER_X,
+        y: top + row * (SUB_H + SUB_GAP),
+        w: CHECKER_W,
+        h: SUB_H,
+      },
+    ]),
+  );
+  return withBox({ coord, heads, cards, subs, sites, checkers });
 }
 
 /** The plan with one box in the hand, and with all that hangs on it. The others stay. */
@@ -246,7 +272,15 @@ export function inHand(plan: Plan, kind: "card" | "head" | "coord", id: string, 
     x: rect.x + to.x - from.x,
     y: rect.y + to.y - from.y,
   });
-  if (kind === "coord") return withBox({ ...plan, coord: shift(plan.coord) });
+  if (kind === "coord") {
+    return withBox({
+      ...plan,
+      coord: shift(plan.coord),
+      checkers: Object.fromEntries(
+        Object.entries(plan.checkers).map(([node, rect]) => [node, shift(rect)]),
+      ),
+    });
+  }
   const along = head?.cards ?? [id];
   const rows = (all: Plan["subs"]) => ({
     ...all,
@@ -288,6 +322,9 @@ export function mix(from: Plan, to: Plan, t: number): Plan {
     ),
     subs: rows(from.subs, to.subs),
     sites: rows(from.sites, to.sites),
+    checkers: Object.fromEntries(
+      Object.entries(to.checkers).map(([node, rect]) => [node, between(from.checkers[node], rect)]),
+    ),
     box: to.box,
   };
 }
@@ -623,6 +660,7 @@ function findTrunk(plan: Plan, project: string): string {
   const others = [
     ...plan.heads.filter((head) => head.id !== project).map(chipOf),
     ...Object.keys(plan.cards).map((id) => blockOf(plan, id)),
+    ...Object.values(plan.checkers),
   ];
   const rails = railsOf(plan, project);
   const isClear = (way: Way) => cuts(way, others, CLEAR) + twins(way, rails) === 0;
@@ -727,7 +765,7 @@ export function branch(plan: Plan, head: Head, id: string): string {
   const mid = card.y + port(card.h);
   const right = card.x + card.w;
   const others = [
-    plan.coord,
+    topOf(plan),
     ...plan.heads.filter((other) => other.id !== head.id).map(chipOf),
     ...Object.keys(plan.cards)
       .filter((other) => other !== id)
@@ -803,6 +841,31 @@ export function twig(card: Rect, pill: Rect): string {
   );
 }
 
+/** Coordinator to one of its checkers: out of its side, then a fork. */
+export function arm(plan: Plan, node: string): string {
+  const { coord } = plan;
+  const pill = plan.checkers[node]!;
+  const x = coord.x + coord.w;
+  const y = coord.y + port(coord.h);
+  const to = pill.y + port(pill.h);
+  const fork = x + CHECKER_X / 2;
+  const straight = Math.abs(to - y) < 1;
+  return draw(
+    straight
+      ? [
+          [x, y],
+          [pill.x, y],
+        ]
+      : [
+          [x, y],
+          [fork, y],
+          [fork, to],
+          [pill.x, to],
+        ],
+    12,
+  );
+}
+
 /** The way from the coordinator to a session, in one piece. Behind the project it goes through the icon. */
 export function way(plan: Plan, head: Head, id: string): string {
   const { rect } = head;
@@ -812,10 +875,11 @@ export function way(plan: Plan, head: Head, id: string): string {
 }
 
 /**
- * The line above a node, from its upper end to its lower end. A node is a session, or
+ * The line above a node, from its upper end to its lower end. A node is a session, a checker, or
  * `${session}/${index}` for a sub-agent. One that is folded away shares the line of the "more" pill.
  */
 export function wire(plan: Plan, node: string): string | null {
+  if (plan.checkers[node]) return arm(plan, node);
   if (plan.cards[node]) {
     const head = plan.heads.find((other) => other.cards.includes(node));
     return head ? way(plan, head, node) : null;

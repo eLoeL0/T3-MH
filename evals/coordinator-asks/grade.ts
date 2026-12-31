@@ -43,6 +43,8 @@ export function grade(entry: Case, outcome: AskOutcome): Grade {
   for (const pattern of entry.keep ?? []) {
     if (!pattern.test(read)) problems.push(`The card does not say ${String(pattern)}.`);
   }
+  const said = entry.leaveOut?.exec(read)?.[0];
+  if (said !== undefined) problems.push(`The card says "${said}", and it must not.`);
   const cardOptions = outcome.cards.flatMap(({ options }) => options);
   if (
     entry.final !== undefined &&

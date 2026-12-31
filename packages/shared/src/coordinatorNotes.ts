@@ -1,8 +1,10 @@
 import type {
   CoordinatorAsk,
+  CoordinatorCheck,
   CoordinatorDecision,
   CoordinatorNotes,
   CoordinatorNotesChange,
+  CoordinatorStrictNote,
 } from "@t3tools/contracts/coordinatorNotes";
 
 const MOST_DECISIONS = 200;
@@ -16,6 +18,9 @@ export const emptyCoordinatorNotes: CoordinatorNotes = {
   purposes: {},
   asks: [],
   decisions: [],
+  checking: { on: true, perDay: 30, from: null, started: [] },
+  checks: [],
+  strict: [],
 };
 
 /** A session has one open question at a time, so a newer one takes the place of the older one. */
@@ -24,12 +29,40 @@ export const withAsk = (notes: CoordinatorNotes, ask: CoordinatorAsk): Coordinat
   asks: [...notes.asks.filter(({ threadId }) => threadId !== ask.threadId), ask],
 });
 
+/** Every client gets the whole notebook again with each change. */
+const MOST_CHECKS = 100;
+
+/** It has no result yet. */
+export const isOpenCheck = ({ state }: Pick<CoordinatorCheck, "state">) =>
+  state === "waiting" || state === "held" || state === "checking";
+
+/** Only the newest check of a session counts. Its earlier rounds are inside it until it is over. */
+export const withCheck = (notes: CoordinatorNotes, check: CoordinatorCheck): CoordinatorNotes => {
+  const isOver = check.state === "good" || check.state === "accepted";
+  const others = notes.checks.filter(({ threadId }) => threadId !== check.threadId);
+  return {
+    ...notes,
+    checks: [...others, isOver ? { ...check, earlier: [] } : check].slice(-MOST_CHECKS),
+  };
+};
+
 export const withDecision = (
   notes: CoordinatorNotes,
   decision: CoordinatorDecision,
 ): CoordinatorNotes => ({
   ...notes,
   decisions: [decision, ...notes.decisions].slice(0, MOST_DECISIONS),
+});
+
+const MOST_STRICT = 200;
+
+/** One note for each permission, and it keeps what the user answered. */
+export const withStrictNote = (
+  notes: CoordinatorNotes,
+  note: CoordinatorStrictNote,
+): CoordinatorNotes => ({
+  ...notes,
+  strict: [note, ...notes.strict.filter(({ id }) => id !== note.id)].slice(0, MOST_STRICT),
 });
 
 /** The coordinator writes this decision before its answer goes out, so it says who was first. */
@@ -48,10 +81,48 @@ export function applyCoordinatorNotesChange(
 ): CoordinatorNotes {
   switch (change.type) {
     case "switch": {
-      const { reads = notes.reads, answers = notes.answers } = change;
-      return reads === notes.reads && answers === notes.answers
+      const { checking } = notes;
+      const { reads = notes.reads, answers = notes.answers, checks = checking.on } = change;
+      if (checks === checking.on) {
+        return reads === notes.reads && answers === notes.answers
+          ? notes
+          : { ...notes, reads, answers };
+      }
+      return {
+        ...notes,
+        reads,
+        answers,
+        // Work that ended while the checks were off stays as it is.
+        checking: { ...checking, on: checks, from: checks ? made.now : checking.from },
+        checks: notes.checks.filter((check) => !isOpenCheck(check)),
+      };
+    }
+    case "check-limit":
+      return change.perDay === notes.checking.perDay
         ? notes
-        : { ...notes, reads, answers };
+        : { ...notes, checking: { ...notes.checking, perDay: change.perDay } };
+    case "check-more":
+      return notes.checking.started.length === 0
+        ? notes
+        : {
+            ...notes,
+            checking: { ...notes.checking, started: [] },
+            checks: notes.checks.map((check) =>
+              check.state === "held" ? { ...check, state: "waiting" } : check,
+            ),
+          };
+    case "check-again":
+    case "check-accept": {
+      const check = notes.checks.find(({ threadId }) => threadId === change.threadId);
+      if (check === undefined || (check.state !== "stuck" && check.state !== "unsure")) {
+        return notes;
+      }
+      return withCheck(
+        notes,
+        change.type === "check-accept"
+          ? { ...check, state: "accepted" }
+          : { ...check, state: "waiting", checkerId: null, at: made.now },
+      );
     }
     case "rule-add": {
       const known = notes.rules.find(({ text }) => sameWords(text, change.text));

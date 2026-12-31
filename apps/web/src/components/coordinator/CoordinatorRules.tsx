@@ -1,5 +1,9 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
-import type { CoordinatorNotes, CoordinatorNotesChange } from "@t3tools/contracts/coordinatorNotes";
+import type {
+  CoordinatorNotes,
+  CoordinatorNotesChange,
+  CoordinatorStrictNote,
+} from "@t3tools/contracts/coordinatorNotes";
 import { HandIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -9,6 +13,7 @@ import { cn } from "../../lib/utils";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { BubbleSection } from "./coordinatorButtons";
@@ -55,6 +60,99 @@ function RuleSwitch(props: {
   );
 }
 
+const PER_DAY = [10, 30, 60, 100];
+
+function ChecksADay(props: {
+  readonly perDay: number;
+  readonly disabled: boolean;
+  readonly onChoose: (perDay: number) => void;
+}) {
+  const { perDay } = props;
+  const choices = [...new Set([...PER_DAY, perDay])].sort((a, b) => a - b);
+  return (
+    <li className="flex items-center gap-1.5 text-sm">
+      At most
+      <Select
+        value={String(perDay)}
+        disabled={props.disabled}
+        onValueChange={(value) => {
+          if (value !== null) props.onChoose(Number(value));
+        }}
+      >
+        <SelectTrigger size="xs" className="w-16 min-w-0" aria-label="Checks a day">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup alignItemWithTrigger={false}>
+          {choices.map((count) => (
+            <SelectItem key={count} value={String(count)}>
+              {count}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      checks a day
+    </li>
+  );
+}
+
+const NEWEST = 10;
+const WOULD: Record<CoordinatorStrictNote["would"], string> = {
+  allow: "It would allow this after an hour without you.",
+  rewrite: "It would send this back for a simpler command.",
+  ask: "It would leave this to you.",
+};
+const DID: Record<NonNullable<CoordinatorStrictNote["user"]>, string> = {
+  allowed: "You allowed it.",
+  refused: "You refused it.",
+};
+
+/** What the strict check would have done with the permissions, beside what the user did. */
+function StrictTrial({ strict }: { readonly strict: CoordinatorNotes["strict"] }) {
+  const [isOpen, setOpen] = useState(false);
+  const count = (would: CoordinatorStrictNote["would"]) =>
+    strict.filter((note) => note.would === would).length;
+  const mistakes = strict.filter(({ would, user }) => would === "allow" && user === "refused");
+  return (
+    <BubbleSection title="Trial: strict check of permissions">
+      <div className="flex flex-col gap-1.5 text-sm text-pretty text-muted-foreground">
+        {mistakes.length === 0 ? null : (
+          <p className="font-medium text-warning-foreground">
+            You refused {mistakes.length} that it would allow.
+          </p>
+        )}
+        <p>It only writes this down. It allows nothing.</p>
+        <p>
+          It saw {strict.length}. After an hour without you, it would allow {count("allow")}. It
+          would send {count("rewrite")} back for a simpler command, and leave {count("ask")} to you.
+        </p>
+        <div className="-ml-2">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={isOpen}
+            onClick={() => setOpen(!isOpen)}
+          >
+            {isOpen ? "Hide them" : `Show the newest ${Math.min(NEWEST, strict.length)}`}
+          </Button>
+        </div>
+        {isOpen ? (
+          <ul>
+            {strict.slice(0, NEWEST).map(({ id, what, would, why, user }) => (
+              <li key={id} className="border-t border-border/70 py-2 break-words first:border-t-0">
+                <p className="text-foreground">{what}</p>
+                <p className="text-xs">
+                  {WOULD[would]} {user === null ? "You have not answered yet." : DID[user]}
+                </p>
+                <p className="text-xs">{why}</p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </BubbleSection>
+  );
+}
+
 /** What the coordinator may do alone, and what the user told it. */
 export function CoordinatorRules(props: {
   readonly notes: CoordinatorNotes;
@@ -91,8 +189,23 @@ export function CoordinatorRules(props: {
             disabled={!mayEdit || !notes.reads}
             onSwitch={(answers) => void change({ type: "switch", answers })}
           />
+          <RuleSwitch
+            name="Check finished work"
+            means="A second agent tests the result and sends faults back, three rounds at most."
+            isOn={notes.checking.on}
+            disabled={!mayEdit}
+            onSwitch={(checks) => void change({ type: "switch", checks })}
+          />
+          {notes.checking.on ? (
+            <ChecksADay
+              perDay={notes.checking.perDay}
+              disabled={!mayEdit}
+              onChoose={(perDay) => void change({ type: "check-limit", perDay })}
+            />
+          ) : null}
         </ul>
       </BubbleSection>
+      {notes.strict.length === 0 ? null : <StrictTrial strict={notes.strict} />}
       <BubbleSection title="Always waits for you">
         <ul className="grid gap-1.5 text-sm text-foreground/85">
           {WAITS_FOR_YOU.map((what) => (

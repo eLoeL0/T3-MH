@@ -1,7 +1,8 @@
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import type { AgentChange, AgentChanges, AgentChangesEdit } from "@t3tools/contracts/agentChanges";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type * as Context from "effect/Context";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -22,6 +23,7 @@ import { AppAtomRegistryProvider } from "../../../rpc/atomRegistry";
 import { useEnvironmentScope } from "../../../state/session";
 import { makeThreadFixture } from "../../../test-fixtures";
 import { cancelLatestInboxSend } from "../../inbox/inboxSendHold";
+import { checkOfRun } from "../notes.testkit";
 import { ChangesTable } from "./Changes";
 import { applyChangesEdit } from "./changesModel";
 
@@ -86,6 +88,7 @@ function MaySend() {
 function Table(props: {
   readonly changes: ReadonlyArray<AgentChange>;
   readonly rows: ReadonlyArray<InboxRow>;
+  readonly checks?: ReadonlyArray<CoordinatorCheck>;
   readonly onEdit: (edit: AgentChangesEdit) => void;
 }) {
   const [list, setList] = useState<AgentChanges>({
@@ -98,6 +101,7 @@ function Table(props: {
       <MaySend />
       <ChangesTable
         list={list}
+        checks={props.checks ?? []}
         board={{
           environmentId: ENVIRONMENT_ID,
           rows: new Map(props.rows.map((entry) => [entry.key, entry])),
@@ -216,6 +220,37 @@ describe("the list of changes", () => {
     expect(context.onEdit.mock.calls).toEqual([
       [{ type: "order", ids: ["New menu", "Old bug"], target: "dev" }],
     ]);
+  });
+
+  it.each([1300, 390])("says what a checker saw, in a window of %i px", async (width) => {
+    await page.viewport(width, 800);
+    using context = setup("seen-a", "seen-b", "seen-c");
+    const check = (session: string, state: CoordinatorCheck["state"], more = {}) =>
+      checkOfRun({ id: session, runs: [{ id: RunId.make("run") }] }, state, more);
+    await using _screen = await render(
+      <Table
+        changes={[
+          change("seen-a", "New menu", "ready"),
+          change("seen-b", "Old bug", "ready"),
+          change("seen-c", "New page", "ready"),
+        ]}
+        rows={[row("seen-a"), row("seen-b"), row("seen-c")]}
+        checks={[
+          check("seen-a", "good", { summary: "All of it works.", proof: ["I opened the menu."] }),
+          check("seen-b", "faults", { faults: [{ what: "The bug is back", how: "" }] }),
+          check("seen-c", "unsure", { summary: "Nothing starts." }),
+        ]}
+        onEdit={context.onEdit}
+      />,
+    );
+    await expect.element(page.getByText("Checked", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("1 fault", { exact: true })).toBeVisible();
+    await userEvent.click(page.getByText("New menu"));
+    await expect.element(page.getByText("All of it works.")).toBeVisible();
+    await userEvent.click(button("How it was tested"));
+    await expect.element(page.getByText("I opened the menu.")).toBeVisible();
+    await userEvent.click(page.getByText("New page"));
+    await expect.element(page.getByText("Nothing starts.")).not.toBeInTheDocument();
   });
 
   it("turns the button off with a reason when the session takes no message", async () => {

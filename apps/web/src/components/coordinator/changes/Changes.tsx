@@ -6,6 +6,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { AgentChange, AgentChanges } from "@t3tools/contracts/agentChanges";
+import type { CoordinatorCheck } from "@t3tools/contracts/coordinatorNotes";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -13,6 +14,7 @@ import {
   ChevronRightIcon,
   LockIcon,
   LockOpenIcon,
+  ScanSearchIcon,
   ShieldIcon,
   TriangleAlertIcon,
 } from "lucide-react";
@@ -35,14 +37,18 @@ import { useAllInboxView } from "../../inbox/useInboxView";
 import { ProjectFavicon } from "../../ProjectFavicon";
 import { Button } from "../../ui/button";
 import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
+import { countFaults } from "../CheckResult";
 import { useCoordinatorUi } from "../coordinatorUi";
 import { useIsOnMap } from "../useCoordinatorMap";
+import { useCoordinatorNotes } from "../useCoordinatorNotes";
 import { ChangeDetails } from "./ChangeDetails";
 import { type ChangesBoard, PushButton, PushCell, rowOf, whyNoMessage } from "./changesButtons";
 import {
   type Cell,
   cellsOf,
+  type ChangeCheck,
   type ChangesLook,
+  checkOn,
   countWaiting,
   groupChanges,
   noteOf,
@@ -87,6 +93,27 @@ function CellView(props: {
       return (
         <span role="img" aria-label="Not yet" className="text-muted-foreground/50">
           –
+        </span>
+      );
+  }
+}
+
+function CheckLabel({ seen }: { readonly seen: ChangeCheck }) {
+  switch (seen.kind) {
+    case "checked":
+      return <There>Checked</There>;
+    case "checking":
+      return (
+        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <ScanSearchIcon aria-hidden className="size-4" />
+          Checking
+        </span>
+      );
+    case "faults":
+      return (
+        <span className="flex items-center gap-1.5 text-sm text-warning-foreground">
+          <TriangleAlertIcon aria-hidden className="size-4" />
+          {countFaults(seen.check.faults)}
         </span>
       );
   }
@@ -144,11 +171,12 @@ function ChangeRow(props: {
   readonly change: AgentChange;
   readonly look: ChangesLook;
   readonly board: ChangesBoard;
+  readonly seen: ChangeCheck | null;
   readonly room: Room;
   readonly isOpen: boolean;
   readonly onToggle: () => void;
 }) {
-  const { change, look, board, room, isOpen, onToggle } = props;
+  const { change, look, board, seen, room, isOpen, onToggle } = props;
   // Its pictures load when it opens for the first time, and it keeps what the user wrote.
   const [wasOpen, setWasOpen] = useState(isOpen);
   if (isOpen && !wasOpen) setWasOpen(true);
@@ -220,6 +248,7 @@ function ChangeRow(props: {
                   </Fragment>
                 ),
               )}
+              {seen === null ? null : <CheckLabel seen={seen} />}
             </div>
           ) : null}
         </td>
@@ -234,6 +263,7 @@ function ChangeRow(props: {
               ) : (
                 <span className="text-muted-foreground">Not tested</span>
               )}
+              {seen === null ? null : <CheckLabel seen={seen} />}
             </td>
             <td
               className={cn(TD, "border-t border-border/60 whitespace-nowrap")}
@@ -271,6 +301,7 @@ function ChangeRow(props: {
                 <ChangeDetails
                   change={change}
                   board={board}
+                  check={seen?.check ?? null}
                   madeBy={room === "wide" ? null : session}
                 />
               ) : null}
@@ -334,10 +365,13 @@ function Padlock(props: {
 export function ChangesTable(props: {
   readonly list: AgentChanges;
   readonly board: ChangesBoard;
+  /** The newest check of each session. */
+  readonly checks: ReadonlyArray<CoordinatorCheck>;
+  /** Work that ended before this was never checked. */
   /** In the order of the sidebar. */
   readonly projects: ReadonlyMap<ProjectId, string>;
 }) {
-  const { list, board, projects } = props;
+  const { list, board, checks, projects } = props;
   const isWide = useMediaQuery("xl");
   const hasColumns = useMediaQuery("lg");
   const room: Room = isWide ? "wide" : hasColumns ? "middle" : "narrow";
@@ -470,6 +504,7 @@ export function ChangesTable(props: {
                     change={change}
                     look={look}
                     board={board}
+                    seen={checkOn(change, checks)}
                     room={room}
                     isOpen={openId === change.id}
                     onToggle={() => setOpenId(openId === change.id ? null : change.id)}
@@ -505,6 +540,8 @@ const undoWithZ = (event: KeyboardEvent) => {
 
 export function Changes() {
   const { environmentId, list, mayEdit, edit } = useAgentChanges();
+  const { open } = useCoordinatorNotes();
+  const notes = open?.environmentId === environmentId ? open.notes : null;
   const view = useAllInboxView();
   const groups = useSidebarProjectGroups();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the key of this page while it is on the screen
@@ -526,6 +563,7 @@ export function Changes() {
     <div className="absolute inset-x-0 top-(--workspace-topbar-height) bottom-0 overflow-y-auto overscroll-contain [mask-image:linear-gradient(to_top,transparent,#000_20px)] [scrollbar-width:thin]">
       <ChangesTable
         list={list}
+        checks={notes?.checking.on ? notes.checks : []}
         board={{
           environmentId,
           rows: new Map(rows.map((row) => [row.key, row])),

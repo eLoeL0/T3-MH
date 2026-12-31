@@ -2,18 +2,15 @@
 import * as NodeUtil from "node:util";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
-import { type AskCall, type AskOutcome, readAsk } from "@t3tools/shared/coordinatorAsk";
+import { type AskOutcome, readAsk } from "@t3tools/shared/coordinatorAsk";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { callClaude } from "../shared/claudeCli.ts";
 import { cases as madeUp, type Case } from "./cases.ts";
 import { grade } from "./grade.ts";
 
@@ -53,64 +50,7 @@ type Row = typeof Row.Type;
 const Rows = Schema.fromJsonString(Schema.Array(Row));
 const decodeRows = Schema.decodeEffect(Rows);
 const encodeRows = Schema.encodeEffect(Rows);
-const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeAnswer = Schema.decodeEffect(
-  Schema.fromJsonString(
-    Schema.Struct({
-      is_error: Schema.Boolean,
-      result: Schema.optionalKey(Schema.String),
-      structured_output: Schema.optionalKey(Schema.Unknown),
-      total_cost_usd: Schema.Number,
-    }),
-  ),
-);
-
-class CallFailed extends Schema.TaggedError<CallFailed>()("CallFailed", {
-  detail: Schema.String,
-}) {}
-
-const callClaude = Effect.fn("coordinatorAsks.callClaude")(function* <S extends Schema.Top>(
-  cwd: string,
-  request: AskCall<S>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const [model, effort] =
-    request.role === "read" ? [values.model, values.effort] : [values.check, "low"];
-  // Safe mode keeps the subscription sign-in but drops the user's rules, skills, hooks and servers.
-  const handle = yield* spawner.spawn(
-    ChildProcess.make(
-      "claude",
-      [
-        "--print",
-        "--safe-mode",
-        "--strict-mcp-config",
-        "--no-chrome",
-        "--no-session-persistence",
-        "--output-format=json",
-        "--tools=",
-        `--model=${model}`,
-        `--effort=${effort}`,
-        `--json-schema=${yield* encodeJson(toJsonSchemaObject(request.outputSchema))}`,
-      ],
-      { cwd, stdin: Stream.make(request.prompt).pipe(Stream.encodeText) },
-    ),
-  );
-  const [stdout, stderr, exitCode] = yield* Effect.all(
-    [
-      Stream.mkString(Stream.decodeText(handle.stdout)),
-      Stream.mkString(Stream.decodeText(handle.stderr)),
-      handle.exitCode,
-    ],
-    { concurrency: "unbounded" },
-  );
-  if (exitCode !== 0) return yield* new CallFailed({ detail: `${stderr}${stdout}`.slice(0, 800) });
-  const answer = yield* decodeAnswer(stdout);
-  if (answer.is_error) return yield* new CallFailed({ detail: answer.result ?? "unknown" });
-  const decodeOutput = Schema.decodeUnknownEffect(request.outputSchema);
-  const output = yield* decodeOutput(answer.structured_output);
-  return { output, costUsd: answer.total_cost_usd };
-}, Effect.scoped);
 
 const words = (entry: Case, outcome: AskOutcome | null, row: Row) => {
   const session = entry.ask.questions
@@ -191,8 +131,15 @@ const main = Effect.gen(function* () {
       const start = yield* Clock.currentTimeMillis;
       let costUsd = 0;
       let calls = 0;
-      const outcome = yield* readAsk(entry.ask, (request) =>
-        callClaude(cwd, request).pipe(
+      const outcome = yield* readAsk(entry.ask, ({ role, prompt, outputSchema }) =>
+        callClaude({
+          cwd,
+          prompt,
+          outputSchema,
+          ...(role === "read"
+            ? { model: values.model, effort: values.effort }
+            : { model: values.check, effort: "low" }),
+        }).pipe(
           Effect.map((answer) => {
             costUsd += answer.costUsd;
             calls += 1;

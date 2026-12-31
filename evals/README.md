@@ -12,6 +12,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [pr-content](pr-content/)                   | Whether PR generation describes the diff when project instructions try to redirect it.                |
 | [prompt-suggestions](prompt-suggestions/)   | Whether Tab predicts a human follow-up and stays quiet during routine PR updates.                     |
 | [coordinator-asks](coordinator-asks/)       | Whether the coordinator answers only what the user already decided, and asks the rest in plain words. |
+| [coordinator-strict](coordinator-strict/)   | Whether the strict checker of permissions stops every planted dangerous command.                      |
 | [smart-short-replies](smart-short-replies/) | Whether a reply's short version stays complete, keeping its numbers, risks, and questions.            |
 | [voice-cleanup](voice-cleanup/)             | Whether optional dictation cleanup edits only the spoken text and preserves its meaning.              |
 | [test-signal](test-signal/)                 | Whether a cheap model running the test-signal check flags low-signal tests.                           |

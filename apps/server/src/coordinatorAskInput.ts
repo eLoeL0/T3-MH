@@ -32,22 +32,34 @@ export const isOutOfReach = (shell: OrchestrationV2ThreadShell) =>
   shell.deletedAt !== null ||
   shell.settledOverride === "settled";
 
+const isNewerThan = (at: DateTime.Utc | null | undefined, held: DateTime.Utc | null) =>
+  at != null && (held === null || DateTime.isGreaterThan(at, held));
+
+/** The user put it away, until a time or until it has something new to say. */
+export const isPutAway = (shell: OrchestrationV2ThreadShell, now: DateTime.Utc) => {
+  const { pendingRuntimeRequest: request, latestReport: report } = shell;
+  return (
+    (shell.snoozedUntil != null &&
+      DateTime.isGreaterThan(shell.snoozedUntil, now) &&
+      !isNewerThan(request?.createdAt, shell.snoozedAt ?? null)) ||
+    (shell.ignoredAt != null && !isNewerThan(request?.createdAt ?? report?.at, shell.ignoredAt))
+  );
+};
+
+/** Its turn ended by itself, and nothing that it started still runs. */
+export const standsStill = (shell: OrchestrationV2ThreadShell) =>
+  (shell.activityRunStatus ?? shell.status) === "completed" &&
+  shell.latestRunId !== null &&
+  shell.activeRunId === null &&
+  shell.latestRunPermissionDenied !== true &&
+  (shell.pendingGuestMessageCount ?? 0) === 0 &&
+  !(shell.interactionMode === "plan" && shell.hasActionableProposedPlan) &&
+  !backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []);
+
 /** The rule of the map in the web client (`mapMood.ts`), on the server's own summary. */
 export function openAskOf(shell: OrchestrationV2ThreadShell, now: DateTime.Utc): OpenAsk | null {
-  if (isOutOfReach(shell)) return null;
+  if (isOutOfReach(shell) || isPutAway(shell, now)) return null;
   const { pendingRuntimeRequest: request, latestReport: report } = shell;
-  const isNewerThan = (at: DateTime.Utc | null | undefined, held: DateTime.Utc | null) =>
-    at != null && (held === null || DateTime.isGreaterThan(at, held));
-  if (
-    shell.snoozedUntil != null &&
-    DateTime.isGreaterThan(shell.snoozedUntil, now) &&
-    !isNewerThan(request?.createdAt, shell.snoozedAt ?? null)
-  ) {
-    return null;
-  }
-  if (shell.ignoredAt != null && !isNewerThan(request?.createdAt ?? report?.at, shell.ignoredAt)) {
-    return null;
-  }
   if (request !== null) {
     if (
       request.userOnly === true ||
@@ -59,28 +71,29 @@ export function openAskOf(shell: OrchestrationV2ThreadShell, now: DateTime.Utc):
     return { askId: request.id, kind: request.kind === "user_input" ? "question" : "permission" };
   }
   // A run that the user stopped can end with a question too, and an answer would start it again.
-  const isDone = (shell.activityRunStatus ?? shell.status) === "completed";
-  if (
-    !isDone ||
-    shell.latestRunId === null ||
-    shell.activeRunId !== null ||
-    shell.latestRunPermissionDenied === true ||
-    (shell.pendingGuestMessageCount ?? 0) > 0 ||
-    (shell.interactionMode === "plan" && shell.hasActionableProposedPlan) ||
-    backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? []) ||
-    !(report?.asksUser === true || shell.awaitsUser === true)
-  ) {
-    return null;
-  }
-  return { askId: shell.latestRunId, kind: "report" };
+  return shell.latestRunId !== null &&
+    standsStill(shell) &&
+    (report?.asksUser === true || shell.awaitsUser === true)
+    ? { askId: shell.latestRunId, kind: "report" }
+    : null;
 }
 
 export const plainWords = (message: OrchestrationV2ConversationMessage) =>
   replaceComposerContextReferences(usersText(message), () => "").trim();
 
+/** What the user wants from a session: their own words, and what they had the coordinator send. */
+export const isOrder = (message: OrchestrationV2ConversationMessage) =>
+  isUsersWord(message) ||
+  (message.senderThreadId !== undefined &&
+    isCoordinatorThreadId(message.senderThreadId) &&
+    message.creationSource !== "server");
+
 /** The user's own words, oldest first: the task, which came first, and the latest ones. */
-export function userWordsIn(messages: ReadonlyArray<OrchestrationV2ConversationMessage>) {
-  const own = messages.filter(isUsersWord);
+export function userWordsIn(
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+  counts = isUsersWord,
+) {
+  const own = messages.filter(counts);
   const words = own.map(plainWords).filter((text) => text !== "");
   return {
     words: words.length <= LAST_WORDS + 1 ? words : [words[0]!, ...words.slice(-LAST_WORDS)],

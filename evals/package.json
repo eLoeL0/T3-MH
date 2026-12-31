@@ -10,6 +10,7 @@
     "thread-search": "node thread-search/run.ts",
     "thread-titles": "node --env-file-if-exists=../.env thread-titles/run.ts",
     "coordinator-asks": "node coordinator-asks/run.ts",
+    "coordinator-strict": "node coordinator-strict/run.ts",
     "pr-content": "node --env-file-if-exists=../.env pr-content/run.ts",
     "prompt-suggestions": "node prompt-suggestions/run.ts",
     "smart-short-replies": "node smart-short-replies/run.ts",
