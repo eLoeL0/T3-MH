@@ -690,6 +690,25 @@ it.effect("asks the user when the session holds no word of them", () =>
   ),
 );
 
+const DONE = REPORT.replace(/^\*\*\w+:/, "**Done:");
+it.effect.each([
+  { name: "finished work with the checker on", text: DONE, checks: true, says: true },
+  { name: "finished work with the checker off", text: DONE, checks: false, says: false },
+  { name: "work that stopped with a question", text: REPORT, checks: true, says: false },
+])("the reader hears of the test beside the question: $name", ({ text, checks, says }) =>
+  withDesk({ read: succeed(reading()) }, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION);
+      yield* desk.says(TASK, 30);
+      yield* desk.ends(text, 2);
+      yield* desk.notes.change({ type: "switch", checks });
+      yield* desk.looked();
+      const { prompt } = desk.calls.find(({ kind }) => kind === "read")!;
+      assert.equal(prompt.includes("a test of the changed code"), says);
+    }),
+  ),
+);
+
 const held = { settledOverride: null, settledAt: null } as const;
 it.effect.each<{
   readonly name: string;

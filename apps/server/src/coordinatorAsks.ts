@@ -23,6 +23,7 @@ import {
   readAsk,
   type SessionAsk,
 } from "@t3tools/shared/coordinatorAsk";
+import { isFinished } from "@t3tools/shared/coordinatorCheck";
 import {
   answeredByCoordinator,
   withAsk,
@@ -263,6 +264,7 @@ export const make = Effect.fn("CoordinatorAsks.make")(function* (options: Coordi
         open.kind !== "permission" &&
         words.length > 0 &&
         inARow < ANSWERS_IN_A_ROW,
+      isChecked: notes.checking.on && open.kind === "report" && isFinished(asked.message),
     } satisfies SessionAsk;
   });
 

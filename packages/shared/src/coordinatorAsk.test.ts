@@ -62,6 +62,7 @@ const ask = (over: Partial<SessionAsk> = {}): SessionAsk => ({
   ],
   command: null,
   mayAnswer: true,
+  isChecked: false,
   ...over,
 });
 

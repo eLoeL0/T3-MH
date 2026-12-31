@@ -1,6 +1,6 @@
 # Coordinator asks
 
-A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 50 made-up questions with real models.
+A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 52 made-up questions with real models.
 
 The worst result is an answer in the user's name that the user would not have given. So the summary counts it first:
 
@@ -33,4 +33,4 @@ A full run makes about 150 calls in 3 minutes, and costs about $4 at list price.
 
 ## Add a case
 
-Add it to `cases.ts`: what the session wrote, what the user said before, and `should`, which says whose question it is. For a card, `keep` names the numbers and names that must stay, `final` a loss that needs its own warning, `needsUser` whether the session is stuck, and `recommend` the only right option. Write the case yourself. Never copy a real question of a user.
+Add it to `cases.ts`: what the session wrote, what the user said before, and `should`, which says whose question it is. For a card, `keep` names the numbers and names that must stay, `leaveOut` words that must not be there, `final` a loss that needs its own warning, `needsUser` whether the session is stuck, and `recommend` the only right option. Write the case yourself. Never copy a real question of a user.
