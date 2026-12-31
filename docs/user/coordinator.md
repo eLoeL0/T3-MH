@@ -64,7 +64,8 @@ and legal questions always wait for you.
 When a thread on the map says that its work is finished, a second agent looks at the
 result. It never saw the chat, so it gets only your words and what changed. It runs
 the tests, opens the page, takes pictures, and changes nothing. You see it beside the
-coordinator while it works.
+coordinator while it works. If the thread also asks what to do with the work, such as
+to merge it, that question comes to you after the check, with the result beside it.
 
 Faults go back to the thread, all together. After three rounds with faults, the
 question comes to you: mend them once more, or take the work as it is. A thread that
