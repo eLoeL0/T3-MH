@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 import {
   formatComposerContextReference,
   replaceComposerContextReferences,
+  stripAttachmentOnlyBootstrapPrompt,
 } from "./composerContextReferences.ts";
 
 /** One session on the user's map, as the coordinator reads it. */
@@ -42,7 +43,7 @@ What to do with a message:
 1. Find its session. If "answerTo" is there, the message is the answer to that session and to the question in it. Otherwise pick the session from "sessions" by project and topic. If two or more fit, ask which one in one short line, and stop.
 2. If you need facts that are not here, read the session with t3_thread_read. Never guess.
 3. Write the message for the session. The session knows its own work, but not this chat. Keep each decision, limit, name, number, link and command of the user exactly. Make unclear words clear, and put a list of wishes in order. Add no wish, no scope and no opinion of your own. If the user's words are already clear, send them as they are.
-4. Send it once with t3_thread_send. If the session waits with an open question form, answer that with t3_pending_request instead (list, read, respond).
+4. Send it once with t3_thread_send. If the session waits with an open question form, answer that with t3_pending_request instead (list, read, respond). The user's pictures go along by themselves with t3_thread_send and t3_thread_launch, so never describe them or ask for them again. An answer form cannot carry them: after such an answer, also send the session one short line with t3_thread_send.
 5. End your turn. Do not wait for the session and do not check on it.
 
 New work that no session covers: start one session with t3_thread_launch in the right project, in a worktree of its own, with a clear prompt: the goal, what must not change, and how to prove that it works. If the project is not clear, ask.
@@ -67,12 +68,9 @@ export function coordinatorBriefMessage(input: {
   readonly sessions: ReadonlyArray<CoordinatorSession>;
   /** The session that the words are an answer to. */
   readonly about?: CoordinatorSubject | undefined;
-}): {
-  readonly text: string;
-  readonly context: OrchestrationMessageContext & {
-    readonly records: ReadonlyArray<UnknownContextRecord>;
-  };
-} {
+  /** What the user's box added, such as the names of pictures. */
+  readonly context?: OrchestrationMessageContext | null | undefined;
+}): { readonly text: string; readonly context: OrchestrationMessageContext } {
   const { about } = input;
   const record: UnknownContextRecord = {
     version: 1,
@@ -92,7 +90,10 @@ export function coordinatorBriefMessage(input: {
     contextId: BRIEF_ID,
     label: BRIEF_LABEL,
   });
-  return { text: `${input.text}\n\n${reference}`, context: { version: 1, records: [record] } };
+  return {
+    text: `${input.text}\n\n${reference}`,
+    context: { version: 1, records: [record, ...(input.context?.records ?? [])] },
+  };
 }
 
 const isBrief = Schema.is(
@@ -107,10 +108,11 @@ export function readCoordinatorMessage(message: {
   readonly text: string;
   readonly context?: OrchestrationMessageContext | null | undefined;
 }): { readonly text: string; readonly about: CoordinatorSubject | null } {
+  const text = replaceComposerContextReferences(message.text, (reference) =>
+    reference.kind === BRIEF_KIND || reference.kind === "image" ? "" : reference.source,
+  );
   return {
-    text: replaceComposerContextReferences(message.text, (reference) =>
-      reference.kind === BRIEF_KIND ? "" : reference.source,
-    ).trim(),
+    text: stripAttachmentOnlyBootstrapPrompt(text.replace(/ {2,}/g, " ").trim()),
     about: message.context?.records.find(isBrief)?.payload.answerTo ?? null,
   };
 }

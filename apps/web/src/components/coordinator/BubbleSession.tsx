@@ -1,26 +1,15 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
 import { effectiveIgnored, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import {
-  ArrowLeftIcon,
-  BellRingIcon,
-  BotIcon,
-  CheckIcon,
-  ClockIcon,
-  UnplugIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, BellRingIcon, BotIcon, CheckIcon, UnplugIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
-import { useMarkThreadVisited, useThreadActions } from "../../hooks/useThreadActions";
+import { useMarkThreadVisited } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
 import { PROJECT_ICON_COLORS } from "../../projectIconColors";
 import { findLatestTaskList } from "../../session-logic";
@@ -29,7 +18,6 @@ import { useProject, useThreadStructureValue } from "../../state/entities";
 import { useThreadColorStore } from "../../threadColorStore";
 import { unlockNotificationAudio } from "../../threadNotifications";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
@@ -38,7 +26,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { BubbleBody } from "./BubbleBody";
 import { SessionChanges } from "./changes/SessionChanges";
-import { BubbleSection, reportFailure, SiteList, SnoozeButton } from "./coordinatorButtons";
+import { BubbleSection, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
@@ -198,31 +186,6 @@ function MessageBox(props: {
   );
 }
 
-/** The status line above already says until when it sleeps. */
-function Asleep({ session }: { readonly session: MapSession }) {
-  const { ref, wakeMessage } = session;
-  const m = useMessages();
-  const { unsnoozeThread } = useThreadActions();
-  const wake = async () => {
-    const result = await unsnoozeThread(ref);
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    reportFailure("Failed to wake thread", squashAtomCommandFailure(result), m);
-  };
-  return (
-    <>
-      <Button size="xs" variant="ghost-muted" onClick={() => void wake()}>
-        <ClockIcon />
-        Wake now
-      </Button>
-      {wakeMessage === null ? null : (
-        <div className="order-last w-full">
-          <ComposerArmedAlarm threadRef={ref} />
-        </div>
-      )}
-    </>
-  );
-}
-
 function Bell({ threadKey }: { readonly threadKey: string }) {
   const isArmed = useSessionAlarmStore((store) => store.armed.includes(threadKey));
   return (
@@ -257,7 +220,7 @@ export function BubbleSession(props: {
   const [snoozing, setSnoozing] = useState(false);
   const isIgnored = session.row.tab === "later" && effectiveIgnored(thread);
   const card = useInboxCardModel(session.row, {
-    // A session that sleeps, or that comes back from Ignored, shows its new state here.
+    // A session that comes back from Ignored shows its new state here.
     onActed: (outcome) => {
       if (outcome === "done" && !isIgnored) useCoordinatorUi.setState({ open: null });
     },
@@ -370,9 +333,7 @@ export function BubbleSession(props: {
               </Button>
             ) : (
               <>
-                {session.wakesAt !== null ? (
-                  <Asleep session={session} />
-                ) : card ? (
+                {card ? (
                   <SnoozeButton
                     label="Snooze"
                     environmentId={ref.environmentId}

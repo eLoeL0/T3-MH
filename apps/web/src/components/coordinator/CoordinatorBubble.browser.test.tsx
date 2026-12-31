@@ -16,6 +16,7 @@ import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -41,8 +42,9 @@ import { makeThreadFixture } from "../../test-fixtures";
 import { cancelLatestInboxSend, useHeldInboxKeys } from "../inbox/inboxSendHold";
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
-import { useCoordinatorUi } from "./coordinatorUi";
+import { setDraft, useCoordinatorUi } from "./coordinatorUi";
 import { type MapMood, type MapSession, nextQuestion } from "./mapModel";
+import { serveUploads, uploadedPicture } from "./pictures.testkit";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
 vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
@@ -133,8 +135,6 @@ function session(fake: FakeThread, mood: MapMood = "ask"): MapSession {
     permission: isAsking && permission,
     label: isAsking ? "Needs you" : "Working",
     since: null,
-    wakesAt: null,
-    wakeMessage: null,
     woke: false,
     progress: null,
     summary: "",
@@ -543,6 +543,8 @@ describe("the message box of a session", () => {
   });
 });
 
+class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
+
 describe("words that go to the coordinator", () => {
   const coordinator = threadWithHistory("coordinator-1", 1);
   const field = () => page.getByRole("textbox", { name: "Answer in your own words" });
@@ -602,7 +604,7 @@ describe("words that go to the coordinator", () => {
     await expect.element(field()).toHaveTextContent("");
   });
 
-  it("starts the coordinator with the first words", async () => {
+  it("starts the coordinator with the first words, which come back when it did not start", async () => {
     const thread = asking("coord-b", "Rent a server?");
     using _environment = installFakeEnvironment([thread], {
       ...withMap,
@@ -617,7 +619,7 @@ describe("words that go to the coordinator", () => {
       ORCHESTRATION_V2_WS_METHODS.launchThread,
       (input: OrchestrationV2ThreadLaunchInput) => {
         launched.push(input);
-        return Effect.never;
+        return Effect.fail(new LaunchRefused());
       },
     );
     await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
@@ -633,6 +635,9 @@ describe("words that go to the coordinator", () => {
       modelSelection: { instanceId: "claudeAgent" },
       initialMessage: { text: expect.stringMatching(/^Use the blue one\n/) },
     });
+    await expect
+      .element(page.getByRole("textbox", { name: "Message this session" }))
+      .toHaveTextContent("Use the blue one");
     expect(messages()).toEqual([]);
   });
 
@@ -654,6 +659,55 @@ describe("words that go to the coordinator", () => {
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     await vi.waitFor(() => expect(sentTexts()).toEqual(["Push it to dev", "Use the blue one"]));
     expect(messages()).toMatchObject([{ threadId: "coord-c" }, { threadId: "coord-c" }]);
+  });
+
+  it("goes to the coordinator with its pictures", async () => {
+    const thread = asking("coord-e", "Rent a server?");
+    using _environment = installFakeEnvironment([thread, coordinator], withMap);
+    using _uploads = serveUploads();
+    using _clock = setup(thread);
+    setDraft(keyOf(thread), { text: "Like this", images: [uploadedPicture("shot")] });
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    using _timers = fakeTimers();
+    await userEvent.click(page.getByRole("textbox", { name: "Message this session" }));
+    await userEvent.keyboard("{Enter}");
+    // The words leave the box once the server confirmed the picture.
+    await expect
+      .element(page.getByRole("button", { name: "Remove shot.png" }))
+      .not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(messages()).toHaveLength(1));
+    expect(messages()).toMatchObject([
+      {
+        threadId: "coordinator-1",
+        text: expect.stringMatching(/^Like this\n/),
+        attachments: [{ type: "image", id: "upload-shot", name: "shot.png" }],
+        context: {
+          records: [{ kind: "coordinator-brief" }, { kind: "image", attachmentId: "upload-shot" }],
+        },
+      },
+    ]);
+  });
+
+  it.each([1200, 390])("has all its buttons in one row in a window of %i px", async (width) => {
+    await page.viewport(width, 800);
+    const thread = asking("coord-f", "Rent a server?");
+    using _environment = installFakeEnvironment([thread, coordinator], withMap);
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(target("Coordinator")).toBeVisible();
+    const centers = [
+      page.getByRole("button", { name: "Attach files" }),
+      target("Coordinator"),
+      target("Direct"),
+      page.getByRole("button", { name: "Set alarm" }),
+      page.getByRole("button", { name: /^Send/ }),
+    ].map((button) => {
+      const { top, bottom } = button.element().getBoundingClientRect();
+      return (top + bottom) / 2;
+    });
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(3);
   });
 
   it("can ask the coordinator about a permission, which takes no direct message", async () => {
@@ -795,27 +849,6 @@ describe("snooze and alarm", () => {
       ]),
     );
     await expect.element(box).toHaveTextContent("");
-  });
-
-  it("wakes a sleeping session, and says so when it did not work", async () => {
-    const thread = asking("wake-a", "Rent a server?");
-    using _environment = installFakeEnvironment([thread]);
-    using _clock = setup(thread);
-    useCoordinatorUi.setState({ about: true });
-    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
-    const asleep: MapSession = {
-      ...session(thread, "idle"),
-      label: "Snoozed",
-      wakesAt: INDEFINITE_SNOOZE_UNTIL,
-    };
-    await using _screen = await render(<Map sessions={[asleep]} />);
-    await expect.element(page.getByRole("button", { name: "Snooze" })).not.toBeInTheDocument();
-    await userEvent.click(page.getByRole("button", { name: "Wake now" }));
-    await vi.waitFor(() => expect(commandsOf("thread.unsnooze")).toHaveLength(1));
-    await rejectPendingCommand("The server is busy");
-    await vi.waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" })),
-    );
   });
 
   it("marks a woken session as seen when it opens", async () => {

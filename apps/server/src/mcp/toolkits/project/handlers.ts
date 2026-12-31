@@ -21,6 +21,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as CoordinatorMap from "../../../coordinatorMap.ts";
+import * as CoordinatorPictures from "../../../coordinatorPictures.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -590,6 +591,17 @@ const launchesThread = McpToolAccess.startsThreads(
         });
       }
       const launchedFrom = McpInvocationContext.callerThread(scope);
+      const pictures = yield* CoordinatorPictures.picturesFromUser({
+        senderId: caller?.id,
+        targetId: threadId,
+        messageId,
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorPictureError"
+            ? new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message })
+            : unavailable(),
+        ),
+      );
       const result = yield* ThreadMessageIntake.launchThread({
         commandId,
         threadId,
@@ -616,7 +628,7 @@ const launchesThread = McpToolAccess.startsThreads(
                   ? { linkedSender: scope.client.senderThread }
                   : {}),
                 text: input.message ?? "",
-                attachments,
+                attachments: [...attachments, ...pictures],
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
               },
             }),

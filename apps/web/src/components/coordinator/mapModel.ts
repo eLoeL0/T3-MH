@@ -5,11 +5,7 @@ import {
   resolveThreadWorkingStartedAt,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import {
-  effectiveIgnored,
-  effectiveSnoozed,
-  threadWokeAt,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorMap } from "@t3tools/contracts/coordinatorMap";
@@ -53,10 +49,6 @@ export interface MapSession {
   readonly label: string;
   /** Start of the run while it works, when the question came, or when the run ended. */
   readonly since: string | null;
-  /** While it sleeps: when it wakes. */
-  readonly wakesAt: string | null;
-  /** While it sleeps: the message that its alarm sends then. */
-  readonly wakeMessage: string | null;
   /** Its time has come, and the user has not looked at it since. */
   readonly woke: boolean;
   readonly progress: {
@@ -176,9 +168,7 @@ function moodOf(row: InboxRow): Mood {
   if (isWaitingRow(row)) {
     return { mood: "ask", label: row.reason === "approval" ? "Permission" : "Needs you" };
   }
-  if (row.tab === "later") {
-    return { mood: "idle", label: effectiveIgnored(row.thread) ? "Ignored" : "Snoozed" };
-  }
+  if (row.tab === "later") return { mood: "idle", label: "Ignored" };
   if (row.activity === "queued") return { mood: "idle", label: "Queued" };
   if (row.activity === "waiting") return { mood: "waiting", label: "Waiting" };
   if (row.activity !== null) return { mood: "working", label: "Working" };
@@ -189,21 +179,13 @@ function moodOf(row: InboxRow): Mood {
   return { mood: "done", label: "Done" };
 }
 
-function snoozeOf(
-  thread: EnvironmentThreadShell,
-  nowMs: number,
-  lastVisitedAt: string | undefined,
-): Pick<MapSession, "wakesAt" | "wakeMessage" | "woke"> {
-  const now = new Date(nowMs).toISOString();
-  if (effectiveSnoozed(thread, { now })) {
-    const { snoozedUntil, snoozeWakeMessage } = thread;
-    return { wakesAt: snoozedUntil ?? null, wakeMessage: snoozeWakeMessage ?? null, woke: false };
-  }
+/** Its time has come, and the user has not looked at it since. */
+function hasWoken(thread: EnvironmentThreadShell, now: string, lastVisitedAt: string | undefined) {
   const wokeAt = threadWokeAt(thread, { now });
-  const isSeen =
-    wokeAt === null ||
-    (lastVisitedAt !== undefined && Date.parse(lastVisitedAt) >= Date.parse(wokeAt));
-  return { wakesAt: null, wakeMessage: null, woke: !isSeen };
+  return (
+    wokeAt !== null &&
+    (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt))
+  );
 }
 
 /** When the question of a session came. A request of a sub-agent shows on its session too. */
@@ -260,6 +242,7 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
   const members = [...input.map.members].sort(
     (a, b) => Date.parse(a.addedAt) - Date.parse(b.addedAt) || byKey(a, b),
   );
+  const now = new Date(input.now).toISOString();
   const sessions: MapSession[] = [];
   for (const { key } of members) {
     const thread = input.threads.get(key);
@@ -276,9 +259,10 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       : known
         ? moodOf(known)
         : { mood: "idle", label: "Not started" };
-    const snooze = snoozeOf(thread, input.now, input.lastVisitedAt(key, thread));
+    // It keeps its place on the map, and comes back when it wakes or asks.
+    if (!held && mood !== "ask" && effectiveSnoozed(thread, { now })) continue;
     // A question or a new run says more than the wake before it.
-    const woke = snooze.woke && mood === "done";
+    const woke = mood === "done" && hasWoken(thread, now, input.lastVisitedAt(key, thread));
     const below = descendantsOf(key, childrenByParent);
     const runStart = runStartOf(thread);
     const runStartMs = Date.parse(runStart ?? "");
@@ -292,7 +276,6 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       mood,
       permission: !held && row.reason === "approval",
       label: woke ? "Woke" : label,
-      ...snooze,
       woke,
       since:
         mood === "working" || mood === "waiting"

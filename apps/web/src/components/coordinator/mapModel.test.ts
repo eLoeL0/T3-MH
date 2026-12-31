@@ -183,7 +183,7 @@ describe("which sessions are on the map", () => {
 describe("snooze and alarm", () => {
   const asleep = { snoozedAt: at("11:00"), snoozedUntil: at("18:00") };
   const awake = { snoozedAt: at("10:45"), snoozedUntil: at("11:30") };
-  const nothing = { wakesAt: null, wakeMessage: null, woke: false };
+  const nothing = { woke: false };
 
   it.each<
     [
@@ -193,19 +193,6 @@ describe("snooze and alarm", () => {
       Partial<MapSession>,
     ]
   >([
-    ["a snoozed one", asleep, {}, { ...nothing, label: "Snoozed", wakesAt: clock("18:00") }],
-    [
-      "one with an alarm that sends a message",
-      { ...asleep, snoozeWakeMessage: "Go on" },
-      {},
-      { label: "Snoozed", wakesAt: clock("18:00"), wakeMessage: "Go on" },
-    ],
-    [
-      "one that still works while its alarm waits",
-      { ...running, ...asleep, snoozeWakeMessage: "Go on" },
-      { statuses: { main: "working" } },
-      { mood: "working", label: "Working", wakesAt: clock("18:00"), wakeMessage: "Go on" },
-    ],
     [
       "a snoozed one that asks before its time",
       { ...asleep, ...running, pendingRuntimeRequest: request("command", "11:10") },
@@ -228,6 +215,16 @@ describe("snooze and alarm", () => {
     ["one that was never snoozed", {}, {}, nothing],
   ])("%s", (_, source, options, expected) => {
     expect(build([shell("main", source)], options)[0]).toMatchObject(expected);
+  });
+
+  it.each<[string, Partial<OrchestrationV2ThreadShell>, InboxThreadStatus?]>([
+    ["is done", {}],
+    ["still works", running, "working"],
+    ["asked before the user snoozed it", { latestReport: report({ asksUser: true }) }],
+  ])("takes a snoozed one that %s off the map until it wakes", (_, source, status) => {
+    const options = status ? { statuses: { main: status } } : {};
+    expect(build([shell("main", { ...source, ...asleep })], options)).toEqual([]);
+    expect(build([shell("main", { ...source, ...awake })], options)).toHaveLength(1);
   });
 });
 
@@ -287,12 +284,6 @@ describe("mood, label and time", () => {
       { mood: "working", label: "Working", since: clock("10:00") },
     ],
     ["waiting", {}, "waiting", { mood: "waiting", label: "Waiting", since: clock("10:00") }],
-    [
-      "snoozed",
-      { snoozedAt: at("11:00"), snoozedUntil: at("18:00") },
-      null,
-      { mood: "idle", label: "Snoozed", since: null },
-    ],
     [
       "queued",
       {

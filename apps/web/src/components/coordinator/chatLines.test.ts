@@ -6,10 +6,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { chatLines } from "./chatLines";
 
 const item = (id: string, value: object) => ({ id, ...value }) as OrchestrationV2TurnItem;
-const said = (id: string, text: string, title?: string) =>
-  item(id, {
+const picture = { type: "image", id: "picture" };
+const said = (id: string, text: string, title?: string, attachments: object[] = []) =>
+  item(`item-${id}`, {
     type: "user_message",
+    messageId: id,
     createdBy: "user",
+    attachments,
     ...coordinatorBriefMessage({
       text,
       sessions: [],
@@ -28,12 +31,12 @@ describe("the chat with the coordinator", () => {
         answered("2", "I look at the session."),
         item("3", { type: "command_execution" }),
         answered("4", "I told Shop server to rent it."),
-        said("5", "Fix the PDF button"),
+        said("5", "Fix the PDF button", undefined, [picture, { type: "file", id: "notes" }]),
       ]),
     ).toEqual([
-      { id: "1", mine: true, text: "Rent it", to: "Shop server" },
-      { id: "4", mine: false, text: "I told Shop server to rent it.", to: null },
-      { id: "5", mine: true, text: "Fix the PDF button", to: null },
+      { id: "1", mine: true, text: "Rent it", to: "Shop server", pictures: [] },
+      { id: "4", mine: false, text: "I told Shop server to rent it.", to: null, pictures: [] },
+      { id: "5", mine: true, text: "Fix the PDF button", to: null, pictures: [picture] },
     ]);
   });
 

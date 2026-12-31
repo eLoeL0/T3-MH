@@ -366,39 +366,24 @@ describe("CoordinatorMap", () => {
     expect(card("b")?.textContent).toContain("Session b");
   });
 
-  it("says which sessions sleep, until when, and which one just woke", async () => {
+  it("hides the sessions that sleep, and says which one just woke", async () => {
     using _timers = fakeTimers({ now: Date.parse("2026-12-30T12:00:00.000Z") });
     const asleep = { snoozedAt: at("11:00"), snoozedUntil: at("14:00") };
     const { screen } = await setup({
       threads: [
         shell("a", asleep),
-        shell("b", { ...asleep, snoozeWakeMessage: "Go on" }),
+        shell("b", asleep),
         shell("c", { ...asleep, snoozeWakeMessage: "Go on" }),
         shell("d", { snoozedAt: at("10:45"), snoozedUntil: at("11:30") }),
-        shell("e", { ...asleep, snoozedUntil: at("15:00") }),
       ],
-      members: ["a", "b", "c", "d", "e"],
-      statuses: { c: "input", e: "working" },
+      members: ["a", "b", "c", "d"],
+      statuses: { b: "working", c: "input" },
     });
     await using _screen = screen;
-    const hasMessage = (id: string) =>
-      card(id)!.querySelector('[aria-label="Sends a message when it wakes"]') !== null;
-    const opacity = (id: string) =>
-      Number(getComputedStyle(near(id).parentElement!).getPropertyValue("opacity"));
-    expect(near("a").textContent).toContain("Snoozed2h");
-    expect(hasMessage("a")).toBe(false);
-    expect(near("b").textContent).toContain("Snoozed2h");
-    expect(hasMessage("b")).toBe(true);
-    // A question says more than the sleep.
+    expect(card("a")).toBeNull();
+    expect(card("b")).toBeNull();
     expect(near("c").textContent).toContain("Needs you");
-    expect(near("c").textContent).not.toContain("Snoozed");
-    expect(hasMessage("c")).toBe(true);
     expect(near("d").textContent).toMatch(/Woke$/);
-    // Its run goes on, so the card says both.
-    expect(near("e").textContent).toMatch(/Working.*3h$/);
-    expect(near("e").querySelector('[aria-label="Snoozed"]')).not.toBeNull();
-    expect(opacity("a")).toBeLessThan(1);
-    expect(opacity("d")).toBe(1);
   });
 
   it("stops a ringing bell without opening the box", async () => {

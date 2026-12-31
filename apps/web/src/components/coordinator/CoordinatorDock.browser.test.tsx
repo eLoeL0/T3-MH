@@ -24,6 +24,7 @@ import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
 import { CoordinatorDock } from "./CoordinatorDock";
 import { useCoordinatorUi } from "./coordinatorUi";
+import { pictureFile, serveUploads, uploadedPicture } from "./pictures.testkit";
 
 // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the socket is the only fake layer, as in the app tests
 vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
@@ -55,6 +56,7 @@ function setup(
     notes: {},
     chat: false,
     chatText: "",
+    chatImages: [],
     chatSends: null,
     model: null,
   });
@@ -122,6 +124,50 @@ describe("the box for the coordinator", () => {
     await rejectPendingCommand("The session is gone");
     await expect.element(box()).toHaveValue("Fix the login page\n\nAnd be quick");
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("takes a pasted picture, which can go again", async () => {
+    using _environment = setup(coordinator);
+    await using _screen = await render(<Page />);
+    await userEvent.click(box());
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(pictureFile("shot.png"));
+    await act(() =>
+      box()
+        .element()
+        .dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        ),
+    );
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    // The words wait for the upload, so the picture is never lost.
+    await expect.element(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.click(page.getByRole("button", { name: "Remove shot.png" }));
+    await expect.element(page.getByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+  });
+
+  it("sends a picture without words, and gives it back when it did not arrive", async () => {
+    using _environment = setup(coordinator, {});
+    using _uploads = serveUploads();
+    using _toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    useCoordinatorUi.setState({ chatImages: [uploadedPicture("shot")] });
+    await using _screen = await render(<Page />);
+    await userEvent.click(box());
+    await userEvent.keyboard("{Enter}");
+    await expect.element(chat().getByRole("img", { name: "shot.png" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove shot.png" }))
+      .not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(commandsOf("message.dispatch")).toMatchObject([
+        {
+          attachments: [{ id: "upload-shot" }],
+          context: { records: [{ kind: "coordinator-brief" }, { attachmentId: "upload-shot" }] },
+        },
+      ]),
+    );
+    await rejectPendingCommand("The session is gone");
+    await expect.element(page.getByRole("button", { name: "Remove shot.png" })).toBeVisible();
   });
 
   it("shows a new answer above the box until the chat is open", async () => {

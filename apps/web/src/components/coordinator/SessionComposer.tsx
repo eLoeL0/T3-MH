@@ -5,6 +5,7 @@ import { CrownIcon } from "lucide-react";
 import type { RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { newMessageId } from "../../lib/utils";
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import type { InboxCardModel } from "../inbox/InboxCard";
 import { InboxReplyComposer, type InboxReplyMessage } from "../inbox/InboxReplyComposer";
@@ -51,15 +52,12 @@ export function SessionComposer(props: {
   );
   const draft = useCoordinatorUi((state) => state.drafts[key]);
 
-  const whyDirect = (text: string, images: number) =>
+  const onlyDirect =
     environmentId !== session.ref.environmentId
       ? "This session runs on another computer, so your words go straight to it."
-      : images > 0
-        ? "Pictures go straight to the session."
-        : orderedTargets(text) !== null
-          ? "An order to push goes straight to the session."
-          : null;
-  const onlyDirect = whyDirect(draft?.text ?? "", draft?.images.length ?? 0);
+      : orderedTargets(draft?.text ?? "") !== null
+        ? "An order to push goes straight to the session."
+        : null;
   const target = onlyDirect === null ? picked : "direct";
 
   const send = (message: InboxReplyMessage) => {
@@ -70,7 +68,10 @@ export function SessionComposer(props: {
         key,
         send: async () => {
           const isSent = await handToCoordinator({
+            messageId: newMessageId(),
             text: message.text,
+            attachments: message.attachments,
+            context: message.context,
             sessions: props.sessions,
             about: { session, question: props.question },
           });
