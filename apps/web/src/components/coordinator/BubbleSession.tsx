@@ -185,7 +185,7 @@ export function SessionMessageBox({ session }: { readonly session: MapSession })
       label="Message this session"
       thread={thread}
       draft={{
-        initial: readDraft(key),
+        initial: () => readDraft(key),
         onChange: (draft) => setDraft(key, draft),
         onReturn: (draft) => returnDraft(key, draft),
       }}

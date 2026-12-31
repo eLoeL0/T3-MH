@@ -149,7 +149,8 @@ export function InboxReplyComposer(props: {
   readonly label?: string;
   /** Without it, what is not sent is gone when the box closes. */
   readonly draft?: {
-    readonly initial: ReplyDraft | null;
+    /** Read once, when the box opens. */
+    readonly initial: () => ReplyDraft | null;
     readonly onChange: (draft: ReplyDraft | null) => void;
     /** The message did not leave after all. */
     readonly onReturn: (draft: ReplyDraft) => void;
@@ -191,11 +192,11 @@ export function InboxReplyComposer(props: {
 
   // Local state, not the composer draft store: the reply must never touch the thread's own
   // composer draft.
-  const [prompt, setPrompt] = useState(draft?.initial?.text ?? "");
+  const [prompt, setPrompt] = useState(() => draft?.initial()?.text ?? "");
   const [cursor, setCursor] = useState(0);
   const promptRef = useRef(prompt);
-  const [images, setImages] = useState<ComposerImageAttachment[]>([
-    ...(draft?.initial?.images ?? []),
+  const [images, setImages] = useState<ComposerImageAttachment[]>(() => [
+    ...(draft?.initial()?.images ?? []),
   ]);
   const imagesRef = useRef(images);
   const noFilesRef = useRef<ComposerFileAttachment[]>([]);
