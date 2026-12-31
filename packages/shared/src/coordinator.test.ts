@@ -1,11 +1,10 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorThreadId, makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   coordinatorBriefMessage,
   type CoordinatorSession,
-  isCoordinatorThreadId,
-  makeCoordinatorThreadId,
   readCoordinatorMessage,
 } from "./coordinator.ts";
 

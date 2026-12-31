@@ -2,7 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { AgentChangesError, type AgentChangeTarget } from "@t3tools/contracts/agentChanges";
 import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { makeCoordinatorThreadId } from "@t3tools/shared/coordinator";
+import { makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -13,14 +13,11 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { isCoordinatorThreadId, makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import {
-  coordinatorBriefMessage,
-  isCoordinatorThreadId,
-  makeCoordinatorThreadId,
-} from "@t3tools/shared/coordinator";
+import { coordinatorBriefMessage } from "@t3tools/shared/coordinator";
 import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -250,7 +247,7 @@ async function send({ text, sessions, about }: Words): Promise<boolean> {
 let last: Promise<unknown> = Promise.resolve();
 
 /** False when the words did not reach the coordinator. The user has read why. */
-export function askCoordinator(words: Words): Promise<boolean> {
+function askCoordinator(words: Words): Promise<boolean> {
   const next = last.then(() => send(words));
   last = next.catch(() => undefined);
   return next;

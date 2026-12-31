@@ -700,42 +700,43 @@ export function InboxReplyComposer(props: {
               <ComposerPromptLengthValidation
                 message={lengthError ?? (hasSendableContent ? (props.blockedReason ?? null) : null)}
               />
-              <div className="flex items-center gap-2 px-2.5 pb-2.5">
+              <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
                 <ComposerAttachButton onOpenPicker={() => attachInputRef.current?.click()} />
                 {props.controls}
-                <div className="flex-1" />
-                {props.alarm ? (
-                  <ComposerAlarmButton
-                    threadRef={scopeThreadRef(environmentId, thread.id)}
-                    disabledReason={
-                      props.alarm.disabledReason ??
-                      (images.length > 0 || preparingImages.length > 0
-                        ? gt`Alarms send text only`
-                        : prompt.trim() === ""
-                          ? gt`Type the message the alarm sends`
-                          : null)
-                    }
-                    readText={() => promptRef.current}
-                    onArmed={(text) => {
-                      // Text typed while the alarm was being set stays.
-                      if (promptRef.current === text) writePrompt("", 0, 0);
-                      props.alarm?.onArmed?.();
-                    }}
-                  />
-                ) : (
-                  <Button size="sm" variant="ghost" onClick={props.onCancel}>
-                    <T>Cancel</T>
+                <div className="ml-auto flex items-center gap-2">
+                  {props.alarm ? (
+                    <ComposerAlarmButton
+                      threadRef={scopeThreadRef(environmentId, thread.id)}
+                      disabledReason={
+                        props.alarm.disabledReason ??
+                        (images.length > 0 || preparingImages.length > 0
+                          ? gt`Alarms send text only`
+                          : prompt.trim() === ""
+                            ? gt`Type the message the alarm sends`
+                            : null)
+                      }
+                      readText={() => promptRef.current}
+                      onArmed={(text) => {
+                        // Text typed while the alarm was being set stays.
+                        if (promptRef.current === text) writePrompt("", 0, 0);
+                        props.alarm?.onArmed?.();
+                      }}
+                    />
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={props.onCancel}>
+                      <T>Cancel</T>
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    disabled={!canSend}
+                    title={sendDisabledReason ?? lengthError ?? undefined}
+                    onClick={() => void send()}
+                  >
+                    <T>Send</T>
+                    <Kbd>↵</Kbd>
                   </Button>
-                )}
-                <Button
-                  size="sm"
-                  disabled={!canSend}
-                  title={sendDisabledReason ?? lengthError ?? undefined}
-                  onClick={() => void send()}
-                >
-                  <T>Send</T>
-                  <Kbd>↵</Kbd>
-                </Button>
+                </div>
               </div>
             </div>
           </div>

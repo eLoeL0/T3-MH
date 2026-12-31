@@ -69,6 +69,7 @@ describe("optionText", () => {
     // Some agents fill the description with the same words.
     ["Six boxes", "Six boxes", "Six boxes", null],
     ["Open http://localhost:3000", null, "Open http://localhost:3000", null],
+    ["Use `dev`: **Only** the new line goes in", null, "Use dev", "Only the new line goes in"],
   ])("%s", (label, description, name, line) => {
     expect(optionText({ label, description })).toEqual({ label: name, description: line });
   });

@@ -1,4 +1,5 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
@@ -7,7 +8,6 @@ import {
 import type { Project } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
 
-import { isCoordinatorThreadId } from "./coordinator.ts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,

@@ -1,7 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AgentChangeTarget } from "@t3tools/contracts/agentChanges";
 import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
-import { isCoordinatorThreadId } from "@t3tools/shared/coordinator";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { orderedTargets } from "@t3tools/shared/pushOrder";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

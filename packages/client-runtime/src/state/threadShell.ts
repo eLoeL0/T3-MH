@@ -10,7 +10,7 @@ import {
   isProviderNativeSubagentThread,
 } from "@t3tools/contracts/orchestrationV2";
 import { requestOutlivesRun } from "@t3tools/shared/agentAwareness";
-import { isCoordinatorThreadId } from "@t3tools/shared/coordinator";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { backgroundWorkNeedsUserAction } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -1283,7 +1283,7 @@ export function createEnvironmentThreadShellAtoms(input: {
    * threadShellsAtom without the threads the tag filter hides, moved copies whose continuation
    * was archived or deleted, or the coordinator's own thread, for pickers and palettes.
    */
-  const visibleThreadShellsAtom = Atom.make((get) => {
+  const visibleThreadShellsAtom = Atom.make((get): ReadonlyArray<EnvironmentThreadShell> => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
     const movedCopies = get(movedCopyKeysAtom);

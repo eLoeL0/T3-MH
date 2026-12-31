@@ -10,14 +10,6 @@ import {
   replaceComposerContextReferences,
 } from "./composerContextReferences.ts";
 
-const THREAD_PREFIX = "coordinator-";
-
-/** The coordinator is a normal thread. Its id marks it, so no list and no server needs a flag. */
-export const makeCoordinatorThreadId = (unique: string): ThreadId =>
-  ThreadId.make(`${THREAD_PREFIX}${unique}`);
-
-export const isCoordinatorThreadId = (id: string): boolean => id.startsWith(THREAD_PREFIX);
-
 /** One session on the user's map, as the coordinator reads it. */
 export interface CoordinatorSession {
   readonly threadId: ThreadId;
@@ -42,7 +34,7 @@ const BRIEF_LABEL = "Coordinator";
 const MOST_SAID = 240;
 const MOST_ASKED = 2_000;
 
-export const COORDINATOR_BRIEF = `You are the user's coordinator in T3 Code. The user runs many coding sessions in many projects and talks to you, not to each session. You bring their words to the right session in a clear form, and you answer short questions about the sessions. The user has little time and remembers no details.
+const COORDINATOR_BRIEF = `You are the user's coordinator in T3 Code. The user runs many coding sessions in many projects and talks to you, not to each session. You bring their words to the right session in a clear form, and you answer short questions about the sessions. The user has little time and remembers no details.
 
 "sessions" is the state of the user's map at this moment. It replaces each older list.
 

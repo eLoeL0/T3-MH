@@ -1,6 +1,14 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+
+const THREAD_PREFIX = "coordinator-";
+
+/** The coordinator is a normal thread. Its id marks it, so no list and no server needs a flag. */
+export const makeCoordinatorThreadId = (unique: string): ThreadId =>
+  ThreadId.make(`${THREAD_PREFIX}${unique}`);
+
+export const isCoordinatorThreadId = (id: string): boolean => id.startsWith(THREAD_PREFIX);
 
 // Which sessions the user put on the Coordinator map, and where its boxes stand. A client draws
 // the rest from thread summaries.
