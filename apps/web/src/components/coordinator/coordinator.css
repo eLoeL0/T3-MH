@@ -29,6 +29,29 @@
   & [data-lines] path[data-quiet] {
     stroke: color-mix(in srgb, var(--line) 48%, var(--background));
   }
+  /* Below its project a line slowly takes a soft colour of the project's icon. */
+  & [data-lines] [data-tint] {
+    --line-tint: light-dark(
+      oklch(from var(--tint) 0.78 min(c, 0.07) h),
+      oklch(from var(--tint) 0.5 min(c, 0.085) h)
+    );
+
+    & stop {
+      stop-color: var(--line);
+      transition: stop-color 220ms;
+    }
+    & stop[offset] {
+      stop-color: var(--line-tint);
+    }
+    & path {
+      stroke: var(--ink);
+      transition: opacity 220ms;
+    }
+    & path[data-quiet] {
+      stroke: var(--ink);
+      opacity: 0.48;
+    }
+  }
   & [data-lines] path[data-touch] {
     stroke: transparent;
     stroke-width: calc(var(--pen, 2) * 8);
@@ -39,6 +62,10 @@
   }
   &[data-focus] [data-lines] path:not([data-way], [data-touch]) {
     stroke: var(--line-dim);
+  }
+  &[data-focus] [data-lines] [data-tint] path {
+    stroke: var(--ink);
+    opacity: 0.4;
   }
   &[data-focus] [data-lines] path[data-wait] {
     stroke: color-mix(in srgb, var(--line-wait) 62%, var(--background));

@@ -46,6 +46,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { CoordinatorBubble } from "./CoordinatorBubble";
+import { ProjectLines } from "./ProjectLines";
 import { useCoordinatorUi } from "./coordinatorUi";
 import { MapController, type Held, type MapMemory } from "./mapController";
 import { CarryGhost, MapHoverCard } from "./mapHover";
@@ -393,20 +394,21 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
             data-lines
             className="pointer-events-none absolute top-0 left-0 size-px overflow-visible"
           >
-            <path
-              data-quiet
-              d={drawn
-                .filter(isQuiet)
-                .map((id) => branches.get(id)!.below)
-                .join("")}
-            />
-            <path
-              d={[
-                ...plan.heads.map((head) => trunk(plan, head.id)),
-                ...drawn.filter((id) => !isQuiet(id)).map((id) => branches.get(id)!.below),
-                ...drawn.map(twigsOf),
-              ].join("")}
-            />
+            {plan.heads.map((head) => {
+              const cards = head.cards.filter((id) => byKey.has(id));
+              const below = (ids: ReadonlyArray<string>) =>
+                ids.map((id) => branches.get(id)!.below).join("");
+              return cards.length === 0 ? null : (
+                <ProjectLines
+                  key={head.id}
+                  head={head}
+                  session={byKey.get(cards[0]!)!}
+                  quiet={below(cards.filter(isQuiet))}
+                  busy={below(cards.filter((id) => !isQuiet(id))) + cards.map(twigsOf).join("")}
+                />
+              );
+            })}
+            <path d={plan.heads.map((head) => trunk(plan, head.id)).join("")} />
             <path
               data-wait
               d={drawn
