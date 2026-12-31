@@ -7,6 +7,7 @@ import {
 import type { Project } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
 
+import { isCoordinatorThreadId } from "./coordinator.ts";
 import {
   backgroundWorkHoldsCompletion,
   backgroundWorkNeedsUserAction,
@@ -149,6 +150,7 @@ export function projectThreadAwarenessV2(
   input: ProjectThreadAwarenessV2Input,
 ): AgentAwarenessState | null {
   const { environmentId, project, thread } = input;
+  if (isCoordinatorThreadId(thread.id)) return null;
   const sideChat = thread.lineage.sideChat === true;
   if (!sideChat && !isListedThreadLineage(thread.lineage)) return null;
   const subagentRequest = input.pendingSubagentRequest ?? null;

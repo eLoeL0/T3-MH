@@ -96,6 +96,7 @@
     "./qrCode": "./src/qrCode.ts",
     "./cliArgs": "./src/cliArgs.ts",
     "./connectAuth": "./src/connectAuth.ts",
+    "./coordinator": "./src/coordinator.ts",
     "./coordinatorMap": "./src/coordinatorMap.ts",
     "./pushOrder": "./src/pushOrder.ts",
     "./symlink": "./src/symlink.ts",

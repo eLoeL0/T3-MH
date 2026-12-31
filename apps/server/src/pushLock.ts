@@ -1,6 +1,7 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AgentChangeTarget } from "@t3tools/contracts/agentChanges";
 import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import { isCoordinatorThreadId } from "@t3tools/shared/coordinator";
 import { orderedTargets } from "@t3tools/shared/pushOrder";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -88,11 +89,13 @@ export const make = Effect.fn("PushLock.make")(function* (
 
   /**
    * What the user wrote for the session's present turn, newest first. A session that another one
-   * started holds no word of the user, so its parent's counts.
+   * started holds no word of the user, so its parent's counts. In the coordinator's chat a word
+   * can mean any session, so nothing there orders a push.
    */
   const lastWords = Effect.fn("PushLock.lastWords")(function* (threadId: ThreadId) {
     let current = threadId;
     for (let depth = 0; depth <= MAX_PARENTS; depth++) {
+      if (isCoordinatorThreadId(current)) return [];
       const { thread, messages, runs } = yield* projections.getThreadRecords(
         current,
         ["messages", "runs"],

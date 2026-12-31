@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as CoordinatorMap from "../../../coordinatorMap.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
@@ -38,6 +39,7 @@ import * as WorkspacePaths from "../../../workspace/WorkspacePaths.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
+import { isCoordinatorThreadId } from "@t3tools/shared/coordinator";
 import { replaceHiddenModel } from "@t3tools/shared/listedModels";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import {
@@ -656,10 +658,21 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
-        yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
-          SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
-        );
+      if (caller !== undefined && !replaying && !result.resumed) {
+        if (isCoordinatorThreadId(caller.id)) {
+          const map = yield* Effect.serviceOption(CoordinatorMap.CoordinatorMapService);
+          if (Option.isSome(map))
+            yield* map.value
+              .change({
+                type: "add",
+                keys: [`${scope.environmentId}:${thread.id}`],
+              })
+              .pipe(Effect.ignore({ log: true }));
+        } else
+          yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
+            SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
+          );
+      }
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
       if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
         yield* (yield* LaunchNotices.LaunchNotices).watch({

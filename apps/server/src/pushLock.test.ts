@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { AgentChangesError, type AgentChangeTarget } from "@t3tools/contracts/agentChanges";
 import { MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { makeCoordinatorThreadId } from "@t3tools/shared/coordinator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,6 +40,8 @@ interface Said {
 }
 
 interface World {
+  /** The session above is the coordinator. */
+  readonly underCoordinator?: true;
   readonly said: ReadonlyArray<Said>;
   readonly queuedRun?: string;
   readonly place?: Partial<AgentChanges.PushPlace> | "unreadable" | null;
@@ -47,11 +50,13 @@ interface World {
 // The tests share one database, so each question gets sessions of its own.
 let asked = 0;
 
-const seed = Effect.fnUntraced(function* ({ said, queuedRun }: World) {
+const seed = Effect.fnUntraced(function* ({ said, queuedRun, underCoordinator }: World) {
   const store = yield* ProjectionStore.ProjectionStoreV2;
   const now = DateTime.makeUnsafe(NOW);
   const name = `${++asked}`;
-  const parentThreadId = ThreadId.make(`thread:parent:${name}`);
+  const parentThreadId = underCoordinator
+    ? makeCoordinatorThreadId(name)
+    : ThreadId.make(`thread:parent:${name}`);
   const threadId = ThreadId.make(`thread:child:${name}`);
   yield* store.apply(threadCreatedEvent(`parent:${name}`, makeThread(parentThreadId, now)));
   yield* store.apply(
@@ -282,6 +287,16 @@ it.layer(layerStore)("PushLock", (it) => {
         assert.lengthOf(owners, 1);
         assert.match(owners[0]!, /^thread:parent:/);
       }
+    }),
+  );
+
+  it.effect("takes no order from the coordinator's chat, where one word can mean any session", () =>
+    Effect.gen(function* () {
+      const said = [{ ...ORDER_DEV, above: true }] as const;
+      assert.equal((yield* ask({ said }, push("dev"))).allowed, true);
+      const { allowed, heard } = yield* ask({ said, underCoordinator: true }, push("dev"));
+      assert.equal(allowed, false);
+      assert.deepEqual(heard, [["refused", "dev", "sha-dev"]]);
     }),
   );
 

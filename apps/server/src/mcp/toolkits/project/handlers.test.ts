@@ -11,6 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorMapChange } from "@t3tools/contracts/coordinatorMap";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2DomainEvent,
@@ -20,6 +21,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { emptyCoordinatorMap } from "@t3tools/shared/coordinatorMap";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -30,6 +32,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import * as CoordinatorMap from "../../../coordinatorMap.ts";
 import { ClaudeProviderCapabilities } from "../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -572,6 +575,51 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
+);
+
+it.effect("a session that the coordinator starts comes on the user's map", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const changes: Array<CoordinatorMapChange> = [];
+      const launchBy = (callerId: string) =>
+        Effect.gen(function* () {
+          const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+          const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+            runtimeModeCeiling: "full-access",
+            launched,
+            callerThread: {
+              ...liveThreadShell(ThreadId.make(callerId), {
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                activeRunId: RunId.make("run:caller"),
+              }),
+              projectId: ProjectId.make("project:client-target"),
+              providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: "claude-opus",
+              },
+            },
+          });
+          yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+          expect(launched).toHaveLength(1);
+          return `${environmentId}:${launched[0]?.threadId}`;
+        }).pipe(
+          Effect.provideService(CoordinatorMap.CoordinatorMapService, {
+            subscribe: () => Stream.empty,
+            change: (change) =>
+              Effect.sync(() => {
+                changes.push(change);
+                return emptyCoordinatorMap;
+              }),
+          }),
+        );
+      yield* launchBy("thread:any");
+      expect(changes).toEqual([]);
+      const key = yield* launchBy("coordinator-1");
+      expect(changes).toEqual([{ type: "add", keys: [key] }]);
     }),
   ),
 );

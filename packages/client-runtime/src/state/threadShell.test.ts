@@ -20,6 +20,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { PrimaryConnectionTarget } from "../connection/model.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import type { EnvironmentShellState } from "./shell.ts";
+import { makeCoordinatorThreadId } from "@t3tools/shared/coordinator";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { presentThreadShell } from "./models.ts";
 import { applyShellStreamEvent } from "./shellReducer.ts";
@@ -117,6 +118,23 @@ describe("v2 thread shell lists", () => {
 
     registry.set(threadGroupsEnabledAtom(remoteEnvironmentId), true);
     expect(groups()).toEqual([group, group]);
+  });
+
+  it("keeps the coordinator's own thread out of the lists, but not out of reach", () => {
+    const { registry, threads, snapshotAtom } = makeHarness();
+    const id = makeCoordinatorThreadId("1");
+    registry.set(snapshotAtom(environmentId), {
+      ...v2ShellSnapshot,
+      threads: [v2ThreadShell, { ...v2ThreadShell, id }],
+    });
+    for (const list of [
+      threads.quietThreadShellsAtom,
+      threads.visibleThreadShellsAtom,
+      threads.navigationThreadShellsAtom,
+    ]) {
+      expect(registry.get(list).map((thread) => thread.id)).toEqual([v2ThreadShell.id]);
+    }
+    expect(registry.get(threads.threadShellAtom({ environmentId, threadId: id }))?.id).toBe(id);
   });
 
   it("hides a moved thread's copy only once its continuation is known to be archived or deleted", () => {
