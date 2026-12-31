@@ -18,6 +18,8 @@ interface MessageDraft extends ReplyDraft {
 }
 
 interface CoordinatorUiState {
+  /** What the page shows: the map, or what the sessions changed. */
+  readonly pane: "map" | "changes";
   /** The box whose bubble is open: a thread key, or `@coord`. */
   readonly open: string | null;
   /** The bubble shows the session itself, not its question. */
@@ -39,6 +41,7 @@ interface CoordinatorUiState {
 
 /** What the map and the sidebar share while the map is open. Nothing here is saved. */
 export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
+  pane: "map",
   open: null,
   about: false,
   later: [],

@@ -2,7 +2,8 @@
 
 The Coordinator is a map of the threads you pick. It shows what each one is
 doing, and where a question waits for you, so you can follow many threads in one
-place. It shows your threads and their questions. It does not act on its own.
+place. It also lists what they changed, ready for you to push. It does not act on
+its own.
 
 ## Open the map
 
@@ -52,6 +53,19 @@ Open a card and choose **Its work** if it shows a question.
   needs you.
 
 You can also right-click a card for the same menu as in the sidebar.
+
+## Changes and the lock
+
+**Changes**, at the top of the page, lists what your threads finished in each
+project: what changed, why, what was tested, and how far it got. A change is
+ready, on dev, or live. When you push one, its thread gets a message from you and
+does the push. You can take that message back for a few seconds. Production asks
+you a second time, because your customers see it.
+
+A locked project keeps its threads from pushing to dev or production until you
+press the button or tell the thread yourself. Open the lock of a project where
+threads may push on their own. The lock needs Git 2.54 or newer on the computer
+that runs T3 Code.
 
 ## Take a thread off the map
 

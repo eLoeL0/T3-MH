@@ -4,27 +4,66 @@ import { LayoutGridIcon } from "lucide-react";
 import { useEffect } from "react";
 
 import { isElectron } from "../../env";
+import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { Changes } from "./changes/Changes";
+import { countWaiting } from "./changes/changesModel";
+import { useAgentChanges } from "./changes/useAgentChanges";
 import "./coordinator.css";
 import { CoordinatorMap } from "./CoordinatorMap";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapMemory } from "./mapController";
+import { useCoordinatorQuestionCount } from "./useCoordinatorQuestionCount";
 import { useMapSessions } from "./useMapSessions";
 
 /** The map opens where the user left it. */
 const memory: MapMemory = { camera: null, touched: false, wide: {}, hinted: false };
 
+const Count = ({ value, className }: { readonly value: number; readonly className?: string }) =>
+  value > 0 ? <span className={cn("tabular-nums", className)}>{value}</span> : null;
+
+function PaneSwitch({ pane }: { readonly pane: "map" | "changes" }) {
+  const questions = useCoordinatorQuestionCount();
+  const { list } = useAgentChanges();
+  return (
+    // The lines of the map run under it.
+    <div className="pointer-events-auto rounded-lg bg-background">
+      <ToggleGroup
+        aria-label="Coordinator view"
+        value={[pane]}
+        onValueChange={(value) => {
+          const next = value[0];
+          if (next === "map" || next === "changes") useCoordinatorUi.setState({ pane: next });
+        }}
+      >
+        <Toggle value="map">
+          Map
+          <Count value={questions} className="text-warning-foreground" />
+        </Toggle>
+        <Toggle value="changes">
+          Changes
+          <Count value={countWaiting(list?.changes ?? [])} />
+        </Toggle>
+      </ToggleGroup>
+    </div>
+  );
+}
+
 export function CoordinatorPage() {
   const { state, map, change, sessions, threads, machines, openKeys } = useMapSessions();
+  const keepsChanges = useAgentChanges().environmentId !== null;
+  const wantedPane = useCoordinatorUi((ui) => ui.pane);
+  const pane = keepsChanges ? wantedPane : "map";
   const navigate = useNavigate();
   const wanted = useSearch({ from: "/_chat/coordinator", select: (search) => search.thread });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link opens its card once, then the address is clean again
   useEffect(() => {
     if (wanted === undefined) return;
-    useCoordinatorUi.setState({ open: wanted, about: false });
+    useCoordinatorUi.setState({ pane: "map", open: wanted, about: false });
     void navigate({ to: "/coordinator", search: {}, replace: true });
   }, [wanted, navigate]);
 
@@ -40,8 +79,9 @@ export function CoordinatorPage() {
           className="pointer-events-none absolute inset-x-0 top-0 isolate z-7"
         >
           <span aria-hidden data-fade-top className="absolute inset-0 -z-1" />
-          <h1 className="text-sm font-medium">Coordinator</h1>
-          {state === "ready" && Object.keys(map.places).length > 0 ? (
+          <h1 className={keepsChanges ? "sr-only" : "text-sm font-medium"}>Coordinator</h1>
+          {keepsChanges ? <PaneSwitch pane={pane} /> : null}
+          {pane === "map" && state === "ready" && Object.keys(map.places).length > 0 ? (
             <div className="pointer-events-auto ml-auto">
               <Button size="sm" variant="outline" onClick={() => change({ type: "tidy" })}>
                 <LayoutGridIcon />
@@ -50,7 +90,9 @@ export function CoordinatorPage() {
             </div>
           ) : null}
         </WorkspacePageHeader>
-        {state === "ready" ? (
+        {pane === "changes" ? (
+          <Changes />
+        ) : state === "ready" ? (
           <CoordinatorMap
             sessions={sessions}
             members={map.members}

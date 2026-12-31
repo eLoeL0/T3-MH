@@ -60,6 +60,7 @@ import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProvider
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as PushLock from "../pushLock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
@@ -150,6 +151,7 @@ const makeLayerPullRequestsSupport = (
       Layer.provide(layerPullRequestsOverride),
     ),
     WorkspaceFolders.layer,
+    Layer.succeed(PushLock.PushLock, { ask: () => Effect.succeed({ allowed: true }) }),
   ).pipe(Layer.provideMerge(layerSupport));
 };
 

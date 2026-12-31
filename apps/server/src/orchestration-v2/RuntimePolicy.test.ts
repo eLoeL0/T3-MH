@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as PushLockHook from "../pushLockHook.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -246,12 +247,12 @@ it.effect(
   },
 );
 
-it.effect("leaves a provider instance's own GitHub token in charge of its agents", () =>
+it.effect("leaves an instance's own GitHub token in charge, and still gives it the push lock", () =>
   Effect.gen(function* () {
     const policy = yield* RuntimePolicy.RuntimePolicyV2;
     const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
     const turn = yield* policy.resolve({ thread, modelSelection });
-    assert.isUndefined(turn.environment);
+    assert.deepEqual(ProviderAdapter.runtimePolicyEnvironment(turn), { LOCK: "url" });
   }).pipe(
     Effect.provide(
       layerWithPolicy(undefined, {
@@ -271,7 +272,14 @@ it.effect("leaves a provider instance's own GitHub token in charge of its agents
             },
           },
         },
-      }),
+      }).pipe(
+        Layer.provide(
+          Layer.succeed(PushLockHook.PushLockHook, {
+            token: "",
+            environment: { LOCK: Redacted.make("url") },
+          }),
+        ),
+      ),
     ),
   ),
 );

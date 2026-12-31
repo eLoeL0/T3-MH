@@ -37,6 +37,7 @@ import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarProviderStack } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { SessionChanges } from "./changes/SessionChanges";
 import { BubbleSection, reportFailure, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
@@ -176,23 +177,27 @@ export function SessionMessageBox({ session }: { readonly session: MapSession })
   });
   if (card === null) return null;
   const { reply, later } = card;
-  if (reply.disabledReason !== null) {
-    return <p className="px-2 pb-2 text-xs text-muted-foreground">{reply.disabledReason}</p>;
-  }
   return (
-    <InboxReplyComposer
-      key={returned}
-      label="Message this session"
-      thread={thread}
-      draft={{
-        initial: () => readDraft(key),
-        onChange: (draft) => setDraft(key, draft),
-        onReturn: (draft) => returnDraft(key, draft),
-      }}
-      onSend={reply.run}
-      onCancel={() => useCoordinatorUi.setState({ open: null })}
-      alarm={{ disabledReason: later.disabledReason }}
-    />
+    <>
+      <SessionChanges session={session} />
+      {reply.disabledReason === null ? (
+        <InboxReplyComposer
+          key={returned}
+          label="Message this session"
+          thread={thread}
+          draft={{
+            initial: () => readDraft(key),
+            onChange: (draft) => setDraft(key, draft),
+            onReturn: (draft) => returnDraft(key, draft),
+          }}
+          onSend={reply.run}
+          onCancel={() => useCoordinatorUi.setState({ open: null })}
+          alarm={{ disabledReason: later.disabledReason }}
+        />
+      ) : (
+        <p className="px-2 pb-2 text-xs text-muted-foreground">{reply.disabledReason}</p>
+      )}
+    </>
   );
 }
 

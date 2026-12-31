@@ -97,6 +97,7 @@
     "./cliArgs": "./src/cliArgs.ts",
     "./connectAuth": "./src/connectAuth.ts",
     "./coordinatorMap": "./src/coordinatorMap.ts",
+    "./pushOrder": "./src/pushOrder.ts",
     "./symlink": "./src/symlink.ts",
     "./path": "./src/path.ts",
     "./keybindings": "./src/keybindings.ts",

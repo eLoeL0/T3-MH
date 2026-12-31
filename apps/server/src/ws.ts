@@ -181,6 +181,7 @@ import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import * as AgentChanges from "./agentChanges.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
@@ -3515,6 +3516,7 @@ const layerWsRpc = (
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const coordinatorMap = yield* CoordinatorMap.CoordinatorMapService;
+        const agentChanges = yield* AgentChanges.AgentChangesService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -4115,6 +4117,11 @@ const layerWsRpc = (
           [WS_METHODS.coordinatorMapChange]: (input) =>
             Effect.annotateCurrentSpan({ "coordinator_map.change": input.type }).pipe(
               Effect.andThen(coordinatorMap.change(input)),
+            ),
+          [WS_METHODS.agentChangesSubscribe]: (_input) => agentChanges.subscribe(),
+          [WS_METHODS.agentChangesEdit]: (input) =>
+            Effect.annotateCurrentSpan({ "agent_changes.edit": input.type }).pipe(
+              Effect.andThen(agentChanges.edit(input)),
             ),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
