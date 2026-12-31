@@ -52,6 +52,7 @@ import {
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap,
 } from "../ComposerPromptEditorTiptap";
+import { ComposerAlarmButton } from "../chat/ComposerAlarmButton";
 import {
   ComposerAttachButton,
   ComposerAttachInput,
@@ -105,6 +106,14 @@ export interface InboxReplyMessage {
   readonly text: string;
   readonly context: OrchestrationMessageContext | null;
   readonly attachments: ReadonlyArray<ChatAttachment>;
+  /** Undo took it back, or the server did not take it. */
+  readonly onNotSent?: () => void;
+}
+
+/** The unsent content of a reply box that outlives the box. */
+export interface ReplyDraft {
+  readonly text: string;
+  readonly images: ReadonlyArray<ComposerImageAttachment>;
 }
 
 const NO_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -136,8 +145,19 @@ export function InboxReplyComposer(props: {
   readonly thread: InboxRow["thread"];
   readonly onSend: (message: InboxReplyMessage) => void;
   readonly onCancel: () => void;
+  /** Names the box, instead of "Reply". */
+  readonly label?: string;
+  /** Without it, what is not sent is gone when the box closes. */
+  readonly draft?: {
+    readonly initial: ReplyDraft | null;
+    readonly onChange: (draft: ReplyDraft | null) => void;
+    /** The message did not leave after all. */
+    readonly onReturn: (draft: ReplyDraft) => void;
+  };
+  /** The box can also set an alarm with its text. The button stands where Cancel is. */
+  readonly alarm?: { readonly disabledReason: string | null };
 }) {
-  const { thread } = props;
+  const { thread, draft } = props;
   const { environmentId } = thread;
   const settings = useEnvironmentSettings(environmentId);
   const { resolvedTheme } = useTheme();
@@ -169,13 +189,15 @@ export function InboxReplyComposer(props: {
   const supportsAttachmentUploads = useServerConfigs().get(environmentId) != null;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
 
-  // Local state, not the composer draft store: the reply lives only while the box is open and
-  // must never touch the thread's own composer draft.
-  const [prompt, setPrompt] = useState("");
+  // Local state, not the composer draft store: the reply must never touch the thread's own
+  // composer draft.
+  const [prompt, setPrompt] = useState(draft?.initial?.text ?? "");
   const [cursor, setCursor] = useState(0);
-  const promptRef = useRef("");
-  const [images, setImages] = useState<ComposerImageAttachment[]>([]);
-  const imagesRef = useRef<ComposerImageAttachment[]>([]);
+  const promptRef = useRef(prompt);
+  const [images, setImages] = useState<ComposerImageAttachment[]>([
+    ...(draft?.initial?.images ?? []),
+  ]);
+  const imagesRef = useRef(images);
   const noFilesRef = useRef<ComposerFileAttachment[]>([]);
   const notRevertingRef = useRef(false);
   const unmountedRef = useRef(false);
@@ -237,8 +259,15 @@ export function InboxReplyComposer(props: {
   });
   const activeMenuItem = menuItems.find((item) => item.id === activeMenuItemId) ?? null;
 
+  const keepDraft = () => {
+    const text = promptRef.current;
+    const isEmpty = text.trim() === "" && imagesRef.current.length === 0;
+    draft?.onChange(isEmpty ? null : { text, images: imagesRef.current });
+  };
+
   const writePrompt = (text: string, nextCursor: number, expandedCursor: number) => {
     promptRef.current = text;
+    keepDraft();
     setPrompt(text);
     setCursor(nextCursor);
     setTrigger(replyTrigger(text, expandedCursor));
@@ -290,6 +319,7 @@ export function InboxReplyComposer(props: {
     if (unmountedRef.current) return [];
     imagesRef.current = [...imagesRef.current, ...added];
     setImages(imagesRef.current);
+    keepDraft();
     return added.map((image) => image.id);
   };
 
@@ -300,6 +330,7 @@ export function InboxReplyComposer(props: {
     URL.revokeObjectURL(image.previewUrl);
     imagesRef.current = imagesRef.current.filter((candidate) => candidate.id !== imageId);
     setImages(imagesRef.current);
+    keepDraft();
     const next = removeInlineContextReference(
       promptRef.current,
       toKindScopedComposerContextId("image", imageId),
@@ -377,19 +408,21 @@ export function InboxReplyComposer(props: {
     for (const image of images) startAttachmentUpload({ environmentId, image });
   }, [environmentId, images, supportsAttachmentUploads]);
 
+  const keepsDraft = draft !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the Tiptap editor on open and releases unsent uploads and previews on close
   useEffect(() => {
     editorRef.current?.focusAtEnd();
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      if (keepsDraft) return;
       for (const image of imagesRef.current) {
         releaseAttachmentUpload(image.id);
         URL.revokeObjectURL(image.previewUrl);
       }
       imagesRef.current = [];
     };
-  }, [editorRef, imagesRef]);
+  }, [editorRef, imagesRef, keepsDraft]);
 
   const lengthError = getComposerPromptLengthValidationMessage(prompt);
   const { hasSendableContent } = deriveComposerSendState({
@@ -414,6 +447,7 @@ export function InboxReplyComposer(props: {
     if (!canSend) return;
     const messageText = promptRef.current.trim();
     const sentImages = imagesRef.current;
+    const sent: ReplyDraft = { text: promptRef.current, images: sentImages };
     const providerState = providerEntry
       ? getComposerProviderState({
           provider: providerEntry.driverKind,
@@ -470,7 +504,23 @@ export function InboxReplyComposer(props: {
     setImages([]);
     writePrompt("", 0, 0);
     setIsSending(false);
-    props.onSend({ text, context, attachments });
+    props.onSend({
+      text,
+      context,
+      attachments,
+      ...(draft === undefined
+        ? {}
+        : {
+            onNotSent: () =>
+              draft.onReturn({
+                ...sent,
+                images: sent.images.map((image) => ({
+                  ...image,
+                  previewUrl: URL.createObjectURL(image.file),
+                })),
+              }),
+          }),
+    });
   };
 
   const onCommandKey = (key: string, event: KeyboardEvent) => {
@@ -601,8 +651,8 @@ export function InboxReplyComposer(props: {
                 <ComposerContextActionsContext value={contextActions}>
                   <ComposerPromptEditorTiptap
                     editorRef={editorRef}
-                    ariaLabel={gt`Reply`}
-                    placeholder={gt`Reply…`}
+                    ariaLabel={props.label ?? gt`Reply`}
+                    placeholder={props.label === undefined ? gt`Reply…` : `${props.label}…`}
                     value={prompt}
                     cursor={cursor}
                     richTextEnabled={settings.composerRichTextEnabled}
@@ -622,6 +672,7 @@ export function InboxReplyComposer(props: {
                     onChange={(nextValue, nextCursor, expandedCursor, adjacentToChip) => {
                       refreshSkillsOnTyping();
                       promptRef.current = nextValue;
+                      keepDraft();
                       setPrompt(nextValue);
                       setCursor(nextCursor);
                       setTrigger(adjacentToChip ? null : replyTrigger(nextValue, expandedCursor));
@@ -635,9 +686,28 @@ export function InboxReplyComposer(props: {
               <div className="flex items-center gap-2 px-2.5 pb-2.5">
                 <ComposerAttachButton onOpenPicker={() => attachInputRef.current?.click()} />
                 <div className="flex-1" />
-                <Button size="sm" variant="ghost" onClick={props.onCancel}>
-                  <T>Cancel</T>
-                </Button>
+                {props.alarm ? (
+                  <ComposerAlarmButton
+                    threadRef={scopeThreadRef(environmentId, thread.id)}
+                    disabledReason={
+                      props.alarm.disabledReason ??
+                      (images.length > 0 || preparingImages.length > 0
+                        ? gt`Alarms send text only`
+                        : prompt.trim() === ""
+                          ? gt`Type the message the alarm sends`
+                          : null)
+                    }
+                    readText={() => promptRef.current}
+                    onArmed={(text) => {
+                      // Text typed while the alarm was being set stays.
+                      if (promptRef.current === text) writePrompt("", 0, 0);
+                    }}
+                  />
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={props.onCancel}>
+                    <T>Cancel</T>
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   disabled={!canSend}

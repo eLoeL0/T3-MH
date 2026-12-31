@@ -9,7 +9,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BubbleCoordinator } from "./BubbleCoordinator";
 import { BubbleQuestion } from "./BubbleQuestion";
-import { BubbleSession } from "./BubbleSession";
+import { BubbleSession, SessionMessageBox } from "./BubbleSession";
 import { useCoordinatorUi } from "./coordinatorUi";
 import { type MapSession, nextQuestion } from "./mapModel";
 
@@ -20,8 +20,14 @@ function updateEdges(body: HTMLElement) {
   body.classList.toggle("more-above", body.scrollTop > 6);
 }
 
-function BubbleBody(props: { readonly onSize: () => void; readonly children: ReactNode }) {
+function BubbleBody(props: {
+  readonly onSize: () => void;
+  readonly children: ReactNode;
+  /** Stays in view below the part that scrolls. */
+  readonly foot?: ReactNode;
+}) {
   const body = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   const reportSize = useEffectEvent(() => props.onSize());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the content's height, for the soft edges and for the map that places the bubble
   useLayoutEffect(() => {
@@ -29,19 +35,27 @@ function BubbleBody(props: { readonly onSize: () => void; readonly children: Rea
     const content = node?.firstElementChild;
     if (!node || !content) return;
     updateEdges(node);
-    return observeResize([node, content], () => {
+    const parts = foot.current === null ? [node, content] : [node, content, foot.current];
+    return observeResize(parts, () => {
       reportSize();
       updateEdges(node);
     });
   }, []);
   return (
-    <div
-      ref={body}
-      data-body
-      onScroll={(event) => updateEdges(event.currentTarget)}
-      className="max-h-(--max) scroll-pt-16 overflow-y-auto overscroll-contain rounded-[inherit] [scrollbar-width:thin]"
-    >
-      <div className="p-4.5">{props.children}</div>
+    <div className="flex max-h-(--max) flex-col rounded-[inherit]">
+      <div
+        ref={body}
+        data-body
+        onScroll={(event) => updateEdges(event.currentTarget)}
+        className="min-h-0 scroll-pt-16 overflow-y-auto overscroll-contain rounded-[inherit] [scrollbar-width:thin]"
+      >
+        <div className="p-4.5">{props.children}</div>
+      </div>
+      {props.foot === undefined ? null : (
+        <div ref={foot} data-foot className="shrink-0 px-2.5 pb-2.5">
+          {props.foot}
+        </div>
+      )}
     </div>
   );
 }
@@ -101,7 +115,15 @@ export function CoordinatorBubble(props: {
       )}
     >
       <div className="bubble-in relative rounded-2xl border border-foreground/14 bg-popover text-popover-foreground shadow-xl shadow-black/20">
-        <BubbleBody key={`${open}:${asks}`} onSize={props.onSize}>
+        <BubbleBody
+          key={`${open}:${asks}`}
+          onSize={props.onSize}
+          foot={
+            session === null || asks ? undefined : (
+              <SessionMessageBox key={session.key} session={session} />
+            )
+          }
+        >
           {session === null ? (
             <BubbleCoordinator sessions={sessions} />
           ) : asks ? (

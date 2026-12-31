@@ -16,11 +16,11 @@ import {
   CircleDashedIcon,
   Clock3Icon,
   ClockIcon,
+  CrownIcon,
   FolderIcon,
   GlobeIcon,
   MessageCircleQuestionIcon,
   MoonIcon,
-  NetworkIcon,
   PlusIcon,
   ShieldIcon,
   type LucideIcon,
@@ -522,7 +522,7 @@ export const CoordinatorCard = memo(function CoordinatorCard({
         "relative flex h-full w-full cursor-pointer items-center gap-3 rounded-2xl px-4",
       )}
     >
-      <NetworkIcon aria-hidden className="size-5.5 shrink-0 text-foreground" />
+      <CrownIcon aria-hidden className="size-5.5 shrink-0 text-foreground" />
       <Near className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-foreground">Coordinator</span>
         <span className="block text-xs whitespace-nowrap text-muted-foreground tabular-nums">

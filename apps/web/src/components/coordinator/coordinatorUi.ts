@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import type { ReplyDraft } from "../inbox/InboxReplyComposer";
 import type { PutOff } from "./mapModel";
 
 export interface CoordinatorCarry {
@@ -8,6 +9,12 @@ export interface CoordinatorCarry {
   readonly y: number;
   /** The pointer is over the sidebar, so letting go takes the session off the map. */
   readonly over: boolean;
+}
+
+/** A message to a session that is not sent yet. */
+interface MessageDraft extends ReplyDraft {
+  /** How often a message came back here unsent, so its box shows the words again. */
+  readonly returned: number;
 }
 
 interface CoordinatorUiState {
@@ -22,6 +29,8 @@ interface CoordinatorUiState {
    * in its field, so the user is about to write.
    */
   readonly words: Readonly<Record<string, string>>;
+  /** What stands in the message box of a session, by session. */
+  readonly drafts: Readonly<Record<string, MessageDraft>>;
   /** When the last answer went out, so the map goes on to the next question by itself. */
   readonly answeredAt: number | null;
   /** A card of the map in the hand, outside the map. */
@@ -34,6 +43,7 @@ export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
   about: false,
   later: [],
   words: {},
+  drafts: {},
   answeredAt: null,
   carry: null,
 }));
@@ -43,3 +53,34 @@ export const setWords = (key: string, text: string | null) =>
   useCoordinatorUi.setState(({ words: { [key]: _, ...others } }) => ({
     words: text === null ? others : { ...others, [key]: text },
   }));
+
+export const readDraft = (key: string): ReplyDraft | null =>
+  useCoordinatorUi.getState().drafts[key] ?? null;
+
+export const setDraft = (key: string, draft: ReplyDraft | null) =>
+  useCoordinatorUi.setState(({ open, about, drafts: { [key]: before, ...others } }) => {
+    const returned = before?.returned ?? 0;
+    if (draft === null && returned === 0) return { drafts: others };
+    const next = draft ?? { text: "", images: [] };
+    return {
+      drafts: { ...others, [key]: { ...next, returned } },
+      // A question that comes up must not take the box away from a user who writes.
+      about: about || (draft !== null && open === key),
+    };
+  });
+
+/** The message did not leave, so its words stand in the box again, before newer ones. */
+export const returnDraft = (key: string, draft: ReplyDraft) =>
+  useCoordinatorUi.setState(({ drafts }) => {
+    const newer = drafts[key];
+    return {
+      drafts: {
+        ...drafts,
+        [key]: {
+          text: [draft.text, newer?.text ?? ""].filter((text) => text.trim() !== "").join("\n\n"),
+          images: [...draft.images, ...(newer?.images ?? [])],
+          returned: (newer?.returned ?? 0) + 1,
+        },
+      },
+    };
+  });

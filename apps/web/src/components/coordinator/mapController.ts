@@ -301,7 +301,9 @@ export class MapController {
     const { camera, scene } = this;
     const bubble = this.elements.bubble();
     if (!scene.open || !bubble || !rectOf(scene.goal, scene.open)) return;
-    const height = (bubble.querySelector("[data-body]") ?? bubble).scrollHeight + 2;
+    const body = bubble.querySelector<HTMLElement>("[data-body]") ?? bubble;
+    // The whole text, the message box below it, and the border.
+    const height = body.scrollHeight + bubble.offsetHeight - body.offsetHeight;
     const next = focus(scene.goal, scene.open, camera.w, camera.h, bubble.offsetWidth, height);
     // The place of the bubble counts only for its own camera. If the user moved the map, both stay.
     this.spot =

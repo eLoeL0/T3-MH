@@ -381,7 +381,7 @@ function coordinatorItems(
       label: state.onCoordinatorMap
         ? resolve(msg("Take it back from the coordinator"))
         : resolve(msg("Give it to the coordinator")),
-      icon: "network",
+      icon: "crown",
     },
   ];
 }

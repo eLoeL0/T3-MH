@@ -1,7 +1,7 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useLocation } from "@tanstack/react-router";
-import { NetworkIcon, PlusIcon } from "lucide-react";
+import { CrownIcon, PlusIcon } from "lucide-react";
 import type { SyntheticEvent } from "react";
 
 import { cn } from "~/lib/utils";
@@ -59,7 +59,7 @@ export function CoordinatorRowMark({ thread }: { readonly thread: SidebarThreadS
   const { onMap, mapOpen, canGive, give } = useRowOnMap(thread);
   if (onMap) {
     return (
-      <NetworkIcon
+      <CrownIcon
         role="img"
         aria-label="With the coordinator"
         className="size-4 shrink-0 text-foreground/90"

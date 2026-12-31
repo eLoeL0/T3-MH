@@ -11,7 +11,6 @@ import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { useNavigate } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
 import {
-  AlarmClockIcon,
   ArrowLeftIcon,
   BellRingIcon,
   BotIcon,
@@ -30,17 +29,16 @@ import { useProject, useThreadStructureValue } from "../../state/entities";
 import { useThreadColorStore } from "../../threadColorStore";
 import { unlockNotificationAudio } from "../../threadNotifications";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ComposerAlarmButton, ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
-import type { InboxCardModel } from "../inbox/InboxCard";
+import { ComposerArmedAlarm } from "../chat/ComposerAlarmButton";
+import { InboxReplyComposer } from "../inbox/InboxReplyComposer";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarProviderStack } from "../sidebar/SidebarThreadRow";
 import { Button } from "../ui/button";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { BubbleSection, reportFailure, SiteList, SnoozeButton } from "./coordinatorButtons";
-import { useCoordinatorUi } from "./coordinatorUi";
+import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
 import type { MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
 import { useCoordinatorMap } from "./useCoordinatorMap";
@@ -168,79 +166,33 @@ function Swatches({ threadKey }: { readonly threadKey: string }) {
   );
 }
 
-const focusOnMount = (field: HTMLTextAreaElement | null) => field?.focus();
-
-function Awake(props: { readonly session: MapSession; readonly later: InboxCardModel["later"] }) {
-  const { session, later } = props;
-  const { ref } = session;
-  const [snoozing, setSnoozing] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [text, setText] = useState("");
-  const isOff = later.disabledReason !== null;
+/** A click on a card opens it, and the user can type to its session at once. */
+export function SessionMessageBox({ session }: { readonly session: MapSession }) {
+  const { key, thread } = session;
+  const returned = useCoordinatorUi((state) => state.drafts[key]?.returned ?? 0);
+  const card = useInboxCardModel(session.row, {
+    onActed: () => undefined,
+    onSendUndone: () => useCoordinatorUi.setState({ open: key, about: true }),
+  });
+  if (card === null) return null;
+  const { reply, later } = card;
+  if (reply.disabledReason !== null) {
+    return <p className="px-2 pb-2 text-xs text-muted-foreground">{reply.disabledReason}</p>;
+  }
   return (
-    <>
-      <SnoozeButton
-        label="Snooze"
-        environmentId={ref.environmentId}
-        disabledReason={later.disabledReason}
-        open={snoozing}
-        onOpenChange={setSnoozing}
-        onSnooze={later.run}
-      />
-      <SharedTooltipTrigger
-        label={later.disabledReason}
-        disabled={!isOff}
-        render={
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            aria-disabled={isOff || undefined}
-            aria-expanded={writing}
-            data-pressed={writing || undefined}
-            onClick={() => setWriting(!writing && !isOff)}
-          />
-        }
-      >
-        <AlarmClockIcon />
-        Set alarm
-      </SharedTooltipTrigger>
-      {writing ? (
-        <div
-          role="group"
-          aria-label="Alarm"
-          className="order-last mx-2 mt-1 flex w-full items-start gap-2 rounded-lg bg-accent px-2.5 py-1.5"
-        >
-          <textarea
-            ref={focusOnMount}
-            rows={1}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
-              event.stopPropagation();
-              event.currentTarget.blur();
-            }}
-            placeholder="Message to send when it wakes"
-            aria-label="Message to send when it wakes"
-            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground max-sm:text-base"
-          />
-          <div className="-my-1 shrink-0">
-            <ComposerAlarmButton
-              threadRef={ref}
-              disabledReason={
-                later.disabledReason ??
-                (text.trim() === "" ? "Type the message the alarm sends" : null)
-              }
-              readText={() => text}
-              onArmed={() => {
-                setText("");
-                setWriting(false);
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-    </>
+    <InboxReplyComposer
+      key={returned}
+      label="Message this session"
+      thread={thread}
+      draft={{
+        initial: readDraft(key),
+        onChange: (draft) => setDraft(key, draft),
+        onReturn: (draft) => returnDraft(key, draft),
+      }}
+      onSend={reply.run}
+      onCancel={() => useCoordinatorUi.setState({ open: null })}
+      alarm={{ disabledReason: later.disabledReason }}
+    />
   );
 }
 
@@ -295,6 +247,7 @@ export function BubbleSession({ session }: { readonly session: MapSession }) {
   const { map, change } = useCoordinatorMap();
   const project = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom).get(thread.environmentId);
+  const [snoozing, setSnoozing] = useState(false);
   const isIgnored = session.row.tab === "later" && effectiveIgnored(thread);
   const card = useInboxCardModel(session.row, {
     // A session that sleeps, or that comes back from Ignored, shows its new state here.
@@ -409,7 +362,14 @@ export function BubbleSession({ session }: { readonly session: MapSession }) {
               {session.wakesAt !== null ? (
                 <Asleep session={session} />
               ) : card ? (
-                <Awake session={session} later={card.later} />
+                <SnoozeButton
+                  label="Snooze"
+                  environmentId={ref.environmentId}
+                  disabledReason={card.later.disabledReason}
+                  open={snoozing}
+                  onOpenChange={setSnoozing}
+                  onSnooze={card.later.run}
+                />
               ) : null}
               <Bell threadKey={key} />
             </>

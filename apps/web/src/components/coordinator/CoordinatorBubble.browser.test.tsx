@@ -185,6 +185,7 @@ function setup(open: FakeThread) {
     about: false,
     later: [],
     words: {},
+    drafts: {},
     answeredAt: null,
     carry: null,
   });
@@ -433,6 +434,77 @@ describe("the bubble of a question", () => {
   });
 });
 
+describe("the message box of a session", () => {
+  const box = () => page.getByRole("textbox", { name: "Message this session" });
+
+  it("sends what is typed, stays open, and Undo gives the words back", async () => {
+    const thread = asking("chat-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(box()).toHaveFocus();
+    await userEvent.keyboard("Use the blue one{Enter}");
+    await expect.element(box()).toHaveTextContent("");
+    await act(() => cancelLatestInboxSend());
+    await expect.element(box()).toHaveTextContent("Use the blue one");
+    expect(dispatchedCommands()).toEqual([]);
+
+    using _timers = fakeTimers();
+    await userEvent.keyboard("{Enter}");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["Use the blue one"]));
+    await expect.element(box()).toHaveTextContent("");
+  });
+
+  it("keeps the words while the session starts to ask, and after the bubble closed", async () => {
+    const thread = asking("chat-b", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using clock = setup(thread);
+    await using screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(box()).toHaveFocus();
+    await userEvent.keyboard("Take ");
+    await screen.rerender(<Map sessions={[session(thread)]} />);
+    clock.read();
+    await userEvent.keyboard("2 of them");
+    await expect.element(box()).toHaveTextContent("Take 2 of them");
+    expect(cancelLatestInboxSend()).toBeNull();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    await act(() => useCoordinatorUi.setState({ open: keyOf(thread), about: false }));
+    await expect.element(question("Rent a server?")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Its work" }));
+    await expect.element(box()).toHaveTextContent("Take 2 of them");
+  });
+
+  it("gives the words back when the message did not arrive", async () => {
+    const thread = asking("chat-c", "Rent a server?");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(box()).toHaveFocus();
+    using _timers = fakeTimers();
+    await userEvent.keyboard("Use the blue one{Enter}");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["Use the blue one"]));
+    await userEvent.keyboard("And be quick");
+    await rejectPendingCommand("The session is gone");
+    await expect.element(box()).toHaveTextContent("Use the blue oneAnd be quick");
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  it("says why a session that waits for a permission takes no message", async () => {
+    const thread = permissionThread("chat-d", "ls ./docs");
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ about: true });
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(page.getByText("Answer the request first.")).toBeVisible();
+    await expect.element(box()).not.toBeInTheDocument();
+  });
+});
+
 describe("snooze and alarm", () => {
   const commandsOf = (type: string) =>
     dispatchedCommands().filter((command) => command.type === type);
@@ -502,20 +574,17 @@ describe("snooze and alarm", () => {
     using _clock = setup(thread);
     useCoordinatorUi.setState({ about: true });
     await using _screen = await render(<Map sessions={[session(thread)]} />);
+    const box = page.getByRole("textbox", { name: "Message this session" });
+    await expect.element(box).toHaveFocus();
+    await userEvent.keyboard("Look at the prices");
     await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
-    await userEvent.type(
-      page.getByRole("textbox", { name: "Message to send when it wakes" }),
-      "Look at the prices",
-    );
-    await userEvent.click(
-      page.getByRole("group", { name: "Alarm" }).getByRole("button", { name: "Set alarm" }),
-    );
     await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
     await vi.waitFor(() =>
       expect(dispatchedCommands()).toMatchObject([
         { type: "thread.snooze", threadId: "alarm-b", wakeMessage: "Look at the prices" },
       ]),
     );
+    await expect.element(box).toHaveTextContent("");
   });
 
   it("wakes a sleeping session, and says so when it did not work", async () => {
