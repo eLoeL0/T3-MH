@@ -1052,7 +1052,10 @@ describe("the check of finished work", () => {
       }),
     );
     await expect.element(page.getByText("I found no faults.")).toBeVisible();
-    await expect.element(page.getByText("I pressed every button on a phone.")).toBeVisible();
+    const proof = page.getByText("I pressed every button on a phone.");
+    await expect.element(proof).not.toBeInTheDocument();
+    await userEvent.click(button("How it was tested"));
+    await expect.element(proof).toBeVisible();
     await expect.element(button("Watch it")).not.toBeInTheDocument();
   });
 

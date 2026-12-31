@@ -5,8 +5,14 @@ import type { CoordinatorCheck, CoordinatorFault } from "@t3tools/contracts/coor
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { CHECK_ROUNDS } from "@t3tools/shared/coordinatorCheck";
 import { useNavigate } from "@tanstack/react-router";
-import { CheckIcon, CircleDashedIcon, ScanSearchIcon, TriangleAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CircleDashedIcon,
+  ScanSearchIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -38,16 +44,38 @@ function Lines({ lines }: { readonly lines: ReadonlyArray<string> }) {
   );
 }
 
+/** Small, so that the answers stay in view. A click opens one in full. */
 function Pictures({ check, threadRef, cwd }: Shown) {
-  return check.pictures.map((path) => (
-    <SessionPicture
-      key={path}
-      path={path}
-      alt="What the checker saw"
-      cwd={cwd}
-      threadRef={threadRef}
-    />
-  ));
+  if (check.pictures.length === 0) return null;
+  return (
+    <div className="grid auto-cols-fr grid-flow-col gap-2">
+      {check.pictures.map((path) => (
+        <div key={path} className="h-24 overflow-hidden rounded-lg border border-border/60">
+          <SessionPicture path={path} alt="What the checker saw" cwd={cwd} threadRef={threadRef} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Folded, because the result is what counts for the answer. */
+function Proof({ lines }: { readonly lines: ReadonlyArray<string> }) {
+  const [isOpen, setOpen] = useState(false);
+  if (lines.length === 0) return null;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+        className="-mx-1 flex items-center gap-1 self-start rounded-md px-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        How it was tested
+        <ChevronDownIcon aria-hidden className={cn("size-4", isOpen && "rotate-180")} />
+      </button>
+      {isOpen ? <Lines lines={lines} /> : null}
+    </>
+  );
 }
 
 /** What the user must know before they decide about the faults that are left. */
@@ -160,8 +188,8 @@ export function CheckResult(props: Shown) {
       case "good":
         return (
           <>
-            <Lines lines={check.proof} />
             <Pictures {...props} />
+            <Proof lines={check.proof} />
           </>
         );
       case "faults":
