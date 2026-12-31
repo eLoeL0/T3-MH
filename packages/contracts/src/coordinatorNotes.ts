@@ -142,15 +142,14 @@ export const CoordinatorNotesChange = Schema.Union([
   }),
   /** The user answers it themselves, so the coordinator stops to read it. */
   Schema.Struct({ type: Schema.Literal("mine"), threadId: ThreadId, askId: Schema.String }),
+  /** The user took a decision back. The client that sends this also tells the session. */
+  Schema.Struct({
+    type: Schema.Literal("decision-changed"),
+    id: Schema.String,
+    to: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
+  }),
 ]);
 export type CoordinatorNotesChange = typeof CoordinatorNotesChange.Type;
-
-export const CoordinatorTakeBack = Schema.Struct({
-  id: Schema.String,
-  /** What the session should do instead, in the user's words. */
-  to: TrimmedNonEmptyString.check(Schema.isMaxLength(4_000)),
-});
-export type CoordinatorTakeBack = typeof CoordinatorTakeBack.Type;
 
 export class CoordinatorNotesError extends Schema.TaggedError<CoordinatorNotesError>()(
   "CoordinatorNotesError",

@@ -290,6 +290,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   cloudMintKeyManifests: Schema.optionalKey(Schema.Boolean),
   /** Keeps the Coordinator map: which sessions are on it and where its boxes stand. */
   coordinatorMap: Schema.optionalKey(Schema.Boolean),
+  /** Puts the questions of the sessions on that map into plain words, and keeps the rules. */
+  coordinatorNotes: Schema.optionalKey(Schema.Boolean),
   /** Keeps the list of changes that wait for a push, and the lock on dev and production. */
   agentChanges: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */

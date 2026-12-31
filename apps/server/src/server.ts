@@ -154,6 +154,7 @@ import * as PushLockHook from "./pushLockHook.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as AgentChanges from "./agentChanges.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
+import * as CoordinatorNotes from "./coordinatorNotes.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -927,6 +928,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       EnvironmentTheme.layer,
       HomeWidgets.layer,
       CoordinatorMap.layer,
+      CoordinatorNotes.layer,
       AgentChanges.layer.pipe(Layer.provide(Layer.merge(ProjectStore.layer, VcsProcess.layer))),
     ),
   ),

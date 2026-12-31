@@ -99,6 +99,7 @@
     "./coordinator": "./src/coordinator.ts",
     "./coordinatorAsk": "./src/coordinatorAsk.ts",
     "./coordinatorMap": "./src/coordinatorMap.ts",
+    "./coordinatorNotes": "./src/coordinatorNotes.ts",
     "./pushOrder": "./src/pushOrder.ts",
     "./symlink": "./src/symlink.ts",
     "./path": "./src/path.ts",
