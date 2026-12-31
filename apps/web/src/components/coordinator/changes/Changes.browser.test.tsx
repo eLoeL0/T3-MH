@@ -102,7 +102,6 @@ function Table(props: {
       <ChangesTable
         list={list}
         checks={props.checks ?? []}
-        checkedFrom="2026-01-01T00:00:00.000Z"
         board={{
           environmentId: ENVIRONMENT_ID,
           rows: new Map(props.rows.map((entry) => [entry.key, entry])),

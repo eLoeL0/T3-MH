@@ -60,6 +60,7 @@ export function createAnnouncementHold(
       const askId = first && askIdOf(first);
       const newsId = first && newsIdOf(first);
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let hasSaid = false;
       const look = (isLate: boolean) => {
         const row = rowNow();
         // It goes on, or asks something else, which has a call of its own.
@@ -90,9 +91,14 @@ export function createAnnouncementHold(
           }
           return;
         }
-        stop(key);
-        if (isArmed || !isWaitingRow(row) || needsUser(open, row))
-          say(stuckCheckOf(open, row) !== null);
+        // The check can still be written down late, and end with faults for the user.
+        if (!mayBeChecked(open, row)) stop(key);
+        const isStuck = stuckCheckOf(open, row) !== null;
+        if (hasSaid && !isStuck) return;
+        if (isArmed || !isWaitingRow(row) || needsUser(open, row)) {
+          hasSaid = true;
+          say(isStuck);
+        }
       };
       look(false);
     },

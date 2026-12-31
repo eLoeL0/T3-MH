@@ -130,6 +130,8 @@ export const CoordinatorCheck = Schema.Struct({
   since: Schema.String,
   /** What the session changed after this is not checked yet. */
   after: IsoDateTime,
+  /** Good checks without a gap cover what it changed after this, up to `after`. */
+  goodFrom: Schema.NullOr(IsoDateTime),
   /** From 1. */
   round: Schema.Int,
   /**

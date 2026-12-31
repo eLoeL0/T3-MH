@@ -44,6 +44,7 @@ const check = (part: Partial<CoordinatorCheck> = {}): CoordinatorCheck => ({
   runId: "run-1",
   since: "message-1",
   after: "2026-12-31T00:00:00.000Z",
+  goodFrom: null,
   round: 3,
   state: "stuck",
   checkerId: ThreadId.make("checker"),
@@ -191,6 +192,13 @@ describe("what the server writes", () => {
   it("holds one check for each session, the newest", () => {
     const notes = withCheck(withCheck(emptyCoordinatorNotes, check()), check({ runId: "run-2" }));
     expect(notes.checks).toEqual([check({ runId: "run-2" })]);
+  });
+
+  it("forgets the earlier rounds when the work is good or the user took it", () => {
+    const earlier = [{ summary: "One fault.", faults: check().faults }];
+    const of = (state: CoordinatorCheck["state"]) =>
+      withCheck(emptyCoordinatorNotes, check({ state, earlier })).checks[0]?.earlier;
+    expect([of("good"), of("accepted"), of("faults")]).toEqual([[], [], earlier]);
   });
 
   it("holds the newest 200 decisions", () => {

@@ -74,6 +74,7 @@ const checks = (state?: CoordinatorCheck["state"], open = notes("ready", false))
               runId: "run-1",
               since: "message-1",
               after: "2026-12-31T00:00:00.000Z",
+              goodFrom: null,
               round: 1,
               state,
               checkerId: null,
@@ -191,6 +192,20 @@ describe("when a session on the map calls the user", () => {
     expect(app.said).not.toHaveBeenCalled();
     vi.advanceTimersByTime(NEWS_MS);
     expect(app.said).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, CoordinatorCheck["state"], unknown[]]>([
+    ["faults are left", "stuck", [[false], [true]]],
+    ["the work is good", "good", [[false]]],
+  ])("when the check is written down late, calls once more only if %s", (_name, result, calls) => {
+    using _timers = fakeTimers();
+    using app = setup(checks(), done);
+    vi.advanceTimersByTime(NEWS_MS);
+    app.put(checks("waiting"));
+    app.put(checks("checking"));
+    app.put(checks(result));
+    app.put(checks(result));
+    expect(app.said.mock.calls).toEqual(calls);
   });
 
   it("leaves the news to the next run when the session goes on", () => {

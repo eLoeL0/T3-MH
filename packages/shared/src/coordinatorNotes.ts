@@ -29,19 +29,22 @@ export const withAsk = (notes: CoordinatorNotes, ask: CoordinatorAsk): Coordinat
   asks: [...notes.asks.filter(({ threadId }) => threadId !== ask.threadId), ask],
 });
 
-const MOST_CHECKS = 200;
+/** Every client gets the whole notebook again with each change. */
+const MOST_CHECKS = 100;
 
 /** It has no result yet. */
 export const isOpenCheck = ({ state }: Pick<CoordinatorCheck, "state">) =>
   state === "waiting" || state === "held" || state === "checking";
 
-/** Only the newest check of a session counts. Its earlier rounds are inside it. */
-export const withCheck = (notes: CoordinatorNotes, check: CoordinatorCheck): CoordinatorNotes => ({
-  ...notes,
-  checks: [...notes.checks.filter(({ threadId }) => threadId !== check.threadId), check].slice(
-    -MOST_CHECKS,
-  ),
-});
+/** Only the newest check of a session counts. Its earlier rounds are inside it until it is over. */
+export const withCheck = (notes: CoordinatorNotes, check: CoordinatorCheck): CoordinatorNotes => {
+  const isOver = check.state === "good" || check.state === "accepted";
+  const others = notes.checks.filter(({ threadId }) => threadId !== check.threadId);
+  return {
+    ...notes,
+    checks: [...others, isOver ? { ...check, earlier: [] } : check].slice(-MOST_CHECKS),
+  };
+};
 
 export const withDecision = (
   notes: CoordinatorNotes,

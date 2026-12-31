@@ -81,13 +81,10 @@ export const makeCoordinatorSessions = Effect.gen(function* () {
   const next = (kind: string) => `${kind}:${++made}`;
   const apply = (event: OrchestrationV2DomainEvent) => store.apply(event).pipe(Effect.orDie);
 
+  const threadOf = (id: ThreadId, over?: Partial<OrchestrationV2AppThread>) =>
+    makeThread(id, ago(60), { projectId: SHOP, title: "Import", ...over });
   const thread = (id: ThreadId, over?: Partial<OrchestrationV2AppThread>) =>
-    apply(
-      threadCreatedEvent(
-        next("thread"),
-        makeThread(id, ago(60), { projectId: SHOP, title: "Import", ...over }),
-      ),
-    ).pipe(
+    apply(threadCreatedEvent(next("thread"), threadOf(id, over))).pipe(
       Effect.andThen(map.change({ type: "add", keys: [`${HERE}:${id}`] })),
       Effect.orDie,
       Effect.as(id),
@@ -255,7 +252,31 @@ export const makeCoordinatorSessions = Effect.gen(function* () {
           ],
         },
       });
-    return { says, ends, form, permission, changed, tasks };
+    /** The user does not want to see it for so many minutes from `NOW`. */
+    const snoozed = (minutes: number) =>
+      apply({
+        id: EventId.make(next("snoozed")),
+        type: "thread.snoozed",
+        threadId: session,
+        occurredAt: ago(0),
+        payload: threadOf(session, { snoozedAt: ago(0), snoozedUntil: ago(-minutes) }),
+      });
+    /** A card that waits for the user after its run, and that a new run takes away. */
+    const linkCard = (minutes: number, run: RunId = RUN) =>
+      apply(
+        turnItemUpdatedEvent(
+          next("item"),
+          makeTurnItem(session, TurnItemId.make("link-1"), ago(minutes), {
+            type: "link_request",
+            reason: "It needs the other computer.",
+            linkStatus: "pending",
+            runId: run,
+            nodeId: NodeId.make("node-1"),
+            status: "waiting",
+          }),
+        ),
+      );
+    return { says, ends, form, permission, changed, tasks, snoozed, linkCard };
   };
   return { apply, next, thread, on, ...on(SESSION) };
 });

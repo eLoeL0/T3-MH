@@ -131,6 +131,7 @@ describe("what a checker says about a change", () => {
     runId: "run",
     since: "message",
     after,
+    goodFrom: null,
     round: 1,
     state,
     checkerId: null,
@@ -153,15 +154,15 @@ describe("what a checker says about a change", () => {
     ["faults that the user took", check("accepted"), "faults"],
     ["could not see it", check("unsure"), null],
     ["no check left today", check("held"), null],
-    ["faults in newer work, after this was good", check("faults", LATER, "a", AT), "checked"],
   ])("%s", (_name, one, kind) => {
-    expect(checkOn(change("a"), [one], FROM)?.kind ?? null).toBe(kind);
+    expect(checkOn(change("a"), [one])?.kind ?? null).toBe(kind);
   });
 
-  it("does not show the result of newer work, and says nothing about work before the first check", () => {
-    const newer = check("good", LATER, "a", AT);
-    expect(checkOn(change("a"), [newer], FROM)).toEqual({ kind: "checked", check: null });
-    expect(checkOn(change("a", { at: FROM }), [newer], FROM)).toBeNull();
+  it("does not show the result of newer work, and says nothing about work that no check called good", () => {
+    const newer = { ...check("good", LATER, "a", AT), goodFrom: FROM };
+    expect(checkOn(change("a"), [newer])).toEqual({ kind: "checked", check: null });
+    expect(checkOn(change("a", { at: FROM }), [newer])).toBeNull();
+    expect(checkOn(change("a"), [{ ...newer, goodFrom: null }])).toBeNull();
   });
 });
 

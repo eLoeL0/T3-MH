@@ -368,11 +368,10 @@ export function ChangesTable(props: {
   /** The newest check of each session. */
   readonly checks: ReadonlyArray<CoordinatorCheck>;
   /** Work that ended before this was never checked. */
-  readonly checkedFrom: string | null;
   /** In the order of the sidebar. */
   readonly projects: ReadonlyMap<ProjectId, string>;
 }) {
-  const { list, board, checks, checkedFrom, projects } = props;
+  const { list, board, checks, projects } = props;
   const isWide = useMediaQuery("xl");
   const hasColumns = useMediaQuery("lg");
   const room: Room = isWide ? "wide" : hasColumns ? "middle" : "narrow";
@@ -505,7 +504,7 @@ export function ChangesTable(props: {
                     change={change}
                     look={look}
                     board={board}
-                    seen={checkOn(change, checks, checkedFrom)}
+                    seen={checkOn(change, checks)}
                     room={room}
                     isOpen={openId === change.id}
                     onToggle={() => setOpenId(openId === change.id ? null : change.id)}
@@ -565,7 +564,6 @@ export function Changes() {
       <ChangesTable
         list={list}
         checks={notes?.checking.on ? notes.checks : []}
-        checkedFrom={notes?.checking.from ?? null}
         board={{
           environmentId,
           rows: new Map(rows.map((row) => [row.key, row])),

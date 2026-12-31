@@ -33,6 +33,7 @@ export const checkOfRun = (
   runId: thread.runs.at(-1)!.id,
   since: "message-1",
   after: "2026-01-01T00:00:00.000Z",
+  goodFrom: null,
   round: 1,
   state,
   checkerId: null,

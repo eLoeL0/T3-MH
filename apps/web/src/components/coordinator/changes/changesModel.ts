@@ -125,20 +125,17 @@ const CHECK_KINDS: Partial<Record<CoordinatorCheck["state"], ChangeCheck["kind"]
   accepted: "faults",
 };
 
-/**
- * What the checker of its session says about a change. Null when it did not look since, and for
- * work that ended before `from`.
- */
+/** What the checker of its session says about a change. Null when no check covers it. */
 export function checkOn(
   change: Pick<AgentChange, "threadId" | "at">,
   checks: ReadonlyArray<CoordinatorCheck>,
-  from: string | null,
 ): ChangeCheck | null {
   const check = checks.find(({ threadId }) => threadId === change.threadId);
   const at = Date.parse(change.at);
-  if (check === undefined || from === null || at > Date.parse(check.at)) return null;
+  if (check === undefined || at > Date.parse(check.at)) return null;
   if (at <= Date.parse(check.after)) {
-    return at > Date.parse(from) ? { kind: "checked", check: null } : null;
+    const isGood = check.goodFrom !== null && at > Date.parse(check.goodFrom);
+    return isGood ? { kind: "checked", check: null } : null;
   }
   const kind = CHECK_KINDS[check.state];
   return kind === undefined ? null : { kind, check };

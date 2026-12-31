@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -22,6 +23,8 @@ import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
@@ -44,6 +47,7 @@ import * as CoordinatorMap from "./coordinatorMap.ts";
 import * as CoordinatorNotes from "./coordinatorNotes.ts";
 import type * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import type * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
+import * as VcsProcess from "./vcs/VcsProcess.ts";
 
 const COORDINATOR = makeCoordinatorThreadId("chat");
 const CLAUDE = ProviderInstanceId.make("claude_work");
@@ -82,7 +86,8 @@ interface Desk extends CoordinatorSessions {
   readonly map: CoordinatorMap.CoordinatorMapService["Service"];
   readonly launched: ReadonlyArray<ThreadLaunch.ThreadLaunchInput>;
   readonly stopped: ReadonlyArray<ThreadId>;
-  readonly sent: ReadonlyArray<ThreadManagement.ThreadManagementSendInput>;
+  /** What arrived. The same command arrives only once. */
+  readonly sent: Array<ThreadManagement.ThreadManagementSendInput>;
   readonly happens: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
   readonly still: Effect.Effect<Notebook>;
   /** Looks at the session and waits until nothing is left to do. */
@@ -129,7 +134,11 @@ const withDesk = <E, R>(
         streamReactorEvents: () => Stream.fromPubSub(events),
         sendToThread: (input) =>
           (world.sending ?? Effect.void).pipe(
-            Effect.andThen(Effect.sync(() => sent.push(input))),
+            Effect.andThen(
+              Effect.sync(() => {
+                if (!sent.some(({ commandId }) => commandId === input.commandId)) sent.push(input);
+              }),
+            ),
             Effect.as({} as ThreadManagement.ThreadManagementSendResult),
           ),
         interruptThread: ({ threadId }) =>
@@ -366,6 +375,8 @@ it.effect("sends faults back, checks again, and asks the user after the third ro
       // It goes on by itself. The user still has to decide, so there is no fourth round.
       yield* desk.finished(4, 8);
       assert.deepInclude((yield* desk.looked()).checks[0], { state: "stuck", runId: run(4) });
+      yield* desk.finished(6, 7, "The other computer answers again.");
+      assert.deepInclude((yield* desk.looked()).checks[0], { state: "stuck", runId: run(6) });
       assert.lengthOf(desk.launched, 3);
 
       yield* desk.says("Try once more.", 6);
@@ -375,6 +386,51 @@ it.effect("sends faults back, checks again, and asks the user after the third ro
         round: 1,
         earlier: [],
       });
+    }),
+  ),
+);
+
+it.effect("sends the faults again when a server stop took the message", () =>
+  withDesk({ checker: inTurn(faulty) }, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION);
+      yield* desk.says(TASK, 30);
+      yield* desk.finished(1, 20);
+      yield* desk.looked();
+      const [lost] = desk.sent.splice(0);
+      yield* desk.looked();
+      assert.deepEqual(desk.sent, [lost!]);
+      yield* desk.looked();
+      assert.lengthOf(desk.sent, 1);
+    }),
+  ),
+);
+
+it.effect("does not call work good that the user took with its faults", () =>
+  withDesk({ checker: inTurn(good, { ...faulty, verdict: "faults" }, good) }, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION);
+      yield* desk.says(TASK, 30);
+      yield* desk.finished(1, 20);
+      const [first] = (yield* desk.looked()).checks;
+      assert.isNull(first!.goodFrom);
+
+      yield* TestClock.adjust("10 minutes");
+      yield* desk.finished(2, -11);
+      yield* desk.checks.look(SESSION);
+      const [second] = (yield* desk.until((now) => stateOf(now) === "faults")).checks;
+      assert.deepInclude(second, { goodFrom: first!.after, after: first!.at });
+
+      yield* desk.notes.modify((now) => [
+        undefined,
+        withCheck(now, { ...second!, state: "stuck" }),
+      ]);
+      yield* desk.notes.change({ type: "check-accept", threadId: SESSION });
+      yield* TestClock.adjust("10 minutes");
+      yield* desk.finished(3, -21);
+      yield* desk.checks.look(SESSION);
+      const [third] = (yield* desk.until((now) => stateOf(now) === "good")).checks;
+      assert.deepInclude(third, { goodFrom: null, after: second!.at });
     }),
   ),
 );
@@ -566,6 +622,7 @@ it.effect.each([
           pictures: [],
           faults: [],
           earlier: [],
+          goodFrom: null,
         }),
       ]);
       const { checks } = yield* desk.until((now) => stateOf(now) === "good");
@@ -608,6 +665,72 @@ it.effect("gives a question that needs the user the way, also when a check alrea
   ),
 );
 
+it.effect("leaves a session alone that the user put away, and checks it when it comes back", () =>
+  withDesk({}, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION);
+      yield* desk.says(TASK, 30);
+      yield* desk.finished();
+      yield* desk.snoozed(60);
+      assert.equal(stateOf(yield* desk.looked()), "waiting");
+      assert.lengthOf(desk.launched, 0);
+      yield* TestClock.adjust("60 minutes");
+      yield* desk.until((now) => stateOf(now) === "good");
+    }),
+  ),
+);
+
+it.effect.each<{
+  readonly name: string;
+  readonly comes: (desk: Desk) => Effect.Effect<unknown, WorldError>;
+  readonly state: CoordinatorCheck["state"];
+}>([
+  { name: "the user put it away", comes: (desk) => desk.snoozed(60), state: "waiting" },
+  { name: "a card waits for the user", comes: (desk) => desk.linkCard(1), state: "unsure" },
+])("does not send faults when $name during the check", ({ comes, state }) =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    const checker = () =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(ready)),
+        Effect.as(faulty),
+      );
+    yield* withDesk({ checker }, (desk) =>
+      Effect.gen(function* () {
+        yield* desk.thread(SESSION);
+        yield* desk.says(TASK, 30);
+        yield* desk.finished();
+        yield* desk.checks.look(SESSION);
+        yield* Deferred.await(started);
+        yield* comes(desk);
+        yield* Deferred.succeed(ready, undefined);
+        assert.equal(stateOf(yield* desk.still), state);
+        assert.lengthOf(desk.sent, 0);
+        assert.lengthOf(desk.launched, 1);
+      }),
+    );
+  }),
+);
+
+it.effect("leaves a card for the user that a message would take away", () =>
+  withDesk({}, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION);
+      yield* desk.says(TASK, 30);
+      yield* desk.tasks(["Test it on the phone"], [], 2);
+      yield* desk.ends("I need the other computer.", 2);
+      yield* desk.linkCard(1);
+      yield* desk.looked();
+      assert.lengthOf(desk.sent, 0);
+      yield* desk.finished(2, 1);
+      yield* desk.linkCard(1, run(2));
+      assert.equal(stateOf(yield* desk.looked()), "unsure");
+      assert.lengthOf(desk.launched, 0);
+    }),
+  ),
+);
+
 it.effect("tells a session that stopped in the middle once what is still open", () =>
   withDesk({}, (desk) =>
     Effect.gen(function* () {
@@ -620,6 +743,9 @@ it.effect("tells a session that stopped in the middle once what is still open", 
       assert.include(desk.sent[0]!.text, "Test it on the phone");
       assert.notInclude(desk.sent[0]!.text, "Mend the total");
       assert.deepEqual(checks, []);
+      const [lost] = desk.sent.splice(0);
+      yield* desk.looked();
+      assert.deepEqual(desk.sent, [lost!], "a server stop took the message");
 
       yield* desk.tasks(["Test it on the phone"], [], 1, run(2));
       yield* desk.ends("I could not.", 1, run(2));
@@ -643,5 +769,30 @@ it.effect.each([
       yield* desk.looked();
       assert.lengthOf(desk.sent, 0);
     }),
+  ),
+);
+
+it.effect("sees in Git when somebody edits a line that was changed before", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const vcs = yield* VcsProcess.VcsProcess;
+    const folder = yield* fs.makeTempDirectoryScoped({ prefix: "coordinator-checks-git-" });
+    const write = (text: string) => fs.writeFileString(`${folder}/cart.ts`, text);
+    const git = (...args: ReadonlyArray<string>) =>
+      vcs.run({ operation: "test", command: "git", args, cwd: folder });
+    const who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    yield* git("init", "--initial-branch=main");
+    yield* write("total = 1\n");
+    yield* git("add", "cart.ts");
+    yield* git(...who, "commit", "--no-gpg-sign", "-m", "start");
+    const stateOf = CoordinatorChecks.makeStateOf(vcs);
+    yield* write("total = 2\n");
+    const before = yield* stateOf(folder);
+    assert.equal(yield* stateOf(folder), before);
+    yield* write("total = 3\n");
+    assert.notEqual(yield* stateOf(folder), before);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(VcsProcess.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   ),
 );

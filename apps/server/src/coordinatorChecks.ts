@@ -77,6 +77,14 @@ const PICTURE = /\.(?:png|jpe?g|webp)$/i;
 /** evals/coordinator-asks measured the same for reading: more effort only where a miss is dear. */
 const EFFORT: Record<Care, string> = { quick: "low", normal: "high", strict: "xhigh" };
 
+/** A session starts or ends a turn, or the user takes it back into their list. */
+const LOOK_AFTER: ReadonlySet<string> = new Set([
+  "run.created",
+  "run.updated",
+  "thread.unsnoozed",
+  "thread.unignored",
+]);
+
 const CHECKER = "check:";
 const STOPPED = "The check was stopped before it had a result.";
 const ASKS_FIRST = "It has a question for you first.";
@@ -147,7 +155,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
   const chat = CoordinatorChat.make(projections, threads);
   const sessions = yield* CoordinatorSessions.make(environmentId);
   const runner = yield* KeyedLock.makeRunner<string>();
-  const nextFreeCheck = yield* FiberHandle.make<void, never>();
+  const nextPump = yield* FiberHandle.make<void, never>();
   /** The checkers that this process waits for. Another one in the notebook is from before a restart. */
   const inHand = new Set<ThreadId>();
 
@@ -216,11 +224,15 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       { ...notes, decisions: notes.decisions.filter((decision) => decision.id !== id) },
     ]);
 
-  /** A session that stopped in the middle hears once per order what is still open. */
+  /**
+   * A session that stopped in the middle hears once per order what is still open. Until it runs
+   * again, a server stop could have taken the message, so it goes out again.
+   */
   const goOn = Effect.fn("CoordinatorChecks.goOn")(function* (
     shell: OrchestrationV2ThreadShell,
     report: string,
     since: string,
+    endedAt: string,
   ) {
     const now = yield* DateTime.now;
     const { status } = parseAgentReport(report);
@@ -232,6 +244,8 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     if (
       openTasks.length === 0 ||
       isPutAway(shell, now) ||
+      // A card can wait for the user after its run, and a message would take it away.
+      shell.pendingRuntimeRequest !== null ||
       openAskOf(shell, now) !== null ||
       status === "blocked" ||
       status === "decide" ||
@@ -251,12 +265,12 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       others: [{ label: "Leave it", happens: "The session stays where it is." }],
       step: "go-on",
     });
-    const isFirst = yield* notebook.modify((notes) =>
-      notes.checking.on && notes.decisions.every((known) => known.id !== id)
-        ? [true, withDecision(notes, decision)]
-        : [false, notes],
-    );
-    if (!isFirst) return;
+    const isOpen = yield* notebook.modify((notes) => {
+      const known = notes.decisions.find((made) => made.id === id);
+      if (known !== undefined) return [known.at >= endedAt, notes];
+      return notes.checking.on ? [true, withDecision(notes, decision)] : [false, notes];
+    });
+    if (!isOpen) return;
     yield* chat
       .tell(shell, `coordinator-go-on:${id}`, goOnMessage(openTasks))
       .pipe(
@@ -281,23 +295,27 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       }
       return;
     }
-    if (known?.runId === runId) return;
+    if (known?.runId === runId) {
+      if (known.state !== "faults") return;
+      const ready = yield* readiness(notes, known);
+      return ready.type === "ready" ? yield* sendFaults(ready.shell, known) : undefined;
+    }
     const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
     const run = runs.find(({ id }) => id === runId);
     if (run?.completedAt == null || DateTime.formatIso(run.completedAt) <= from) return;
     const since = userWordsIn(yield* sessions.usersMessages(threadId), isOrder).last?.id ?? "";
     const isSameOrder = known?.since === since;
+    // The user has the faults of the last round. Until they say something, no new round helps.
+    if (known?.state === "stuck" && isSameOrder) {
+      yield* update(known, { runId });
+      return;
+    }
     const report = yield* sessions.lastReport(threadId, runId);
     if (!isFinished(report)) {
       if (known !== undefined && isOpenCheck(known)) {
         yield* update(known, { state: "unsure", summary: STOPPED });
       }
-      return yield* goOn(shell, report, since);
-    }
-    // The user has the faults of the last round. Until they say something, no new round helps.
-    if (known?.state === "stuck" && isSameOrder) {
-      yield* update(known, { runId });
-      return;
+      return yield* goOn(shell, report, since, DateTime.formatIso(run.completedAt));
     }
     // Its files are not known yet. The run changes once more when they are.
     if (run.checkpointId === null && (yield* threads.hasUnsettledCheckpointCapture(threadId)))
@@ -313,6 +331,12 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       runId,
       since,
       after,
+      goodFrom:
+        known === undefined || known.state === "accepted" || after === from
+          ? null
+          : known.state === "good"
+            ? (known.goodFrom ?? known.after)
+            : known.goodFrom,
       round: !goesOn ? 1 : known.state === "faults" ? known.round + 1 : known.round,
       state: "waiting",
       checkerId: null,
@@ -347,14 +371,14 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     ) {
       return { type: "over", why: STOPPED } as const;
     }
-    const open = notes.reads ? openAskOf(shell, yield* DateTime.now) : null;
-    if (open === null) return { type: "ready", shell } as const;
-    const ask = notes.asks.find(
-      (known) => known.threadId === threadId && known.askId === open.askId,
-    );
+    const now = yield* DateTime.now;
+    if (isPutAway(shell, now)) return { type: "later", at: shell.snoozedUntil ?? null } as const;
+    const open = notes.reads ? openAskOf(shell, now) : null;
+    const ask = open && notes.asks.find((a) => a.threadId === threadId && a.askId === open.askId);
     // The coordinator may answer it, and then the session goes on.
-    if (ask === undefined || ask.state === "reading") return { type: "later" } as const;
-    return ask.needsUser
+    if (ask === undefined || ask?.state === "reading") return { type: "later", at: null } as const;
+    // A card that only the user can answer goes away as soon as the session gets a message.
+    return ask?.needsUser === true || shell.pendingRuntimeRequest !== null
       ? ({ type: "over", why: ASKS_FIRST } as const)
       : ({ type: "ready", shell } as const);
   });
@@ -499,6 +523,23 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     return real.slice(0, MOST_PICTURES);
   });
 
+  const faultsDecisionId = ({ threadId, checkerId }: CoordinatorCheck) =>
+    `${threadId}:faults:${checkerId}`;
+
+  /** The same faults arrive only once, so this can run again until the session goes on. */
+  const sendFaults = (shell: OrchestrationV2ThreadShell, check: CoordinatorCheck) =>
+    chat.tell(shell, `coordinator-${check.checkerId}`, faultsMessage(check.faults)).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("sending faults to a session failed", {
+          threadId: shell.id,
+          cause,
+        }).pipe(
+          Effect.andThen(dropDecision(faultsDecisionId(check))),
+          Effect.andThen(update(check, { state: "unsure", summary: NOT_SENT })),
+        ),
+      ),
+    );
+
   /** The faults and the decision to send them back stand in the notebook before the message goes. */
   const sendBack = Effect.fn("CoordinatorChecks.sendBack")(function* (
     shell: OrchestrationV2ThreadShell,
@@ -506,10 +547,9 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     result: Pick<CoordinatorCheck, "summary" | "proof" | "pictures" | "faults" | "at">,
   ) {
     const { faults, at } = result;
-    const id = `${shell.id}:faults:${check.checkerId}`;
     const count = `${faults.length} ${faults.length === 1 ? "fault" : "faults"}`;
     const decision = decide(shell, {
-      id,
+      id: faultsDecisionId(check),
       at,
       asked: `A checker found ${count} in the finished work.`,
       what: `Mend ${faults.length === 1 ? "it" : "them"}: ${faults.map(({ what }) => what).join(" ")}`,
@@ -523,18 +563,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
         ? [true, withDecision(withCheck(notes, sent), decision)]
         : [false, notes],
     );
-    if (!isMine) return;
-    yield* chat.tell(shell, `coordinator-${check.checkerId}`, faultsMessage(faults)).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("sending faults to a session failed", {
-          threadId: shell.id,
-          cause,
-        }).pipe(
-          Effect.andThen(dropDecision(id)),
-          Effect.andThen(update(sent, { state: "unsure", summary: NOT_SENT })),
-        ),
-      ),
-    );
+    if (isMine) yield* sendFaults(shell, sent);
   });
 
   const settle = Effect.fn("CoordinatorChecks.settle")(function* (
@@ -574,7 +603,15 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       at,
     };
     if (state === "faults" && check.round < CHECK_ROUNDS) {
-      return yield* sendBack(shell, check, result);
+      const ready = yield* readiness(yield* notebook.get, check);
+      if (ready.type === "ready") return yield* sendBack(ready.shell, check, result);
+      yield* update(
+        check,
+        ready.type === "over"
+          ? { state: "unsure", summary: ready.why, at }
+          : { state: "waiting", checkerId: null },
+      );
+      return;
     }
     yield* update(check, { ...result, state: state === "faults" ? "stuck" : state });
   }, Effect.uninterruptible);
@@ -650,6 +687,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
 
   const pumpNow = Effect.fn("CoordinatorChecks.pump")(function* () {
     const { checks } = yield* notebook.get;
+    const again: Array<DateTime.Utc> = [];
     for (const check of checks) {
       if (check.state === "checking" && check.checkerId !== null && !inHand.has(check.checkerId)) {
         yield* begin(check, check.checkerId, true);
@@ -657,19 +695,22 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       if (check.state !== "waiting" && check.state !== "held") continue;
       const ready = yield* readiness(yield* notebook.get, check);
       if (ready.type === "over") yield* update(check, { state: "unsure", summary: ready.why });
+      if (ready.type === "later" && ready.at !== null) again.push(ready.at);
       if (ready.type === "ready" && !(yield* claim(check))) break;
     }
     const notes = yield* notebook.get;
     const now = yield* DateTime.now;
     const started = startedToday(notes, now);
     const next = started[started.length - notes.checking.perDay];
-    if (next === undefined || !notes.checks.some(({ state }) => state === "held")) {
-      return yield* FiberHandle.clear(nextFreeCheck);
+    if (next !== undefined && notes.checks.some(({ state }) => state === "held")) {
+      again.push(DateTime.addDuration(DateTime.makeUnsafe(next), DAY));
     }
-    const free = DateTime.addDuration(DateTime.makeUnsafe(next), DAY);
+    if (again.length === 0) return yield* FiberHandle.clear(nextPump);
     yield* FiberHandle.run(
-      nextFreeCheck,
-      Effect.sleep(DateTime.distance(now, free)).pipe(Effect.andThen(Effect.suspend(() => pump))),
+      nextPump,
+      Effect.sleep(DateTime.distance(now, again.reduce(DateTime.min))).pipe(
+        Effect.andThen(Effect.suspend(() => pump)),
+      ),
     );
   });
 
@@ -735,7 +776,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       yield* dropOldPictures.pipe(Effect.ignore({ log: true }));
       yield* forkParked(
         threads.streamReactorEvents("lifecycle").pipe(
-          Stream.filter(({ type }) => type === "run.created" || type === "run.updated"),
+          Stream.filter(({ type }) => LOOK_AFTER.has(type)),
           Stream.runForEach(({ threadId }) => look(threadId)),
           Effect.catchCause((cause) =>
             Effect.logWarning("watching the sessions for finished work ended", { cause }),
@@ -750,6 +791,30 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
   return CoordinatorChecks.of({ start, look });
 });
 
+/** New files stay out: a test that the checker runs can leave some behind. */
+export const makeStateOf = (vcs: VcsProcess.VcsProcess["Service"]) => (folder: string) => {
+  const git = (...args: ReadonlyArray<string>) =>
+    vcs
+      .run({
+        operation: "CoordinatorChecks.git",
+        command: "git",
+        args: ["--no-optional-locks", ...VcsProcess.WORKSPACE_GIT_HARDENED_CONFIG_ARGS, ...args],
+        cwd: folder,
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.map(({ stdout }) => stdout));
+  return Effect.all([
+    git("rev-parse", "HEAD"),
+    git("symbolic-ref", "--quiet", "HEAD"),
+    // The words of a long diff are cut off, its numbers are not.
+    git("diff", "HEAD", "--numstat"),
+    git("diff", "HEAD", "--no-ext-diff", "--unified=0"),
+  ]).pipe(
+    Effect.map((parts) => parts.join("\n")),
+    Effect.orElseSucceed(() => ""),
+  );
+};
+
 export const layer = Layer.effect(
   CoordinatorChecks,
   Effect.gen(function* () {
@@ -757,16 +822,6 @@ export const layer = Layer.effect(
     const projects = yield* ProjectStore.ProjectStoreV2;
     const providers = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const vcs = yield* VcsProcess.VcsProcess;
-    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
-      vcs
-        .run({
-          operation: "CoordinatorChecks.git",
-          command: "git",
-          args: ["--no-optional-locks", ...VcsProcess.WORKSPACE_GIT_HARDENED_CONFIG_ARGS, ...args],
-          cwd,
-          allowNonZeroExit: true,
-        })
-        .pipe(Effect.map(({ stdout }) => stdout));
     return yield* make({
       environmentId: yield* environment.getEnvironmentId,
       threads: yield* ThreadManagement.ThreadManagementService,
@@ -778,15 +833,7 @@ export const layer = Layer.effect(
       isClaude: Effect.fn("CoordinatorChecks.isClaude")(function* (instanceId) {
         return (yield* providers.getInstance(instanceId))?.driverKind === CoordinatorChat.CLAUDE;
       }),
-      stateOf: (folder) =>
-        Effect.all([
-          git(folder, "rev-parse", "HEAD"),
-          git(folder, "symbolic-ref", "--quiet", "HEAD"),
-          git(folder, "diff", "HEAD", "--numstat"),
-        ]).pipe(
-          Effect.map((parts) => parts.join("\n")),
-          Effect.orElseSucceed(() => ""),
-        ),
+      stateOf: makeStateOf(vcs),
     });
   }),
 );
