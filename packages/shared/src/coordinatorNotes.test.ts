@@ -43,6 +43,7 @@ const check = (part: Partial<CoordinatorCheck> = {}): CoordinatorCheck => ({
   threadId: session,
   runId: "run-1",
   since: "message-1",
+  after: "2026-12-31T00:00:00.000Z",
   round: 3,
   state: "stuck",
   checkerId: ThreadId.make("checker"),
@@ -143,7 +144,20 @@ describe("applyCoordinatorNotesChange", () => {
       perDay: 5,
       started: [NOW],
     });
-    expect(after(full, { type: "switch", checks: false }).checking.on).toBe(false);
+  });
+
+  it("forgets the checks without a result when they are switched off, and old work when on", () => {
+    const checks = [
+      check({ state: "checking" }),
+      check({ threadId: ThreadId.make("other"), state: "good" }),
+    ];
+    const off = after({ ...emptyCoordinatorNotes, checks }, { type: "switch", checks: false });
+    expect(off.checks).toEqual([checks[1]]);
+    expect(off.checking).toMatchObject({ on: false, from: null });
+    expect(after(off, { type: "switch", checks: true }).checking).toMatchObject({
+      on: true,
+      from: NOW,
+    });
   });
 
   it.each<CoordinatorCheck["state"]>(["waiting", "held", "checking", "good", "faults", "accepted"])(

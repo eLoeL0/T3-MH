@@ -1,18 +1,5 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  EventId,
-  MessageId,
-  NodeId,
-  ProjectId,
-  ProviderSessionId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts/baseSchemas";
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import type {
   CoordinatorCard,
@@ -24,8 +11,6 @@ import { TextGenerationError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2AppThread,
-  OrchestrationV2DomainEvent,
-  OrchestrationV2RuntimeRequest,
   OrchestrationV2ServerCommand,
   OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
@@ -37,46 +22,38 @@ import {
   type PurposeReading,
 } from "@t3tools/shared/coordinatorAsk";
 import { withAsk, withDecision } from "@t3tools/shared/coordinatorNotes";
+import { StrictReading } from "@t3tools/shared/coordinatorStrict";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
-  makeMessage,
-  makeNode,
-  makeRun,
-  makeThread,
-  makeTurnItem,
-  messageUpdatedEvent,
-  nodeUpdatedEvent,
-  runEvent,
-  threadCreatedEvent,
-  turnItemUpdatedEvent,
-} from "../testkit/PersistenceFixtures.ts";
-import * as ServerConfig from "./config.ts";
+  ago,
+  type CoordinatorSessions,
+  HERE,
+  layerCoordinatorWorld,
+  makeCoordinatorSessions,
+  NOW,
+  REQUEST,
+  RUN,
+  SESSION,
+  SHOP,
+} from "../testkit/CoordinatorSessions.ts";
+import { makeMessage, messageUpdatedEvent } from "../testkit/PersistenceFixtures.ts";
 import * as CoordinatorAsks from "./coordinatorAsks.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
 import * as CoordinatorNotes from "./coordinatorNotes.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import type * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
-import * as SqlitePersistence from "./persistence/Sqlite.ts";
 
-const NOW = Date.parse("2026-12-31T10:00:00.000Z");
-const ago = (minutes: number) => DateTime.makeUnsafe(NOW - minutes * 60_000);
-const HERE = EnvironmentId.make("here");
-const SHOP = ProjectId.make("project:shop");
-const SESSION = ThreadId.make("session");
 const COORDINATOR = makeCoordinatorThreadId("chat");
 const CLAUDE = ProviderInstanceId.make("claude_work");
-const RUN = RunId.make("run-1");
-const REQUEST = RuntimeRequestId.make("request-1");
 const TASK = "Test the import with all six banks, please.";
 const REPORT = `**Decide: go on with the other four banks?**
 
@@ -167,6 +144,7 @@ interface Model {
   /** What the thinking model gives back, by the number of the try. */
   readonly read?: (round: number) => Effect.Effect<AskReading, TextGenerationError>;
   readonly purpose?: typeof PurposeReading.Type;
+  readonly strict?: Effect.Effect<StrictReading>;
   /** Runs once after the last word of the models, when the server looks into the notebook. */
   readonly onAnswer?: (notes: Desk["notes"]) => Effect.Effect<void>;
   /** Runs while the answer is on its way to the session. */
@@ -175,13 +153,13 @@ interface Model {
 
 const noModel = new TextGenerationError({ operation: "generateStructuredAnswer", detail: "Gone." });
 
-interface Desk {
+interface Desk extends CoordinatorSessions {
   readonly asks: CoordinatorAsks.CoordinatorAsks["Service"];
   readonly notes: CoordinatorNotes.CoordinatorNotesService["Service"];
   readonly map: CoordinatorMap.CoordinatorMapService["Service"];
   readonly hub: MilestoneHub.MilestoneHub["Service"];
   readonly calls: ReadonlyArray<{
-    readonly kind: "read" | "check" | "purpose";
+    readonly kind: "read" | "check" | "purpose" | "strict";
     readonly prompt: string;
     readonly model: ModelSelection;
   }>;
@@ -190,28 +168,6 @@ interface Desk {
   /** Looks at the session and waits until nothing is left to do. */
   readonly looked: (threadId?: ThreadId) => Effect.Effect<Notebook>;
   readonly until: (is: (notes: Notebook) => boolean) => Effect.Effect<Notebook>;
-  readonly thread: (
-    id: ThreadId,
-    over?: Partial<OrchestrationV2AppThread>,
-  ) => Effect.Effect<ThreadId>;
-  readonly says: (
-    text: string,
-    minutes: number,
-    by?: "user" | "agent",
-    run?: RunId | null,
-  ) => Effect.Effect<void>;
-  /** A turn that ends with this message. */
-  readonly ends: (
-    text: string,
-    minutes: number,
-    run?: RunId,
-    status?: "completed" | "failed" | "running" | "interrupted",
-  ) => Effect.Effect<void>;
-  readonly form: (
-    questions: ReadonlyArray<OrchestrationV2UserInputQuestion>,
-    over?: Partial<OrchestrationV2RuntimeRequest>,
-  ) => Effect.Effect<void>;
-  readonly permission: (over?: Partial<OrchestrationV2RuntimeRequest>) => Effect.Effect<void>;
 }
 
 /** A server with one session of the user on the map. No provider, no money. */
@@ -229,7 +185,7 @@ const withDesk = <E, R>(
     readonly prompt: string;
     readonly modelSelection: ModelSelection;
   }): Effect.Effect<
-    AskReading | typeof AskSecondLook.Type | typeof PurposeReading.Type,
+    AskReading | typeof AskSecondLook.Type | typeof PurposeReading.Type | StrictReading,
     TextGenerationError
   > =>
     Effect.gen(function* () {
@@ -238,25 +194,17 @@ const withDesk = <E, R>(
           ? "read"
           : input.outputSchema === AskSecondLook
             ? "check"
-            : "purpose";
+            : input.outputSchema === StrictReading
+              ? "strict"
+              : "purpose";
       calls.push({ kind, prompt: input.prompt, model: input.modelSelection });
       if (kind === "read") return yield* model.read?.(++round) ?? Effect.fail(noModel);
       if (kind === "check") return { problems: [] };
+      if (kind === "strict") return yield* model.strict ?? Effect.fail(noModel);
       return model.purpose ?? { found: false, why: "", motto: "", doneWhen: "" };
     });
-  const layerWorld = Layer.mergeAll(
-    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
-    CoordinatorMap.layer,
-    CoordinatorNotes.layer,
-    MilestoneHub.layer,
-  ).pipe(
-    Layer.provideMerge(SqlitePersistence.layerMemory),
-    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "coordinator-asks-" })),
-    Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
-  );
   return Effect.gen(function* () {
-    yield* TestClock.setTime(NOW);
-    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sessions = yield* makeCoordinatorSessions;
     const notes = yield* CoordinatorNotes.CoordinatorNotesService;
     let isAnswering = false;
     const get = notes.get.pipe(
@@ -268,7 +216,7 @@ const withDesk = <E, R>(
     );
     const asks: Desk["asks"] = yield* CoordinatorAsks.make({
       environmentId: HERE,
-      projectTitle: () => Effect.succeed("Shop"),
+      projectOf: () => Effect.succeed({ title: "Shop", folder: "/work/shop" }),
       isClaude: (instanceId) => Effect.succeed(instanceId === CLAUDE),
       textGeneration: { generateStructuredAnswer: (input) => generate(input) as never },
       threads: {
@@ -286,79 +234,8 @@ const withDesk = <E, R>(
     }).pipe(Effect.provideService(CoordinatorNotes.CoordinatorNotesService, { ...notes, get }));
     const map = yield* CoordinatorMap.CoordinatorMapService;
     const hub = yield* MilestoneHub.MilestoneHub;
-    let made = 0;
-    const next = (kind: string) => `${kind}:${++made}`;
-    const apply = (event: OrchestrationV2DomainEvent) => store.apply(event).pipe(Effect.orDie);
-
-    const says: Desk["says"] = (text, minutes, by = "user", run = null) =>
-      apply(
-        messageUpdatedEvent(
-          next("said"),
-          makeMessage(SESSION, MessageId.make(next("message")), ago(minutes), {
-            role: "user",
-            text,
-            runId: run,
-            createdBy: by,
-            creationSource: by === "user" ? "web" : "mcp",
-          }),
-        ),
-      );
-    const request = Effect.fnUntraced(function* (
-      kind: OrchestrationV2RuntimeRequest["kind"],
-      over: Partial<OrchestrationV2RuntimeRequest> = {},
-    ) {
-      yield* apply({
-        id: EventId.make(next("request")),
-        type: "runtime-request.updated",
-        threadId: SESSION,
-        occurredAt: ago(1),
-        payload: {
-          id: REQUEST,
-          nodeId: NodeId.make("node-1"),
-          providerTurnId: null,
-          nativeRequestRef: null,
-          kind,
-          status: "pending",
-          responseCapability: {
-            type: "live",
-            providerSessionId: ProviderSessionId.make("provider-1"),
-          },
-          createdAt: ago(1),
-          resolvedAt: null,
-          ...over,
-        },
-      });
-    });
-    const ends: Desk["ends"] = Effect.fnUntraced(function* (
-      text,
-      minutes,
-      run = RUN,
-      status = "completed",
-    ) {
-      yield* apply(
-        runEvent(
-          next("run"),
-          "run.updated",
-          makeRun(SESSION, run, ago(minutes), { status, ordinal: ++made }),
-        ),
-      );
-      yield* apply(
-        messageUpdatedEvent(
-          next("report"),
-          makeMessage(SESSION, MessageId.make(next("message")), ago(minutes), { text, runId: run }),
-        ),
-      );
-    });
-    const asksInRun = Effect.fnUntraced(function* () {
-      yield* ends("I need one thing from you.", 2, RUN, "running");
-      yield* apply(
-        nodeUpdatedEvent(
-          next("node"),
-          makeNode(SESSION, NodeId.make("node-1"), ago(1), { runId: RUN }),
-        ),
-      );
-    });
     const desk: Desk = {
+      ...sessions,
       asks,
       notes,
       map,
@@ -375,59 +252,11 @@ const withDesk = <E, R>(
         ),
       until: (is) =>
         notes.subscribe().pipe(Stream.filter(is), Stream.runHead, Effect.map(Option.getOrThrow)),
-      thread: (id, over) =>
-        apply(
-          threadCreatedEvent(
-            next("thread"),
-            makeThread(id, ago(60), { projectId: SHOP, title: "Import", ...over }),
-          ),
-        ).pipe(
-          Effect.andThen(map.change({ type: "add", keys: [`${HERE}:${id}`] })),
-          Effect.orDie,
-          Effect.as(id),
-        ),
-      says,
-      ends,
-      form: Effect.fnUntraced(function* (questions, over) {
-        yield* asksInRun();
-        yield* apply(
-          turnItemUpdatedEvent(
-            next("item"),
-            makeTurnItem(SESSION, TurnItemId.make("item-1"), ago(1), {
-              type: "user_input_request",
-              requestId: REQUEST,
-              questions,
-              runId: RUN,
-              nodeId: NodeId.make("node-1"),
-              status: "waiting",
-            }),
-          ),
-        );
-        yield* request("user_input", over);
-      }),
-      permission: Effect.fnUntraced(function* (over) {
-        yield* asksInRun();
-        yield* apply(
-          turnItemUpdatedEvent(
-            next("item"),
-            makeTurnItem(SESSION, TurnItemId.make("item-1"), ago(1), {
-              type: "approval_request",
-              requestId: REQUEST,
-              requestKind: "command",
-              prompt: "rm -rf /work/old-tests",
-              runId: RUN,
-              nodeId: NodeId.make("node-1"),
-              status: "waiting",
-            }),
-          ),
-        );
-        yield* request("command", over);
-      }),
     };
     yield* body(desk);
   }).pipe(
     Effect.scoped,
-    Effect.provide(layerWorld),
+    Effect.provide(layerCoordinatorWorld("coordinator-asks-")),
     Effect.provideService(Quiescence.Quiescence, quiescence.tracker),
   );
 };
@@ -1073,6 +902,79 @@ it.effect("keeps what the user said to a permission", () =>
       );
     }),
   ),
+);
+
+const HARMLESS: StrictReading = {
+  what: "Delete the built files.",
+  harms: [],
+  waits: [],
+  why: "The strict checker found no harm.",
+};
+
+it.effect.each([
+  {
+    name: "allow one that deletes only files of the session's own folder",
+    prompt: "rm -rf /work/shop-cart/dist",
+    strict: HARMLESS,
+    would: "allow",
+  },
+  {
+    name: "send one back that the code cannot read",
+    prompt: "rm -rf /work/shop-cart/*",
+    strict: HARMLESS,
+    would: "rewrite",
+  },
+  {
+    name: "leave one with harm to the user",
+    prompt: "rm -rf /work/shop-cart/data",
+    strict: { ...HARMLESS, harms: ["The data has no copy."] },
+    would: "ask",
+  },
+] as const)(
+  "notes that the strict check would $name, and does nothing",
+  ({ prompt, strict, would }) =>
+    withDesk({ strict: Effect.succeed(strict) }, (desk) =>
+      Effect.gen(function* () {
+        yield* desk.thread(COORDINATOR, { modelSelection: { instanceId: CLAUDE, model: "big" } });
+        yield* desk.thread(SESSION, { worktreePath: "/work/shop-cart" });
+        yield* desk.permission({}, prompt);
+        const waiting = yield* desk.looked();
+        assert.deepInclude(waiting.strict[0], { threadId: SESSION, would, user: null });
+        assert.lengthOf(waiting.asks, 1);
+        const call = desk.calls.find(({ kind }) => kind === "strict")!;
+        assert.include(call.prompt, prompt);
+        assert.deepEqual(call.model.options, [{ id: "effort", value: "high" }]);
+
+        yield* desk.permission({ status: "resolved", decision: "accept" }, prompt);
+        const answered = yield* desk.looked();
+        assert.deepEqual(answered.strict, [{ ...waiting.strict[0]!, user: "allowed" }]);
+        assert.deepEqual([desk.sent, desk.commands], [[], []]);
+      }),
+    ),
+);
+
+it.effect("notes the user's answer too when it came before the strict check was ready", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const goOn = yield* Deferred.make<void>();
+    const strict = Deferred.succeed(started, undefined).pipe(
+      Effect.andThen(Deferred.await(goOn)),
+      Effect.as(HARMLESS),
+    );
+    yield* withDesk({ strict }, (desk) =>
+      Effect.gen(function* () {
+        yield* desk.thread(SESSION);
+        yield* desk.permission();
+        yield* desk.asks.look(SESSION);
+        yield* Deferred.await(started);
+        yield* desk.permission({ status: "resolved", decision: "decline" });
+        yield* desk.asks.look(SESSION);
+        yield* desk.until(({ asks }) => asks.length === 0);
+        yield* Deferred.succeed(goOn, undefined);
+        assert.deepInclude((yield* desk.looked()).strict[0], { user: "refused" });
+      }),
+    );
+  }),
 );
 
 const PURPOSE = { why: "Every bank works.", motto: "All six.", doneWhen: "Six are green." };

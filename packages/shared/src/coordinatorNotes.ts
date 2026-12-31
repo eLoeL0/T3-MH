@@ -4,6 +4,7 @@ import type {
   CoordinatorDecision,
   CoordinatorNotes,
   CoordinatorNotesChange,
+  CoordinatorStrictNote,
 } from "@t3tools/contracts/coordinatorNotes";
 
 const MOST_DECISIONS = 200;
@@ -28,10 +29,18 @@ export const withAsk = (notes: CoordinatorNotes, ask: CoordinatorAsk): Coordinat
   asks: [...notes.asks.filter(({ threadId }) => threadId !== ask.threadId), ask],
 });
 
+const MOST_CHECKS = 200;
+
+/** It has no result yet. */
+export const isOpenCheck = ({ state }: Pick<CoordinatorCheck, "state">) =>
+  state === "waiting" || state === "held" || state === "checking";
+
 /** Only the newest check of a session counts. Its earlier rounds are inside it. */
 export const withCheck = (notes: CoordinatorNotes, check: CoordinatorCheck): CoordinatorNotes => ({
   ...notes,
-  checks: [...notes.checks.filter(({ threadId }) => threadId !== check.threadId), check],
+  checks: [...notes.checks.filter(({ threadId }) => threadId !== check.threadId), check].slice(
+    -MOST_CHECKS,
+  ),
 });
 
 export const withDecision = (
@@ -40,6 +49,17 @@ export const withDecision = (
 ): CoordinatorNotes => ({
   ...notes,
   decisions: [decision, ...notes.decisions].slice(0, MOST_DECISIONS),
+});
+
+const MOST_STRICT = 200;
+
+/** One note for each permission, and it keeps what the user answered. */
+export const withStrictNote = (
+  notes: CoordinatorNotes,
+  note: CoordinatorStrictNote,
+): CoordinatorNotes => ({
+  ...notes,
+  strict: [note, ...notes.strict.filter(({ id }) => id !== note.id)].slice(0, MOST_STRICT),
 });
 
 /** The coordinator writes this decision before its answer goes out, so it says who was first. */
@@ -60,9 +80,19 @@ export function applyCoordinatorNotesChange(
     case "switch": {
       const { checking } = notes;
       const { reads = notes.reads, answers = notes.answers, checks = checking.on } = change;
-      return reads === notes.reads && answers === notes.answers && checks === checking.on
-        ? notes
-        : { ...notes, reads, answers, checking: { ...checking, on: checks } };
+      if (checks === checking.on) {
+        return reads === notes.reads && answers === notes.answers
+          ? notes
+          : { ...notes, reads, answers };
+      }
+      return {
+        ...notes,
+        reads,
+        answers,
+        // Work that ended while the checks were off stays as it is.
+        checking: { ...checking, on: checks, from: checks ? made.now : checking.from },
+        checks: notes.checks.filter((check) => !isOpenCheck(check)),
+      };
     }
     case "check-limit":
       return change.perDay === notes.checking.perDay

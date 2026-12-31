@@ -128,6 +128,8 @@ export const CoordinatorCheck = Schema.Struct({
   runId: Schema.String,
   /** The user's newest message in the session. The rounds count from there. */
   since: Schema.String,
+  /** What the session changed after this is not checked yet. */
+  after: IsoDateTime,
   /** From 1. */
   round: Schema.Int,
   /**

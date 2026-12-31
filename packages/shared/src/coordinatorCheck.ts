@@ -93,7 +93,7 @@ The JSON below holds the case. "fromThePerson" is what they want. "fromTheSessio
 
 # How you check
 
-1. Read "fromThePerson" and write down for yourself, point by point, what must be true now. The newest words count most.
+1. Read "fromThePerson" and write down for yourself, point by point, what must be true now. The newest words count most. Another session can work in the same folder, so "changedFiles" can hold files that are not from this one: judge only what belongs to this task.
 2. Look at the thing itself. Run the tests that cover the change. If people see the result, open it at laptop size (1440 px) and at phone size (390 px), press what can be pressed, and take one or two screenshots of what was asked for. If it is a program, run it with a normal case and with one or two odd ones: empty, very long, twice in a row, the wrong kind.
 3. "Tests passed" in the report proves nothing. What you did not see yourself, you do not know.
 4. If "earlierRounds" has faults, look at each of them first: is it really gone? After that, add only faults that matter.

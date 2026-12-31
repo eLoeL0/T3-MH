@@ -154,6 +154,7 @@ import * as PushLockHook from "./pushLockHook.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as AgentChanges from "./agentChanges.ts";
 import * as CoordinatorAsks from "./coordinatorAsks.ts";
+import * as CoordinatorChecks from "./coordinatorChecks.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
 import * as CoordinatorNotes from "./coordinatorNotes.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -870,6 +871,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* CoordinatorAsks.CoordinatorAsks).start();
     }),
   ).pipe(Layer.provide(CoordinatorAsks.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* (yield* CoordinatorChecks.CoordinatorChecks).start();
+    }),
+  ).pipe(Layer.provide(CoordinatorChecks.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* InboxQueueService.InboxQueueService;
