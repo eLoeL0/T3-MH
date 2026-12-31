@@ -1,6 +1,9 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { type EnvironmentId, type MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
+import type { ComposerImageAttachment } from "../../composerDraftStore";
 import type { ReplyDraft } from "../inbox/InboxReplyComposer";
 import type { PutOff } from "./mapModel";
 
@@ -25,9 +28,14 @@ interface MessageDraft extends ReplyDraft {
   readonly returned: number;
 }
 
+/** What the user sent to the coordinator. */
+interface ChatMessage extends ReplyDraft {
+  readonly messageId: MessageId;
+}
+
 interface CoordinatorUiState {
-  /** What the page shows: the map, or what the sessions changed. */
-  readonly pane: "map" | "changes";
+  /** What the page shows: the map, what the sessions changed, or what was decided alone. */
+  readonly pane: "map" | "changes" | "decided";
   /** The box whose bubble is open: a thread key, or `@coord`. */
   readonly open: string | null;
   /** The bubble shows the session itself, not its question. */
@@ -42,8 +50,9 @@ interface CoordinatorUiState {
   readonly chat: boolean;
   /** What the user wrote to the coordinator but did not send. */
   readonly chatText: string;
+  readonly chatImages: ReadonlyArray<ComposerImageAttachment>;
   /** What the user sent last, until the coordinator's own chat shows it. */
-  readonly chatSends: string | null;
+  readonly chatSends: ChatMessage | null;
   /** The model that the user chose before the coordinator got its first message. */
   readonly model: ModelSelection | null;
   /** When the last answer went out, so the map goes on to the next question by itself. */
@@ -62,6 +71,7 @@ export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
   notes: {},
   chat: false,
   chatText: "",
+  chatImages: [],
   chatSends: null,
   model: null,
   answeredAt: null,
@@ -74,6 +84,10 @@ useCoordinatorUi.subscribe((state, before) => {
     useCoordinatorUi.setState({ chat: false });
   }
 });
+
+/** Stands for the coordinator's box where a thread is needed: its own may not exist yet. */
+export const coordinatorBoxTarget = (environmentId: EnvironmentId) =>
+  scopeThreadRef(environmentId, ThreadId.make("coordinator-box"));
 
 export const readDraft = (key: string): ReplyDraft | null =>
   useCoordinatorUi.getState().drafts[key] ?? null;

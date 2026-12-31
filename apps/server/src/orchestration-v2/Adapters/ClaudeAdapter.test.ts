@@ -5424,6 +5424,22 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("starts with the session's purpose and keeps the process when only that changes", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const purpose = { why: "Prices were wrong", motto: "", doneWhen: "" };
+      yield* h.startTurn("Request 1", { runtimePolicy: { purpose } });
+      const originalOpts = h.claude.latestOptions();
+      assert.include(JSON.stringify(originalOpts?.systemPrompt), "Why: Prices were wrong");
+      yield* h.finishTurn();
+      yield* h.startTurn("Request 2", {
+        runtimePolicy: { purpose: { ...purpose, why: "Prices were missing" } },
+      });
+      yield* h.finishTurn("Understood.");
+      assert.strictEqual(h.claude.latestOptions(), originalOpts);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #63514 a renewed GH_TOKEN must not fail as a model/setting change
   it.effect("keeps background shell work when the repository's GitHub token is renewed", () =>
     Effect.gen(function* () {

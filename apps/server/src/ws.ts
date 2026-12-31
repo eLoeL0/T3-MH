@@ -183,6 +183,7 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ServerConfig from "./config.ts";
 import * as AgentChanges from "./agentChanges.ts";
 import * as CoordinatorMap from "./coordinatorMap.ts";
+import * as CoordinatorNotes from "./coordinatorNotes.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -3516,6 +3517,7 @@ const layerWsRpc = (
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const coordinatorMap = yield* CoordinatorMap.CoordinatorMapService;
+        const coordinatorNotes = yield* CoordinatorNotes.CoordinatorNotesService;
         const agentChanges = yield* AgentChanges.AgentChangesService;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
@@ -4117,6 +4119,11 @@ const layerWsRpc = (
           [WS_METHODS.coordinatorMapChange]: (input) =>
             Effect.annotateCurrentSpan({ "coordinator_map.change": input.type }).pipe(
               Effect.andThen(coordinatorMap.change(input)),
+            ),
+          [WS_METHODS.coordinatorNotesSubscribe]: (_input) => coordinatorNotes.subscribe(),
+          [WS_METHODS.coordinatorNotesChange]: (input) =>
+            Effect.annotateCurrentSpan({ "coordinator_notes.change": input.type }).pipe(
+              Effect.andThen(coordinatorNotes.change(input)),
             ),
           [WS_METHODS.agentChangesSubscribe]: (_input) => agentChanges.subscribe(),
           [WS_METHODS.agentChangesEdit]: (input) =>

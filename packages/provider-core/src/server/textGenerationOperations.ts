@@ -8,7 +8,11 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type {
+  ProviderTextGeneration,
+  StructuredAnswerInput,
+  StructuredAnswerSchema,
+} from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -20,6 +24,7 @@ import {
   sanitizeCommitSubject,
   sanitizePrTitle,
   sanitizeThreadTitle,
+  toJsonSchemaObject,
 } from "./textGenerationUtils.ts";
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
@@ -28,6 +33,9 @@ export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: 
 // a JSON object makes some models put a JSON string inside the "transcription" field.
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
+const jsonReplyInstruction = (schema: Schema.Top) =>
+  `Return only a JSON object matching this schema, with no markdown fences. Do not use tools or ask questions.\n${JSON.stringify(toJsonSchemaObject(schema))}`;
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -235,6 +243,21 @@ export function fromRunner(
       });
     });
 
+  const generateStructuredAnswer: ProviderTextGeneration["generateStructuredAnswer"] = Effect.fn(
+    `${name}.generateStructuredAnswer`,
+  )(function* <S extends StructuredAnswerSchema>(input: StructuredAnswerInput<S>) {
+    return yield* run({
+      operation: "generateStructuredAnswer",
+      cwd: input.cwd,
+      prompt: options?.enforcesOutputSchema
+        ? input.prompt
+        : `${input.prompt}\n\n${jsonReplyInstruction(input.outputSchema)}`,
+      outputSchema: input.outputSchema,
+      modelSelection: input.modelSelection,
+      responseTimeout: "3 minutes",
+    });
+  });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -254,5 +277,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateStructuredAnswer,
   } satisfies ProviderTextGeneration;
 }

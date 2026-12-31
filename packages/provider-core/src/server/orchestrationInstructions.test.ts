@@ -170,6 +170,7 @@ describe("T3 device instructions", () => {
           folders: [{ name: "a", path: "/repo/a", isGitRepository: true }],
           extraRoots: [],
         },
+        purpose: { why: "Prices were wrong", motto: "", doneWhen: "" },
       },
     });
     assert.equal(stripT3PromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");

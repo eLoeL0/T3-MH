@@ -371,6 +371,25 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  it.effect("sends why the session exists as its own entry, also without T3 Code's MCP tools", () =>
+    Effect.gen(function* () {
+      const { additionalContext } = yield* CodexAdapter.buildCodexTurnStartParams({
+        nativeThreadId: "native-purpose",
+        codexInput: [{ type: "text", text: "test" }],
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: "/work/app",
+          purpose: { why: "Prices were wrong", motto: "", doneWhen: "" },
+        },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        hasT3Mcp: false,
+      });
+      assert.deepEqual(Object.keys(additionalContext ?? {}), ["t3_code_purpose"]);
+      assert.include(additionalContext?.["t3_code_purpose"]?.value, "Why: Prices were wrong");
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;

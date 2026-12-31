@@ -247,6 +247,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateTranscriptionPostProcessing(input),
         v2: v2.generateTranscriptionPostProcessing(input),
       }),
+    generateStructuredAnswer: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateStructuredAnswer(input),
+        v2: v2.generateStructuredAnswer(input),
+      }),
   };
 }
 

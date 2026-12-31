@@ -5,11 +5,7 @@ import {
   resolveThreadWorkingStartedAt,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
-import {
-  effectiveIgnored,
-  effectiveSnoozed,
-  threadWokeAt,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorMap } from "@t3tools/contracts/coordinatorMap";
@@ -18,9 +14,9 @@ import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
 import * as DateTime from "effect/DateTime";
 
-import { isWaitingRow } from "./mapMood";
+import { isBeingRead, isWaitingRow, needsUser, type OpenNotes } from "./mapMood";
 
-export type MapMood = "working" | "waiting" | "ask" | "failed" | "done" | "idle";
+export type MapMood = "working" | "waiting" | "reading" | "ask" | "failed" | "done" | "idle";
 
 export interface MapSub {
   readonly key: string;
@@ -48,15 +44,13 @@ export interface MapSession {
   readonly projectTitle: string;
   readonly title: string;
   readonly mood: MapMood;
+  /** It is finished, and its question only says what could come next. */
+  readonly offers: boolean;
   /** The question is a permission. */
   readonly permission: boolean;
   readonly label: string;
   /** Start of the run while it works, when the question came, or when the run ended. */
   readonly since: string | null;
-  /** While it sleeps: when it wakes. */
-  readonly wakesAt: string | null;
-  /** While it sleeps: the message that its alarm sends then. */
-  readonly wakeMessage: string | null;
   /** Its time has come, and the user has not looked at it since. */
   readonly woke: boolean;
   readonly progress: {
@@ -84,6 +78,8 @@ export interface MapSessionsInput {
   readonly localServers: ReadonlyMap<EnvironmentId, ReadonlyArray<DiscoveredLocalServer>>;
   /** Sessions whose answer is on hold for Undo, or on its way. */
   readonly heldKeys: ReadonlySet<string>;
+  /** Null without a coordinator that reads the questions. */
+  readonly open: OpenNotes | null;
   /** Moves at least each time a snooze ends. */
   readonly now: number;
   readonly lastVisitedAt: (key: string, thread: EnvironmentThreadShell) => string | undefined;
@@ -170,15 +166,15 @@ function siteOf(environmentId: EnvironmentId, server: DiscoveredLocalServer): Ma
   };
 }
 
-type Mood = Pick<MapSession, "mood" | "label">;
+type Mood = Pick<MapSession, "mood" | "label"> & Partial<Pick<MapSession, "offers">>;
 
-function moodOf(row: InboxRow): Mood {
+function moodOf(row: InboxRow, open: OpenNotes | null): Mood {
   if (isWaitingRow(row)) {
+    if (isBeingRead(open, row)) return { mood: "reading", label: "The coordinator reads it" };
+    if (!needsUser(open, row)) return { mood: "done", label: "What next?", offers: true };
     return { mood: "ask", label: row.reason === "approval" ? "Permission" : "Needs you" };
   }
-  if (row.tab === "later") {
-    return { mood: "idle", label: effectiveIgnored(row.thread) ? "Ignored" : "Snoozed" };
-  }
+  if (row.tab === "later") return { mood: "idle", label: "Ignored" };
   if (row.activity === "queued") return { mood: "idle", label: "Queued" };
   if (row.activity === "waiting") return { mood: "waiting", label: "Waiting" };
   if (row.activity !== null) return { mood: "working", label: "Working" };
@@ -189,21 +185,20 @@ function moodOf(row: InboxRow): Mood {
   return { mood: "done", label: "Done" };
 }
 
-function snoozeOf(
-  thread: EnvironmentThreadShell,
-  nowMs: number,
-  lastVisitedAt: string | undefined,
-): Pick<MapSession, "wakesAt" | "wakeMessage" | "woke"> {
-  const now = new Date(nowMs).toISOString();
-  if (effectiveSnoozed(thread, { now })) {
-    const { snoozedUntil, snoozeWakeMessage } = thread;
-    return { wakesAt: snoozedUntil ?? null, wakeMessage: snoozeWakeMessage ?? null, woke: false };
-  }
+/** It stands still until it gets an answer, also while the coordinator reads. */
+const isStopped = (mood: MapMood) => mood === "ask" || mood === "reading";
+
+/** Its card opens with a question: one that it needs, or what could come next. */
+export const hasQuestion = ({ mood, offers }: Pick<MapSession, "mood" | "offers">) =>
+  isStopped(mood) || offers;
+
+/** Its time has come, and the user has not looked at it since. */
+function hasWoken(thread: EnvironmentThreadShell, now: string, lastVisitedAt: string | undefined) {
   const wokeAt = threadWokeAt(thread, { now });
-  const isSeen =
-    wokeAt === null ||
-    (lastVisitedAt !== undefined && Date.parse(lastVisitedAt) >= Date.parse(wokeAt));
-  return { wakesAt: null, wakeMessage: null, woke: !isSeen };
+  return (
+    wokeAt !== null &&
+    (lastVisitedAt === undefined || Date.parse(lastVisitedAt) < Date.parse(wokeAt))
+  );
 }
 
 /** When the question of a session came. A request of a sub-agent shows on its session too. */
@@ -260,6 +255,7 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
   const members = [...input.map.members].sort(
     (a, b) => Date.parse(a.addedAt) - Date.parse(b.addedAt) || byKey(a, b),
   );
+  const now = new Date(input.now).toISOString();
   const sessions: MapSession[] = [];
   for (const { key } of members) {
     const thread = input.threads.get(key);
@@ -271,14 +267,19 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
     if (settled && !held) continue;
 
     const row = known ?? rowWithout(key, thread);
-    const { mood, label }: Mood = held
+    const {
+      mood,
+      label,
+      offers = false,
+    }: Mood = held
       ? { mood: "idle", label: "Answer goes out" }
       : known
-        ? moodOf(known)
+        ? moodOf(known, input.open)
         : { mood: "idle", label: "Not started" };
-    const snooze = snoozeOf(thread, input.now, input.lastVisitedAt(key, thread));
+    // It keeps its place on the map, and comes back when it wakes or asks.
+    if (!held && !isStopped(mood) && effectiveSnoozed(thread, { now })) continue;
     // A question or a new run says more than the wake before it.
-    const woke = snooze.woke && mood === "done";
+    const woke = mood === "done" && hasWoken(thread, now, input.lastVisitedAt(key, thread));
     const below = descendantsOf(key, childrenByParent);
     const runStart = runStartOf(thread);
     const runStartMs = Date.parse(runStart ?? "");
@@ -290,14 +291,14 @@ export function buildMapSessions(input: MapSessionsInput): MapSession[] {
       projectTitle: project?.title ?? "Unknown project",
       title: thread.title,
       mood,
+      offers,
       permission: !held && row.reason === "approval",
       label: woke ? "Woke" : label,
-      ...snooze,
       woke,
       since:
         mood === "working" || mood === "waiting"
           ? runStart
-          : mood === "ask"
+          : hasQuestion({ mood, offers })
             ? askedAt(row, below)
             : mood === "done" || mood === "failed"
               ? (thread.latestRun?.completedAt ?? null)
@@ -325,11 +326,13 @@ export type PutOff = Pick<MapSession, "key" | "since">;
 
 function sortQuestions(sessions: ReadonlyArray<MapSession>, later: ReadonlyArray<PutOff>) {
   const waiting = sessions
-    .filter((session) => session.mood === "ask")
+    .filter((session) => session.mood === "ask" || session.offers)
     .sort(
       (a, b) =>
+        Number(a.offers) - Number(b.offers) ||
         (a.since === null ? Infinity : Date.parse(a.since)) -
-          (b.since === null ? Infinity : Date.parse(b.since)) || byKey(a, b),
+          (b.since === null ? Infinity : Date.parse(b.since)) ||
+        byKey(a, b),
     );
   const isSame = (a: PutOff, b: PutOff) => a.key === b.key && a.since === b.since;
   return {
@@ -342,7 +345,10 @@ function sortQuestions(sessions: ReadonlyArray<MapSession>, later: ReadonlyArray
   };
 }
 
-/** The waiting questions, the oldest first. The ones that the user put off are at the end. */
+/**
+ * The waiting questions, the oldest first, and then what finished sessions offer. The ones that
+ * the user put off are at the end.
+ */
 export function questionLine(
   sessions: ReadonlyArray<MapSession>,
   later: ReadonlyArray<PutOff>,

@@ -1810,6 +1810,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:coordinator-map:live",
       tag: WS_METHODS.coordinatorMapSubscribe,
     }),
+    coordinatorNotesLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:coordinator-notes:live",
+      tag: WS_METHODS.coordinatorNotesSubscribe,
+    }),
     agentChangesLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:agent-changes:live",
       tag: WS_METHODS.agentChangesSubscribe,
@@ -2225,6 +2229,11 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:coordinator-map:change",
       tag: WS_METHODS.coordinatorMapChange,
       // Changes to one map land in the order the user made them.
+      concurrency: configConcurrency,
+    }),
+    changeCoordinatorNotes: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:coordinator-notes:change",
+      tag: WS_METHODS.coordinatorNotesChange,
       concurrency: configConcurrency,
     }),
     editAgentChanges: createEnvironmentRpcCommand(runtime, {

@@ -3,8 +3,8 @@
 The Coordinator is a map of the threads you pick. It shows what each one is
 doing, and where a question waits for you, so you can follow many threads in one
 place. It also lists what they changed, ready for you to push. The coordinator
-itself is an agent that brings your words to the right thread. It acts only when
-you write to it.
+itself is an agent. It brings your words to the right thread, decides the small
+things, and puts each other question into plain words for you.
 
 ## Open the map
 
@@ -35,6 +35,36 @@ map.
 **Later** (`L`) only puts the question at the end of the line. **Snooze** (`S`)
 hides it until the time you pick.
 
+The coordinator first reads the question and writes it again, short and in plain
+words. This usually takes under a minute, and you can read the thread's own words
+at any time. A permission also says what the command does and whether you can undo
+it. Each question uses a few short turns of your subscription. A thread on another
+computer keeps its own words.
+
+A thread that finished its work and only offers what could come next shows
+**What next?** instead of **Needs you**. It does not count as a waiting question.
+
+## What the coordinator answers alone
+
+The coordinator decides small things, and the thread goes on. It does that only when
+the answer stays inside a task that you gave, can be undone, and does not change what
+you get in the end. For example: which part comes next, what to check first, whether
+to go on with the rest, or what a rule or an earlier answer of yours already says.
+
+**Decided**, at the top of the page, lists each of these answers with the reason.
+**Take back** tells the thread what to do instead. The thread may have worked on the
+old answer already, so look at the list now and then. After three answers in a row
+without a word from you, the next question comes to you.
+
+Permissions, money, messages to people, deleted or live data, pushes, taste, access,
+and legal questions always wait for you.
+
+Open the coordinator's card and choose **Rules** to:
+
+- write a rule, for example "never delete a branch without asking me", or forget one
+- see and remove what the coordinator keeps in mind
+- turn off **Decide the small things**, or the plain words too
+
 ## Write to a thread
 
 Open its card and type in the box at the bottom. The switch below your words says
@@ -44,10 +74,9 @@ who gets them:
   It uses a turn of its own, and takes a little longer.
 - **Direct** sends exactly your words.
 
-Pictures, an order to push, and words for a thread on another computer always go
-direct. If the coordinator could not pass on your answer to a question, the
-question comes back and says why. What you did not send stays in the box until
-you reload.
+An order to push and words for a thread on another computer always go direct. If
+the coordinator could not pass on your answer to a question, the question comes
+back and says why. What you did not send stays in the box until you reload.
 
 ## Talk to the coordinator
 
@@ -56,6 +85,9 @@ coordinator finds it, or asks which one you mean. It can also start a new thread
 or tell you how a thread is doing. It cannot allow a permission, push, or tell a
 thread to push.
 
+You can add pictures here and in the box of a thread. The coordinator sees them,
+and the thread gets them together with its message.
+
 Open the coordinator's card to read the chat, and to choose its model and
 effort.
 
@@ -63,8 +95,9 @@ effort.
 
 Open a card and choose **Its work** if it shows a question.
 
-- **Snooze** lets the thread sleep until the time you pick. Its card stays on the
-  map, faded, with the time left.
+- **Snooze** lets the thread sleep until the time you pick. Its card leaves the
+  map and comes back to its place when the thread wakes, or earlier if it needs
+  you. Until then you find it in the sidebar.
 - **Set alarm** is the clock in the message box. It lets the thread sleep and
   sends what you typed when it wakes.
 - **Wake me with an alarm** rings on this device when the thread finishes or

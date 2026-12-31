@@ -1,8 +1,12 @@
 // oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { AgentChange, AgentChanges } from "@t3tools/contracts/agentChanges";
-import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CheckIcon,
@@ -34,14 +38,7 @@ import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { useCoordinatorUi } from "../coordinatorUi";
 import { useIsOnMap } from "../useCoordinatorMap";
 import { ChangeDetails } from "./ChangeDetails";
-import {
-  type ChangesBoard,
-  PushButton,
-  PushCell,
-  rowOf,
-  threadKeyOf,
-  whyNoMessage,
-} from "./changesButtons";
+import { type ChangesBoard, PushButton, PushCell, rowOf, whyNoMessage } from "./changesButtons";
 import {
   type Cell,
   cellsOf,
@@ -56,7 +53,7 @@ import {
 import { useAgentChanges } from "./useAgentChanges";
 
 const TD = "px-3 align-middle";
-const TH =
+export const TH =
   "sticky top-0 z-2 h-9 bg-background px-3 text-left text-xs font-medium text-muted-foreground border-b border-border";
 const NO_PLACE = { dev: null, production: null };
 
@@ -96,11 +93,13 @@ function CellView(props: {
 }
 
 /** On the map it opens the card there, else the session itself. */
-function SessionLink(props: { readonly change: AgentChange; readonly board: ChangesBoard }) {
-  const { change, board } = props;
+export function SessionLink(props: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
   const navigate = useNavigate();
-  const ref = scopeThreadRef(board.environmentId, change.threadId);
-  const key = threadKeyOf(board, change);
+  const ref = scopeThreadRef(props.environmentId, props.threadId);
+  const key = scopedThreadKey(ref);
   const title = useThreadShell(ref)?.title ?? null;
   const color = useThreadColorStore((state) => state.colors[key] ?? null);
   const isOnMap = useIsOnMap(key);
@@ -163,7 +162,7 @@ function ChangeRow(props: {
   );
   // One column says only what comes next.
   const next = [dev, production].filter(({ kind }) => kind === "push" || kind === "way");
-  const session = <SessionLink change={change} board={board} />;
+  const session = <SessionLink environmentId={board.environmentId} threadId={change.threadId} />;
   const open = isOpen && "bg-foreground/[0.035]";
   return (
     <>

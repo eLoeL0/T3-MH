@@ -17,6 +17,8 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -67,6 +69,12 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { makeThread, runEvent, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import {
+  createAttachmentId,
+  parseThreadSegmentFromAttachmentId,
+  resolveAttachmentPath,
+  toSafeThreadAttachmentSegment,
+} from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -5755,6 +5763,107 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.isTrue(
           Result.isFailure(reused) || texts.includes("Message B"),
           `Message B was neither refused nor delivered: ${JSON.stringify({ reused, texts })}`,
+        );
+      }).pipe(Effect.provide(layerTest));
+    }),
+  );
+
+  it.effect("a message from the coordinator brings the pictures of the user, also on a retry", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("mcp-coordinator-pictures");
+      const layerTest = layerIsolatedMcpEnvironment({
+        name: "mcp-coordinator-pictures",
+        adapters: [liveAdapter(cwd)],
+      });
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const coordinatorId = makeCoordinatorThreadId("1");
+        const targetId = ThreadId.make("thread:target");
+        for (const id of [coordinatorId, targetId]) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`create:${id}`),
+            threadId: id,
+            projectId: ProjectId.make("project:mcp-coordinator-pictures"),
+            title: id,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+            createdBy: "user",
+            creationSource: "web",
+          });
+        }
+        const picture = {
+          type: "image",
+          id: ChatAttachmentId.make(createAttachmentId(coordinatorId)!),
+          name: "before.png",
+          mimeType: "image/png",
+          sizeBytes: 6,
+        } as const;
+        yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          resolveAttachmentPath({ attachmentsDir, attachment: picture })!,
+          "pixels",
+        );
+        const running = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("say"),
+          threadId: coordinatorId,
+          messageId: MessageId.make("message:say"),
+          text: "Look at this",
+          attachments: [picture],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+
+        const send = service.sendToThread(
+          {
+            environmentId: defaultEnvDescriptor.environmentId,
+            requestNamespace: `provider-session:${coordinatorId}`,
+            thread: {
+              threadId: coordinatorId,
+              providerSessionId: `provider-session:${coordinatorId}`,
+              providerInstanceId: instanceId,
+            },
+            client: undefined,
+            capabilities: new Set(["orchestration"]),
+            issuedAt: 1,
+          },
+          { threadId: targetId, message: "Look at this", clientRequestId: "once" },
+        );
+        yield* send;
+        yield* send;
+        const { messages } = yield* orchestrator.getThreadProjection(targetId);
+        const [copy, ...more] = messages.flatMap(({ attachments }) => attachments);
+        assert.isDefined(copy);
+        assert.isEmpty(more);
+        // Another thread's id would be refused, and would go when that thread is deleted.
+        assert.equal(
+          parseThreadSegmentFromAttachmentId(copy.id),
+          toSafeThreadAttachmentSegment(targetId),
+        );
+        assert.equal(
+          yield* fileSystem.readFileString(
+            resolveAttachmentPath({ attachmentsDir, attachment: copy })!,
+          ),
+          "pixels",
         );
       }).pipe(Effect.provide(layerTest));
     }),

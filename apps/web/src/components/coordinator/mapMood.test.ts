@@ -1,8 +1,12 @@
 import type { InboxReason, InboxRow } from "@t3tools/client-runtime/state/inbox";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorAsk } from "@t3tools/contracts/coordinatorNotes";
+import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeThreadFixture } from "../../test-fixtures";
-import { isWaitingRow } from "./mapMood";
+import { askIdOf, askOf, isWaitingRow, needsUser, type OpenNotes } from "./mapMood";
 
 type Thread = InboxRow["thread"];
 
@@ -40,5 +44,134 @@ describe("isWaitingRow", () => {
     ["a thread at work after an old question", row(null, asks), false],
   ])("%s", (_name, input, expected) => {
     expect(isWaitingRow(input)).toBe(expected);
+  });
+});
+
+const requested = (id: string): Partial<Thread> => ({
+  source: {
+    ...makeThreadFixture().source,
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(id),
+      kind: "command",
+      createdAt: DateTime.makeUnsafe("2026-11-03T10:00:00.000Z"),
+    },
+  },
+});
+const ran = (id: string): Partial<Thread> => ({
+  latestRun: {
+    runId: RunId.make(id),
+    status: "completed",
+    requestedAt: "2026-11-03T09:00:00.000Z",
+    startedAt: "2026-11-03T09:00:00.000Z",
+    completedAt: "2026-11-03T10:00:00.000Z",
+    assistantMessageId: null,
+  },
+});
+
+describe("askIdOf", () => {
+  it.each<[string, InboxRow, string | null]>([
+    ["a permission is its request", row("approval", requested("request-1")), "request-1"],
+    ["a form is its request", row("input", requested("request-2")), "request-2"],
+    // The request belongs to the sub-agent, and nobody reads that one.
+    ["a request of a sub-agent", row("approval"), null],
+    ["a report is its run", row("finished", { ...asks, ...ran("run-1") }), "run-1"],
+    ["a finished report", row("finished", { latestReport: report, ...ran("run-1") }), null],
+    ["a guest message", row("guest", requested("request-1")), null],
+    ["a plan", row("plan", ran("run-1")), null],
+    ["a session at work", row(null, { ...asks, ...ran("run-1") }), null],
+  ])("%s", (_name, input, expected) => {
+    expect(askIdOf(input)).toBe(expected);
+  });
+});
+
+describe("askOf", () => {
+  const waiting = row("finished", { ...asks, ...ran("run-1") });
+  const { environmentId, id: threadId } = waiting.thread;
+  const ask = (more: Partial<CoordinatorAsk> = {}): CoordinatorAsk => ({
+    threadId,
+    askId: "run-1",
+    at: "2026-11-03T10:00:00.000Z",
+    state: "reading",
+    needsUser: true,
+    cards: [],
+    ...more,
+  });
+  const open = (one: CoordinatorAsk) => ({
+    environmentId,
+    notes: { ...emptyCoordinatorNotes, asks: [one] },
+  });
+
+  it("finds the question that the session holds now, and nothing else", () => {
+    expect(askOf(open(ask()), waiting)).toEqual(ask());
+    expect(askOf(null, waiting)).toBeNull();
+    expect(askOf(open(ask({ askId: "run-0" })), waiting)).toBeNull();
+    expect(askOf(open(ask({ threadId: ThreadId.make("other") })), waiting)).toBeNull();
+    expect(
+      askOf({ ...open(ask()), environmentId: EnvironmentId.make("other-computer") }, waiting),
+    ).toBeNull();
+  });
+
+  it("forgets every question while the user has the reading switched off", () => {
+    const { environmentId: place, notes } = open(ask());
+    expect(askOf({ environmentId: place, notes: { ...notes, reads: false } }, waiting)).toBeNull();
+  });
+});
+
+describe("needsUser", () => {
+  const ended = (headline: string | null) =>
+    row("finished", { latestReport: { ...asks.latestReport, headline }, ...ran("run-1") });
+  const known = (ask: Partial<CoordinatorAsk>) => ({
+    environmentId: ended(null).thread.environmentId,
+    notes: {
+      ...emptyCoordinatorNotes,
+      asks: [
+        {
+          threadId: ended(null).thread.id,
+          askId: "run-1",
+          at: "2026-11-03T10:00:00.000Z",
+          state: "ready" as const,
+          needsUser: true,
+          cards: [],
+          ...ask,
+        },
+      ],
+    },
+  });
+  const off = { ...known({}), notes: { ...known({}).notes, reads: false } };
+  it.each<[string, OpenNotes | null, InboxRow, boolean]>([
+    ["a permission", null, row("approval", requested("request-1")), true],
+    ["a form", null, row("input", requested("request-1")), true],
+    ["a guest message", null, row("guest"), true],
+    ["a plan", null, row("plan"), true],
+    [
+      "a permission, whatever the ask says",
+      known({ askId: "request-1", needsUser: false }),
+      row("approval", requested("request-1")),
+      true,
+    ],
+    ["a report that is being read", known({ state: "reading" }), ended("Which one?"), false],
+    [
+      "a permission that is being read",
+      known({ askId: "request-1", state: "reading" }),
+      row("approval", requested("request-1")),
+      false,
+    ],
+    ["a stuck session", known({ needsUser: true }), ended("Done: it is ready"), true],
+    ["a finished session with offers", known({ needsUser: false }), ended("Which one?"), false],
+    [
+      "the same in its own words",
+      known({ state: "raw", needsUser: false }),
+      ended("Which one?"),
+      false,
+    ],
+    ["nobody read it, and it is done", null, ended("Done: it is ready"), false],
+    ["nobody read it, and it is only news", null, ended("FYI: the disk is full"), false],
+    ["nobody read it, and it asks", null, ended("Decide: which one?"), true],
+    ["nobody read it, and it does not say", null, ended("Which one?"), true],
+    ["no headline", null, ended(null), true],
+    ["the reading is off", off, ended("Done: it is ready"), false],
+    ["a finished report without options", null, row("finished", { latestReport: report }), false],
+  ])("%s", (_name, open, input, expected) => {
+    expect(needsUser(open, input)).toBe(expected);
   });
 });

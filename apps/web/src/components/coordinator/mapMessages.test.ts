@@ -101,6 +101,7 @@ function messages(
     projectOf: () => null,
     localServers: new Map(),
     heldKeys: new Set(),
+    open: null,
     now: NOW,
     lastVisitedAt: () => undefined,
   });

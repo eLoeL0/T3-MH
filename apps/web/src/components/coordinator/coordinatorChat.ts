@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
@@ -13,16 +14,24 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { CoordinatorDecision } from "@t3tools/contracts/coordinatorNotes";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { isCoordinatorThreadId, makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { coordinatorBriefMessage } from "@t3tools/shared/coordinator";
+import { inboxBriefMessage } from "@t3tools/shared/inbox";
 import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
 import * as Atom from "effect/reactivity/Atom";
 
+import type { ComposerImageAttachment } from "../../composerDraftStore";
+import { buildMessageContext } from "../../lib/composerContextRecords";
 import { newMessageId, newThreadId } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { readThreadShell, waitForThreadShell } from "../../state/entities";
@@ -30,10 +39,14 @@ import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { waitForAtomValue } from "../../state/waitForAtomValue";
+import { boundAttachmentIds } from "../ChatView.logic";
+import { prepareTurnAttachments } from "../chat/chatViewSend";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import { useCoordinatorUi } from "./coordinatorUi";
-import type { MapSession } from "./mapModel";
+import { coordinatorBoxTarget, useCoordinatorUi } from "./coordinatorUi";
+import { hasQuestion, type MapSession } from "./mapModel";
+import { askOf, type OpenNotes } from "./mapMood";
 import { mapEnvironmentIdAtom } from "./useCoordinatorMap";
+import { changeCoordinatorNotes, claimAsk, openNotesAtom } from "./useCoordinatorNotes";
 
 /** How long a question may stay out of the line while the coordinator has its answer. */
 const LONGEST_HANDOVER_MS = 10 * 60_000;
@@ -149,23 +162,37 @@ export function markCoordinatorRead() {
 }
 
 interface Words {
+  readonly messageId: MessageId;
   readonly text: string;
+  readonly attachments: ReadonlyArray<ChatAttachment>;
+  /** What the box added to the words, such as the names of the pictures. */
+  readonly context: OrchestrationMessageContext | null;
   readonly sessions: ReadonlyArray<MapSession>;
   /** The session that the words are for, and what the user saw when they wrote. */
   readonly about?: { readonly session: MapSession; readonly question: string };
 }
 
+/** What the user reads on the card of a session: the plain words when there are some. */
+function saysOf(open: OpenNotes | null, session: MapSession): string {
+  const ask = askOf(open, session.row);
+  const [card] = ask?.state === "ready" ? ask.cards : [];
+  return card === undefined ? session.summary : [card.title, ...card.lines].join(" ");
+}
+
 const NOT_SENT = "The coordinator did not get your message";
 
-async function send({ text, sessions, about }: Words): Promise<boolean> {
+async function send(words: Words): Promise<boolean> {
+  const { messageId, text, attachments, context, sessions, about } = words;
   const environmentId = appAtomRegistry.get(mapEnvironmentIdAtom);
   if (environmentId === null) return false;
+  const open = appAtomRegistry.get(openNotesAtom);
   const message = {
-    messageId: newMessageId(),
+    messageId,
     role: "user" as const,
-    attachments: [],
+    attachments,
     ...coordinatorBriefMessage({
       text,
+      context,
       sessions: sessions
         .filter((session) => session.ref.environmentId === environmentId)
         .map((session) => ({
@@ -173,13 +200,14 @@ async function send({ text, sessions, about }: Words): Promise<boolean> {
           project: session.projectTitle,
           title: session.title,
           state: session.label,
-          says: session.summary,
+          says: saysOf(open, session),
         })),
       about: about && {
         threadId: about.session.ref.threadId,
         title: about.session.title,
         question: about.question,
       },
+      notebook: open?.notes,
     }),
   };
   const createdAt = new Date().toISOString();
@@ -243,6 +271,39 @@ async function send({ text, sessions, about }: Words): Promise<boolean> {
   return true;
 }
 
+/** The pictures as the server knows them. Null when one did not arrive there. */
+async function uploadedContent(
+  environmentId: EnvironmentId,
+  images: ReadonlyArray<ComposerImageAttachment>,
+): Promise<Pick<Words, "attachments" | "context"> | null> {
+  try {
+    const attachments = await prepareTurnAttachments({
+      environmentId,
+      attachments: images,
+      usesAttachmentUploads: true,
+      draftTarget: coordinatorBoxTarget(environmentId),
+    });
+    const ids = boundAttachmentIds(attachments, images);
+    const context = buildMessageContext({
+      terminalContexts: [],
+      reviewComments: [],
+      previewAnnotations: [],
+      attachments: images.map((attachment, index) => ({
+        attachment,
+        attachmentId: ids[index] ?? attachment.id,
+      })),
+    });
+    return { attachments, context: context ?? null };
+  } catch (error) {
+    toastManager.add({
+      type: "error",
+      title: NOT_SENT,
+      description: error instanceof Error ? error.message : "A picture did not arrive.",
+    });
+    return null;
+  }
+}
+
 /** One after the other, so two first messages never make two coordinators. */
 let last: Promise<unknown> = Promise.resolve();
 
@@ -255,13 +316,34 @@ function askCoordinator(words: Words): Promise<boolean> {
 
 /** Sends what stands in the coordinator's own box, and opens the chat. */
 export async function tellCoordinator(sessions: ReadonlyArray<MapSession>) {
-  const text = useCoordinatorUi.getState().chatText.trim();
-  if (text === "") return;
-  useCoordinatorUi.setState({ open: null, chat: true, chatText: "", chatSends: text });
-  if (await askCoordinator({ text, sessions })) return;
-  useCoordinatorUi.setState(({ chatText }) => ({
-    chatSends: null,
+  const environmentId = appAtomRegistry.get(mapEnvironmentIdAtom);
+  const { chatText, chatImages: images, chatSends: before } = useCoordinatorUi.getState();
+  const text = chatText.trim();
+  if (environmentId === null || (text === "" && images.length === 0)) return;
+  const messageId = newMessageId();
+  useCoordinatorUi.setState({
+    open: null,
+    chat: true,
+    chatText: "",
+    chatImages: [],
+    chatSends: { messageId, text, images },
+  });
+  for (const image of before?.images ?? []) URL.revokeObjectURL(image.previewUrl);
+  const content = await uploadedContent(environmentId, images);
+  if (
+    content !== null &&
+    (await askCoordinator({
+      messageId,
+      text: text || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      ...content,
+      sessions,
+    }))
+  )
+    return;
+  useCoordinatorUi.setState(({ chatText, chatImages, chatSends }) => ({
+    chatSends: chatSends?.messageId === messageId ? null : chatSends,
     chatText: [text, chatText].filter((part) => part.trim() !== "").join("\n\n"),
+    chatImages: [...images, ...chatImages],
   }));
 }
 
@@ -291,7 +373,7 @@ export async function handToCoordinator(
     now?.latestUserMessageAt !== target?.latestUserMessageAt ||
     (target?.hasPendingUserInput === true && now?.hasPendingUserInput === false);
   const thread = appAtomRegistry.get(coordinatorThreadAtom);
-  if (session.mood === "ask" && !isPassedOn) {
+  if (hasQuestion(session) && !isPassedOn) {
     const said = thread !== null && !isStuck(thread) ? (thread.latestReport?.line ?? "") : "";
     useCoordinatorUi.setState(({ notes }) => ({
       notes: {
@@ -303,6 +385,63 @@ export async function handToCoordinator(
       },
     }));
   }
-  if (session.mood === "ask" || isPassedOn) markCoordinatorRead();
+  if (hasQuestion(session) || isPassedOn) markCoordinatorRead();
+  return true;
+}
+
+/**
+ * Sends the session what the user wants instead of a decision of the coordinator, as the user's
+ * own message. False when it did not arrive, and the user has read why.
+ */
+export async function takeDecisionBack(
+  row: InboxRow,
+  decision: CoordinatorDecision,
+  answer: { readonly text: string; readonly to: string },
+): Promise<boolean> {
+  // This answer comes after the coordinator's on purpose, so it goes out whatever the claim says.
+  await claimAsk(row);
+  const { environmentId, id: threadId, modelSelection, runtimeMode, interactionMode } = row.thread;
+  const { text, context } = inboxBriefMessage(answer.text);
+  // The earlier answer stands beside the message: only the user's words may count as theirs.
+  const takenBack = { question: decision.asked, answer: decision.what };
+  const result = await runOrTell(
+    "The session did not get your words",
+    threadEnvironment.startTurn,
+    {
+      environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text,
+          context: {
+            ...context,
+            records: context.records.map((record) =>
+              "payload" in record && typeof record.payload === "object" && record.payload !== null
+                ? {
+                    ...record,
+                    payload: {
+                      ...record.payload,
+                      takenBack: {
+                        ...takenBack,
+                        note: "The coordinator gave you this answer. The user takes it back, and the message says what counts now.",
+                      },
+                    },
+                  }
+                : record,
+            ),
+          },
+          attachments: [],
+        },
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        createdAt: new Date().toISOString(),
+      },
+    },
+  );
+  if (result._tag === "Failure") return false;
+  await changeCoordinatorNotes({ type: "decision-changed", id: decision.id, to: answer.to });
   return true;
 }

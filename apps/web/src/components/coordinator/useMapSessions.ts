@@ -27,6 +27,7 @@ import { useAllInboxView } from "../inbox/useInboxView";
 import { resolveThreadLastVisitedAt, useSnoozeWakeClock } from "../Sidebar.logic";
 import { buildMapSessions, openSessionKeys, type MapSession } from "./mapModel";
 import { useCoordinatorMap } from "./useCoordinatorMap";
+import { openNotesAtom } from "./useCoordinatorNotes";
 
 /** The summaries leave out finished sub-agents, so the map reads them for its own sessions. */
 const familiesAtom = Atom.family((keys: string) =>
@@ -114,6 +115,7 @@ export function useMapSessions() {
   const shells = useQuietThreadShells();
   const view = useAllInboxView();
   const heldKeys = useHeldInboxKeys();
+  const open = useAtomValue(openNotesAtom);
   const now = useSnoozeWakeClock(shells);
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const groups = useSidebarProjectGroups();
@@ -153,6 +155,7 @@ export function useMapSessions() {
     projectOf: (thread) => projects.get(`${thread.environmentId}:${thread.projectId}`) ?? null,
     localServers: new Map(localServers),
     heldKeys,
+    open,
     now,
     lastVisitedAt: (key, thread) =>
       resolveThreadLastVisitedAt(thread.lastVisitedAt, localVisits[key]),

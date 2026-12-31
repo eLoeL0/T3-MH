@@ -11,6 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import type { CoordinatorMapChange } from "@t3tools/contracts/coordinatorMap";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
@@ -32,10 +33,21 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
+import {
+  makeMessage,
+  makeRun,
+  makeThread,
+  messageUpdatedEvent,
+  runEvent,
+  threadCreatedEvent,
+} from "../../../../testkit/PersistenceFixtures.ts";
+import { createAttachmentId, resolveAttachmentPath } from "../../../attachmentStore.ts";
+import * as ServerConfig from "../../../config.ts";
 import * as CoordinatorMap from "../../../coordinatorMap.ts";
 import { ClaudeProviderCapabilities } from "../../../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as EventSink from "../../../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../../../orchestration-v2/ProviderRuntimeRecoveryService.ts";
@@ -579,21 +591,23 @@ it.effect("a worker launched by a thread starts with that thread's tool override
   ),
 );
 
-it.effect("a session that the coordinator starts comes on the user's map", () =>
+it.effect("a session that the coordinator starts comes on the user's map with their pictures", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const changes: Array<CoordinatorMapChange> = [];
       const launchBy = (callerId: string) =>
         Effect.gen(function* () {
           const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-          const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+          const threadId = ThreadId.make(callerId);
+          const runId = RunId.make("run:caller");
+          const { projectId, modelSelection, built, call } = yield* clientLaunchHarness({
             runtimeModeCeiling: "full-access",
             launched,
             callerThread: {
-              ...liveThreadShell(ThreadId.make(callerId), {
+              ...liveThreadShell(threadId, {
                 runtimeMode: "full-access",
                 interactionMode: "default",
-                activeRunId: RunId.make("run:caller"),
+                activeRunId: runId,
               }),
               projectId: ProjectId.make("project:client-target"),
               providerInstanceId: ProviderInstanceId.make("claudeAgent"),
@@ -603,9 +617,49 @@ it.effect("a session that the coordinator starts comes on the user's map", () =>
               },
             },
           });
-          yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+          const attachment = {
+            type: "image",
+            id: ChatAttachmentId.make(createAttachmentId(threadId)!),
+            name: "wish.png",
+            mimeType: "image/png",
+            sizeBytes: 1,
+          } as const;
+          yield* Effect.gen(function* () {
+            const store = yield* ProjectionStore.ProjectionStoreV2;
+            const fileSystem = yield* FileSystem.FileSystem;
+            const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+            yield* fileSystem.makeDirectory(attachmentsDir, { recursive: true });
+            yield* fileSystem.writeFileString(
+              resolveAttachmentPath({ attachmentsDir, attachment })!,
+              "pixels",
+            );
+            const now = DateTime.makeUnsafe(0);
+            yield* store.apply(threadCreatedEvent("created", makeThread(threadId, now)));
+            yield* store.apply(
+              runEvent("run", "run.created", makeRun(threadId, runId, now, { status: "running" })),
+            );
+            yield* store.apply(
+              messageUpdatedEvent(
+                "said",
+                makeMessage(threadId, MessageId.make("said"), now, {
+                  role: "user",
+                  runId,
+                  attachments: [attachment],
+                }),
+              ),
+            );
+          }).pipe(Effect.provideContext(built));
+          yield* call("t3_thread_launch", {
+            projectId,
+            title: "Worker",
+            message: "Build this",
+            modelSelection,
+          });
           expect(launched).toHaveLength(1);
-          return `${environmentId}:${launched[0]?.threadId}`;
+          return {
+            key: `${environmentId}:${launched[0]?.threadId}`,
+            pictures: launched[0]?.initialMessage?.attachments.map(({ name }) => name),
+          };
         }).pipe(
           Effect.provideService(CoordinatorMap.CoordinatorMapService, {
             subscribe: () => Stream.empty,
@@ -616,9 +670,10 @@ it.effect("a session that the coordinator starts comes on the user's map", () =>
               }),
           }),
         );
-      yield* launchBy("thread:any");
+      expect((yield* launchBy("thread:any")).pictures).toEqual([]);
       expect(changes).toEqual([]);
-      const key = yield* launchBy("coordinator-1");
+      const { key, pictures } = yield* launchBy("coordinator-1");
+      expect(pictures).toEqual(["wish.png"]);
       expect(changes).toEqual([{ type: "add", keys: [key] }]);
     }),
   ),

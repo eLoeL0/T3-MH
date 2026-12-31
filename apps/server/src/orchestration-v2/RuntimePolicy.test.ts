@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as CoordinatorNotes from "../coordinatorNotes.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as PushLockHook from "../pushLockHook.ts";
@@ -282,6 +283,23 @@ it.effect("leaves an instance's own GitHub token in charge, and still gives it t
       ),
     ),
   ),
+);
+
+const layerNotes = CoordinatorNotes.layer.pipe(
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "runtime-policy-notes-" })),
+  Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+);
+
+it.effect("tells a turn why its session exists, from the notebook as it is now", () =>
+  Effect.gen(function* () {
+    const policy = yield* RuntimePolicy.RuntimePolicyV2;
+    const notebook = yield* CoordinatorNotes.CoordinatorNotesService;
+    const purpose = { why: "Prices were wrong", motto: "", doneWhen: "" };
+    const thread = makeThread({ now: yield* DateTime.now, worktreePath: null });
+    assert.notProperty(yield* policy.resolve({ thread, modelSelection }), "purpose");
+    yield* notebook.change({ type: "purpose", threadId: thread.id, purpose });
+    assert.deepEqual((yield* policy.resolve({ thread, modelSelection })).purpose, purpose);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provideMerge(layerNotes)))),
 );
 
 it.layer(layerTest)("RuntimePolicyV2", (it) => {

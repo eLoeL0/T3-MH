@@ -122,6 +122,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -130,6 +131,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as CoordinatorPictures from "../coordinatorPictures.ts";
 import * as ContextHandoffService from "../orchestration-v2/ContextHandoffService.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
@@ -1806,6 +1808,10 @@ function threadListRowsWithinBudget(
 
 const make = Effect.gen(function* () {
   const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const pictureServices =
+    yield* Effect.context<
+      Effect.Services<ReturnType<typeof CoordinatorPictures.picturesFromUser>>
+    >();
   const observe = yield* HistoryReads.HistoryReads;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -4655,6 +4661,18 @@ const make = Effect.gen(function* () {
         requestKey: key,
         operation: "thread-send",
       });
+      const attachments = yield* CoordinatorPictures.picturesFromUser({
+        senderId: parent?.thread.id,
+        targetId: input.threadId,
+        messageId,
+      }).pipe(
+        Effect.provideContext(pictureServices),
+        Effect.mapError((error) =>
+          error._tag === "CoordinatorPictureError"
+            ? failure("orchestration_error", error.message)
+            : threadManagementFailure(error),
+        ),
+      );
       const result = yield* threadManagement
         .sendToThread({
           projectId: target.thread.projectId,
@@ -4671,7 +4689,7 @@ const make = Effect.gen(function* () {
             : {}),
           messageId,
           text: input.message,
-          attachments: [],
+          attachments,
           mode,
           ...(input.freshContext ? { freshContext: true } : {}),
           ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
@@ -4989,6 +5007,7 @@ const make = Effect.gen(function* () {
 export const layer: Layer.Layer<
   OrchestratorMcpService,
   never,
+  | FileSystem.FileSystem
   | ServerConfig.ServerConfig
   | SecureRandom.SecureRandom
   | Digest.Digest

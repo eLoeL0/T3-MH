@@ -534,6 +534,22 @@ describe("CopilotAdapter", () => {
       ),
     );
 
+    it.effect("tells a session why it exists, and a new purpose does not reload it", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { copilot, thread } = yield* open({});
+          const purpose = { why: "Prices were wrong", motto: "", doneWhen: "" };
+          yield* thread.turn("Hello", { runtimePolicy: { purpose } });
+          assert.include(copilot.session.options.systemMessage?.content, "Why: Prices were wrong");
+          const { length } = copilot.sessions;
+          yield* thread.turn("Again", {
+            runtimePolicy: { purpose: { ...purpose, why: "Prices were missing" } },
+          });
+          assert.lengthOf(copilot.sessions, length);
+        }),
+      ),
+    );
+
     it.effect("delivers a background result after the access mode changed", () =>
       Effect.scoped(
         Effect.gen(function* () {

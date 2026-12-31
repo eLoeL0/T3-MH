@@ -2,18 +2,23 @@
 /* oxlint-disable shadcn/no-unknown-classes -- the map's own stylesheet is coordinator.css */
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { stripReplyTags } from "@t3tools/shared/replyTags";
 import { Link } from "@tanstack/react-router";
 import { CrownIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useAssetUrls } from "../../assets/assetUrls";
+import type { ComposerImageAttachment } from "../../composerDraftStore";
 import { observeResize } from "../../lib/observeResize";
 import { useThreadProjection } from "../../state/entities";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import ChatMarkdown from "../ChatMarkdown";
+import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { chatLines } from "./chatLines";
+import { type ChatLine, chatLines } from "./chatLines";
 import { CoordinatorBox } from "./CoordinatorBox";
 import {
   coordinatorState,
@@ -30,14 +35,73 @@ const IDEAS = ["What needs me most right now?", "Tell every session that is done
 
 const closeChat = () => useCoordinatorUi.setState({ chat: false });
 
-function Words(props: { readonly text: string; readonly to: string | null }) {
+interface Picture {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  /** Null until the server gave it. */
+  readonly src: string | null;
+}
+
+function Words(props: {
+  readonly text: string;
+  readonly to: string | null;
+  readonly pictures: ReadonlyArray<Picture>;
+}) {
+  const { text, to, pictures } = props;
+  const [shown, setShown] = useState<number | null>(null);
+  const images = pictures.flatMap(({ name, src }) => (src === null ? [] : [{ name, src }]));
   return (
-    <div className="ml-auto max-w-[84%] rounded-2xl bg-message px-3.5 py-2 text-sm">
-      {props.to === null ? null : (
-        <p className="truncate text-xs text-muted-foreground">To {props.to}</p>
+    <div className="ml-auto flex max-w-[84%] flex-col gap-1.5 rounded-2xl bg-message px-3.5 py-2 text-sm">
+      {to === null ? null : <p className="truncate text-xs text-muted-foreground">To {to}</p>}
+      {pictures.length === 0 ? null : (
+        <div className="flex flex-wrap gap-1.5 py-0.5">
+          {pictures.map(({ id, name, mimeType, src }) =>
+            src === null ? (
+              <span key={id} className="size-16 rounded-lg bg-foreground/8" />
+            ) : (
+              <button
+                key={id}
+                type="button"
+                aria-label={`Show ${name}`}
+                onClick={() => setShown(images.findIndex((image) => image.src === src))}
+                className="cursor-zoom-in overflow-hidden rounded-lg outline-ring focus-visible:outline-2 focus-visible:-outline-offset-2"
+              >
+                <AttachmentImage
+                  src={src}
+                  name={name}
+                  mimeType={mimeType}
+                  alt={name}
+                  className="size-16 object-cover"
+                />
+              </button>
+            ),
+          )}
+        </div>
       )}
-      <p className="break-words whitespace-pre-wrap">{props.text}</p>
+      {text === "" ? null : <p className="break-words whitespace-pre-wrap">{text}</p>}
+      {shown === null ? null : (
+        <ExpandedImageDialog preview={{ images, index: shown }} onClose={() => setShown(null)} />
+      )}
     </div>
+  );
+}
+
+const picturesOf = (images: ReadonlyArray<ComposerImageAttachment>) =>
+  images.map((image): Picture => ({ ...image, src: image.previewUrl }));
+
+function Said(props: { readonly line: ChatLine; readonly environmentId: EnvironmentId }) {
+  const { text, to, pictures } = props.line;
+  const urls = useAssetUrls(
+    props.environmentId,
+    pictures.map(({ id }) => ({ _tag: "attachment", attachmentId: id })),
+  );
+  return (
+    <Words
+      text={text}
+      to={to}
+      pictures={pictures.map((picture, index) => ({ ...picture, src: urls[index] ?? null }))}
+    />
   );
 }
 
@@ -46,7 +110,7 @@ function Talk({ thread }: { readonly thread: EnvironmentThreadShell }) {
   const items = useThreadProjection(ref)?.projection.turnItems;
   const sends = useCoordinatorUi((state) => state.chatSends);
   const lines = chatLines(items ?? []);
-  const isOnItsWay = sends !== null && !lines.some((line) => line.mine && line.text === sends);
+  const isOnItsWay = sends !== null && !lines.some((line) => line.id === sends.messageId);
   const end = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what was said last stays in view while the talk grows
   useLayoutEffect(() => {
@@ -67,7 +131,7 @@ function Talk({ thread }: { readonly thread: EnvironmentThreadShell }) {
         line.mine ? (
           // The close button lies in the corner of the first one.
           <div key={line.id} className={index === 0 ? "flex pr-7" : "flex"}>
-            <Words text={line.text} to={line.to} />
+            <Said line={line} environmentId={thread.environmentId} />
           </div>
         ) : (
           <div key={line.id} className="min-w-0 text-sm">
@@ -83,7 +147,7 @@ function Talk({ thread }: { readonly thread: EnvironmentThreadShell }) {
       )}
       {isOnItsWay ? (
         <div className={lines.length === 0 ? "flex pr-7" : "flex"}>
-          <Words text={sends} to={null} />
+          <Words text={sends.text} to={null} pictures={picturesOf(sends.images)} />
         </div>
       ) : null}
       <div ref={end} className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -105,7 +169,7 @@ function FirstTime({ onPick }: { readonly onPick: (text: string) => void }) {
   if (sends !== null) {
     return (
       <div className="flex flex-col gap-4 pr-7">
-        <Words text={sends} to={null} />
+        <Words text={sends.text} to={null} pictures={picturesOf(sends.images)} />
         <p className="text-xs text-muted-foreground">The coordinator starts</p>
       </div>
     );

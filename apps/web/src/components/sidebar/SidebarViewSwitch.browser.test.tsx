@@ -68,6 +68,7 @@ vi.mock(import("../coordinator/useCoordinatorMap"), async (original) => {
     if (next.type === "add") publishMap([...coordinator.keys, ...next.keys]);
     if (next.type === "remove")
       publishMap(coordinator.keys.filter((key) => !next.keys.includes(key)));
+    return Promise.resolve(true);
   };
   return {
     mapEnvironmentIdAtom,

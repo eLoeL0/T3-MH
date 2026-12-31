@@ -16,6 +16,7 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { CoordinatorPurpose } from "@t3tools/contracts/coordinatorNotes";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2HistoricalMessage,
@@ -82,6 +83,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
+  /** Why the session exists. A change must never restart or reload a running session. */
+  purpose: Schema.optional(CoordinatorPurpose),
   /**
    * Variables the workspace adds to the agent's processes, such as `GH_TOKEN` for the GitHub
    * login Settings chose for its repository. Secret until the adapter hands them to a process.

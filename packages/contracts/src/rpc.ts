@@ -510,6 +510,11 @@ import {
 import { AgentChanges, AgentChangesEdit, AgentChangesError } from "./agentChanges.ts";
 import { CoordinatorMap, CoordinatorMapChange, CoordinatorMapError } from "./coordinatorMap.ts";
 import {
+  CoordinatorNotes,
+  CoordinatorNotesChange,
+  CoordinatorNotesError,
+} from "./coordinatorNotes.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -731,6 +736,8 @@ export const WS_METHODS = {
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
   coordinatorMapSubscribe: "coordinatorMap.subscribe",
   coordinatorMapChange: "coordinatorMap.change",
+  coordinatorNotesSubscribe: "coordinatorNotes.subscribe",
+  coordinatorNotesChange: "coordinatorNotes.change",
 
   agentChangesSubscribe: "agentChanges.subscribe",
   agentChangesEdit: "agentChanges.edit",
@@ -2747,6 +2754,19 @@ const WsCoordinatorMapChangeRpc = Rpc.make(WS_METHODS.coordinatorMapChange, {
   error: Schema.Union([CoordinatorMapError, EnvironmentAuthorizationError]),
 });
 
+const WsCoordinatorNotesSubscribeRpc = Rpc.make(WS_METHODS.coordinatorNotesSubscribe, {
+  payload: Schema.Struct({}),
+  success: CoordinatorNotes,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsCoordinatorNotesChangeRpc = Rpc.make(WS_METHODS.coordinatorNotesChange, {
+  payload: CoordinatorNotesChange,
+  success: CoordinatorNotes,
+  error: Schema.Union([CoordinatorNotesError, EnvironmentAuthorizationError]),
+});
+
 const WsAgentChangesSubscribeRpc = Rpc.make(WS_METHODS.agentChangesSubscribe, {
   payload: Schema.Struct({}),
   success: AgentChanges,
@@ -2954,6 +2974,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsHomeWidgetsApplyEditsRpc,
   WsCoordinatorMapSubscribeRpc,
   WsCoordinatorMapChangeRpc,
+  WsCoordinatorNotesSubscribeRpc,
+  WsCoordinatorNotesChangeRpc,
   WsAgentChangesSubscribeRpc,
   WsAgentChangesEditRpc,
   WsScheduledTasksUpsertRpc,

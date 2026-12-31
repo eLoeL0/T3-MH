@@ -6,6 +6,7 @@ import type { PullRequestReviewGuide } from "@t3tools/contracts/pullRequestRevie
 import type { BranchNamingOptions } from "@t3tools/contracts/settings";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -121,7 +122,22 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+/** Its replies decode without services, so a caller needs nothing but the answer. */
+export type StructuredAnswerSchema = Schema.Codec<unknown, unknown>;
+
+export interface StructuredAnswerInput<S extends StructuredAnswerSchema> {
+  cwd: string;
+  prompt: string;
+  outputSchema: S;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateStructuredAnswer: <S extends StructuredAnswerSchema>(
+    input: StructuredAnswerInput<S>,
+  ) => Effect.Effect<S["Type"], TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

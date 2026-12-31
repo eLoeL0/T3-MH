@@ -2309,15 +2309,8 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
           Effect.orElseSucceed(() => ({ agentFeedback: "off" as const, smartShortReplies: false })),
         );
         state.smartShortReplies ??= smartShortReplies;
-        const config: SessionConfig = {
-          cwd: threadCwd,
-          trusted: policy.runtimeMode === "full-access",
-          extraRoots: policy.workspace?.extraRoots ?? [],
-          mcp,
-          user: copilotUserSettings(
-            yield* copilotCall("user.settings.get", () => client.settings()),
-          ),
-          systemMessage: [
+        const systemMessage = (runtimePolicy: typeof policy) =>
+          [
             t3OrchestrationSystemPrompt(
               mcp !== undefined,
               mcp?.capabilities?.has("device") === true,
@@ -2328,13 +2321,26 @@ export const makeCopilotAdapter = Effect.fn("makeCopilotAdapter")(function* (
             buildRuntimeInstructions({
               harness: "GitHub Copilot CLI",
               agentFeedback: mcp === undefined ? "off" : agentFeedback,
-              runtimePolicy: policy,
+              runtimePolicy,
             }),
           ]
             .filter((part) => part !== undefined)
-            .join("\n\n"),
+            .join("\n\n");
+        const config: SessionConfig = {
+          cwd: threadCwd,
+          trusted: policy.runtimeMode === "full-access",
+          extraRoots: policy.workspace?.extraRoots ?? [],
+          mcp,
+          user: copilotUserSettings(
+            yield* copilotCall("user.settings.get", () => client.settings()),
+          ),
+          systemMessage: systemMessage(policy),
         };
-        const configKey = sessionConfigKey(config);
+        // A new purpose waits for the next load, so it is no reason to reload.
+        const configKey = sessionConfigKey({
+          ...config,
+          systemMessage: systemMessage({ ...policy, purpose: undefined }),
+        });
         if (state.session !== null) {
           // Reloading ends the agent's background work, so new settings wait for that.
           if (state.shells.size > 0 || state.wake !== null || hasRunningAgents(state)) {

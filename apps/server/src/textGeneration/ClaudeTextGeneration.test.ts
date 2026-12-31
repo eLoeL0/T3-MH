@@ -235,6 +235,31 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     ),
   );
 
+  it.effect("answers a structured question outside the caller's folder and without tools", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { weekday: "friday" } }),
+        argsMustContain: "--tools  --setting-sources  --disable-slash-commands",
+        cwdMustNotBe: process.cwd(),
+        stdinMustContain: "Which day?",
+        stdinMustNotContain: "Return only a JSON object",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generated = yield* textGeneration.generateStructuredAnswer({
+            cwd: process.cwd(),
+            prompt: "Which day?",
+            outputSchema: Schema.Struct({ weekday: Schema.String }),
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+          expect(generated).toEqual({ weekday: "friday" });
+        }),
+    ),
+  );
+
   // A rejection of this request's images says nothing about the model.
   it.effect("still generates text when images are rejected", () =>
     Effect.gen(function* () {

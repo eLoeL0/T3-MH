@@ -700,10 +700,10 @@ export function InboxReplyComposer(props: {
               <ComposerPromptLengthValidation
                 message={lengthError ?? (hasSendableContent ? (props.blockedReason ?? null) : null)}
               />
-              <div className="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
+              <div className="@container flex flex-wrap items-center gap-x-1 gap-y-2 px-2.5 pb-2.5">
                 <ComposerAttachButton onOpenPicker={() => attachInputRef.current?.click()} />
                 {props.controls}
-                <div className="ml-auto flex items-center gap-2">
+                <div className="ml-auto flex items-center gap-1.5">
                   {props.alarm ? (
                     <ComposerAlarmButton
                       threadRef={scopeThreadRef(environmentId, thread.id)}
@@ -734,7 +734,9 @@ export function InboxReplyComposer(props: {
                     onClick={() => void send()}
                   >
                     <T>Send</T>
-                    <Kbd>↵</Kbd>
+                    <span className="@max-[26rem]:hidden">
+                      <Kbd>↵</Kbd>
+                    </span>
                   </Button>
                 </div>
               </div>
