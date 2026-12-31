@@ -428,8 +428,15 @@ it.effect("checks new work of the same task after a good result, from the first 
       yield* desk.says(TASK, 30);
       yield* desk.finished(1, 2);
       yield* desk.looked();
-      yield* desk.ends(DONE, 1, run(2));
-      assert.deepInclude((yield* desk.looked()).checks[0], { runId: RUN });
+      // It only saved the work in Git, or asks what to do with it. The result still holds.
+      for (const [index, message] of [DONE, "**Decide: shall I merge it?**"].entries()) {
+        yield* TestClock.adjust("1 minute");
+        yield* desk.ends(message, 1, run(20 + index));
+        const [check] = (yield* desk.looked()).checks;
+        assert.deepInclude(check, { state: "good", runId: run(20 + index) });
+        assert.equal(check!.at, DateTime.formatIso(yield* DateTime.now));
+      }
+      assert.lengthOf(desk.launched, 1);
       yield* TestClock.adjust("10 minutes");
       yield* desk.ends(DONE, -11, run(3));
       yield* desk.changed(["src/voucher.ts"], -11, run(3));

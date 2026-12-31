@@ -310,6 +310,17 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       yield* update(known, { runId });
       return;
     }
+    // The files of a run can still be on their way. It changes once more when they are known.
+    const hasFiles =
+      run.checkpointId !== null || !(yield* threads.hasUnsettledCheckpointCapture(threadId));
+    // A good result covers all before it, and so does one that the user took as it is.
+    const isOver = known?.state === "good" || known?.state === "accepted";
+    const unchecked = isOver ? known.at : (known?.after ?? from);
+    const after = unchecked > from ? unchecked : from;
+    const isChanged = hasFiles && (yield* changedSince(threadId, after)).length > 0;
+    if (isOver && hasFiles && !isChanged) {
+      yield* update(known, { runId, at: DateTime.formatIso(yield* DateTime.now) });
+    }
     const report = yield* sessions.lastReport(threadId, runId);
     if (!isFinished(report)) {
       if (known !== undefined && isOpenCheck(known)) {
@@ -317,14 +328,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       }
       return yield* goOn(shell, report, since, DateTime.formatIso(run.completedAt));
     }
-    // Its files are not known yet. The run changes once more when they are.
-    if (run.checkpointId === null && (yield* threads.hasUnsettledCheckpointCapture(threadId)))
-      return;
-    // A good result covers all before it, and so does one that the user took as it is.
-    const isOver = known?.state === "good" || known?.state === "accepted";
-    const unchecked = isOver ? known.at : (known?.after ?? from);
-    const after = unchecked > from ? unchecked : from;
-    if ((yield* changedSince(threadId, after)).length === 0) return;
+    if (!isChanged) return;
     const goesOn = isSameOrder && !isOver;
     const check: CoordinatorCheck = {
       threadId,
