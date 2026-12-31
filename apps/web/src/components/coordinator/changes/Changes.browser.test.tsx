@@ -246,6 +246,8 @@ describe("the list of changes", () => {
     await expect.element(page.getByText("Checked", { exact: true })).toBeVisible();
     await expect.element(page.getByText("1 fault", { exact: true })).toBeVisible();
     await userEvent.click(page.getByText("New menu"));
+    await expect.element(page.getByText("All of it works.")).toBeVisible();
+    await userEvent.click(button("How it was tested"));
     await expect.element(page.getByText("I opened the menu.")).toBeVisible();
     await userEvent.click(page.getByText("New page"));
     await expect.element(page.getByText("Nothing starts.")).not.toBeInTheDocument();
