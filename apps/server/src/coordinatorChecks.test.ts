@@ -680,6 +680,22 @@ it.effect("leaves a session alone that the user put away, and checks it when it 
   ),
 );
 
+it.effect("does not spin on an ignored session whose snooze is long over", () =>
+  withDesk({}, (desk) =>
+    Effect.gen(function* () {
+      yield* desk.thread(SESSION, {
+        ignoredAt: ago(1),
+        snoozedAt: ago(50),
+        snoozedUntil: ago(40),
+      });
+      yield* desk.says(TASK, 30);
+      yield* desk.finished();
+      assert.equal(stateOf(yield* desk.looked()), "waiting");
+      assert.lengthOf(desk.launched, 0);
+    }),
+  ),
+);
+
 it.effect.each<{
   readonly name: string;
   readonly comes: (desk: Desk) => Effect.Effect<unknown, WorldError>;

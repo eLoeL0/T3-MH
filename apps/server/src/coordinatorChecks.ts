@@ -372,7 +372,12 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
       return { type: "over", why: STOPPED } as const;
     }
     const now = yield* DateTime.now;
-    if (isPutAway(shell, now)) return { type: "later", at: shell.snoozedUntil ?? null } as const;
+    if (isPutAway(shell, now)) {
+      const { snoozedUntil: until } = shell;
+      // An old snooze stays on the session, and a wait until then would start over at once.
+      const at = until != null && DateTime.isGreaterThan(until, now) ? until : null;
+      return { type: "later", at } as const;
+    }
     const open = notes.reads ? openAskOf(shell, now) : null;
     const ask = open && notes.asks.find((a) => a.threadId === threadId && a.askId === open.askId);
     // The coordinator may answer it, and then the session goes on.
