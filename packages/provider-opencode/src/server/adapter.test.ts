@@ -369,6 +369,7 @@ const openHarness = Effect.fn("openHarness")(function* (
   const cwd = opts.cwd === undefined ? "/workspace" : opts.cwd;
   const nativeEvents = asyncEventStream();
   const promptIds: Array<string> = [];
+  const serverEnvironments: Array<NodeJS.ProcessEnv | undefined> = [];
   const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
   const client = {
     ...opts.sdk,
@@ -411,12 +412,15 @@ const openHarness = Effect.fn("openHarness")(function* (
     environment: {},
   }).pipe(
     Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
-      connectToOpenCodeServer: () =>
-        Effect.succeed({
-          url: "http://test.invalid",
-          version: "1.14.19",
-          external: opts.exitCode === undefined,
-          exitCode: opts.exitCode ?? null,
+      connectToOpenCodeServer: ({ environment }: { environment?: NodeJS.ProcessEnv }) =>
+        Effect.sync(() => {
+          serverEnvironments.push(environment);
+          return {
+            url: "http://test.invalid",
+            version: "1.14.19",
+            external: opts.exitCode === undefined,
+            exitCode: opts.exitCode ?? null,
+          };
         }),
       createOpenCodeSdkClient: () => Effect.succeed(client),
     } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
@@ -456,6 +460,7 @@ const openHarness = Effect.fn("openHarness")(function* (
     nativeEvents,
     push,
     promptIds,
+    serverEnvironments,
     offers,
     threadId,
     modelSelection,
@@ -1196,6 +1201,16 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           ["/workspace"],
         );
       }),
+  );
+
+  it.effect("tells the server which thread it works for", () =>
+    Effect.gen(function* () {
+      const { serverEnvironments, threadId } = yield* openHarness({ skipEnsure: true });
+      assert.deepEqual(
+        serverEnvironments.map((environment) => environment?.T3CODE_THREAD_ID),
+        [threadId],
+      );
+    }),
   );
 
   it.effect("applies runtime policy changes to legacy and active subagent sessions", () =>

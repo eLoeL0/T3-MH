@@ -42,6 +42,8 @@ const REFRESH_AFTER_PUSH = ["5 seconds", "15 seconds", "40 seconds"] as const;
 export interface PushPlace {
   readonly projectId: ProjectId;
   readonly locked: boolean;
+  /** Where the checkout stands. */
+  readonly branch: string | null;
   readonly dev: string | null;
   readonly production: string | null;
 }
@@ -143,7 +145,7 @@ const forClients = ({
 
 const refuse = (message: string) => Effect.fail(new AgentChangesError({ message }));
 
-type Place = Omit<PushPlace, "projectId" | "locked">;
+type Place = Pick<PushPlace, "dev" | "production">;
 /** A stage that Git showed for the commit that a change had at that time. */
 type StagesRead = ReadonlyMap<string, { readonly head: string; readonly stage: AgentChangeStage }>;
 
@@ -535,6 +537,7 @@ const make = Effect.gen(function* () {
     return {
       projectId,
       locked: !stored.unlocked.includes(projectId),
+      branch: yield* git.branchOf(checkout).pipe(couldNotRead(checkout)),
       dev: branches.dev?.name ?? null,
       production: branches.production?.name ?? null,
     };
@@ -553,7 +556,11 @@ const make = Effect.gen(function* () {
     for (const { id, head } of mine) {
       if (yield* git.holds(repository, commit, head)) inPush.add(id);
     }
-    return { repository, commit, branches, read, inPush };
+    let isNews = true;
+    for (const branch of [branches?.dev, branches?.production]) {
+      if (branch && (yield* git.holds(repository, branch.sha, commit))) isNews = false;
+    }
+    return { repository, commit, branches, read, inPush, isNews };
   });
 
   const pushRefused: AgentChangesService["Service"]["pushRefused"] = Effect.fn(
@@ -630,16 +637,18 @@ const make = Effect.gen(function* () {
       const push = yield* readPush(seen);
       yield* save((current) => {
         const changes = push === null ? current.changes : withStages(current.changes, push.read);
-        const ready = changes.filter((change) => isOf(seen)(change) && change.stage === "ready");
-        const described = ready.filter(({ why }) => why !== "");
-        // With two described changes, nothing says which one the other commits belong to.
-        const sent = new Set(
-          ready
-            .filter(
-              ({ id, why }) => (why === "" || described.length === 1) && !push?.inPush.has(id),
-            )
-            .map(({ id }) => id),
+        // A conflict gives a change other commits. That this push carries it is sure only when the
+        // user pressed the button for this one change, and the push brings something new.
+        const ordered = changes.filter(
+          (change) =>
+            isOf(seen)(change) &&
+            change.stage === "ready" &&
+            (change.ordered?.target === target || change.ordered?.target === "production"),
         );
+        const sent =
+          push?.isNews && ordered.length === 1 && !push.inPush.has(ordered[0]!.id)
+            ? ordered[0]!.id
+            : null;
         return {
           ...current,
           changes: changes.map((change) => {
@@ -648,7 +657,7 @@ const make = Effect.gen(function* () {
               ...change,
               asked: change.asked?.target === target ? null : change.asked,
               landed:
-                push !== null && sent.has(change.id)
+                push !== null && change.id === sent
                   ? { ...change.landed, [target]: push.commit }
                   : change.landed,
             };

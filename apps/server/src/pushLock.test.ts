@@ -108,7 +108,14 @@ const ask = Effect.fnUntraced(function* (
         : Effect.succeed(
             world.place === null
               ? null
-              : { projectId, locked: true, dev: "dev", production: "main", ...world.place },
+              : {
+                  projectId,
+                  locked: true,
+                  branch: "feat/x",
+                  dev: "dev",
+                  production: "main",
+                  ...world.place,
+                },
           ),
     pushRefused: ({ target, sha, threadId: owner }) =>
       Effect.sync(() => void (heard.push(["refused", target, sha]), owners.push(owner))),
@@ -135,6 +142,16 @@ const allowedCases: ReadonlyArray<readonly [string, World, PushLock.PushQuestion
   ["a folder that is no project", { said: [], place: null }, push("main")],
   ["an open lock", { said: [], place: { locked: false } }, push("main")],
   ["an order", { said: [ORDER_DEV] }, push("dev")],
+  [
+    "a feature branch when it cannot read the project",
+    { said: [], place: "unreadable" },
+    push("x"),
+  ],
+  [
+    "a plain push it on main in a project that has nothing else",
+    { said: [{ text: "push it", minutesAgo: 1 }], place: { dev: null, branch: "main" } },
+    push("main"),
+  ],
   [
     "the option the user picked",
     {
@@ -188,6 +205,12 @@ const refusedCases: ReadonlyArray<
 > = [
   ["no order", { said: [{ text: "fix the menu", minutesAgo: 5 }] }, push("dev"), "dev"],
   ["production on an order for dev", { said: [ORDER_DEV] }, push("dev", "main"), "production"],
+  [
+    "a plain push it from a branch to main in a project without dev",
+    { said: [{ text: "push it", minutesAgo: 1 }], place: { dev: null } },
+    push("main"),
+    "production",
+  ],
   ["an old order", { said: [{ ...ORDER_DEV, minutesAgo: 121 }] }, push("dev"), "dev"],
   [
     "an order from the turn before",

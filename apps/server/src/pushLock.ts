@@ -17,6 +17,8 @@ const ORDER_LASTS = Duration.hours(2);
 const RECENT_MESSAGES = 100;
 const MAX_PARENTS = 5;
 const NO_COMMIT = /^0+$/;
+/** The same names as in the hook, for a project that nobody can read. */
+const USUALLY_SHARED = /^refs\/heads\/(?:dev|develop|main|master|production)$/;
 
 /** One line that Git gives a `pre-push` hook. */
 export interface PushedRef {
@@ -151,7 +153,16 @@ export const make = Effect.fn("PushLock.make")(function* (
     checkout,
     wants,
   }: PushQuestion) {
-    const place = yield* changes.placeOf(checkout);
+    const place = yield* changes
+      .placeOf(checkout)
+      .pipe(
+        Effect.catch((cause) =>
+          wants.type === "refs" &&
+          !wants.refs.some(({ remoteRef }) => USUALLY_SHARED.test(remoteRef))
+            ? Effect.succeed(null)
+            : Effect.fail(cause),
+        ),
+      );
     if (place === null) return ALLOWED;
     const asked: Array<{
       readonly target: AgentChangeTarget;
@@ -170,7 +181,10 @@ export const make = Effect.fn("PushLock.make")(function* (
 
     if (place.locked) {
       const may = threadId === null ? NO_TARGETS : yield* ordered(threadId);
-      const stopped = asked.find(({ target }) => !may.has(target));
+      // On `main` in a project without dev, "push it" can mean nothing else.
+      const onlyMain =
+        wants.type === "refs" && place.dev === null && place.branch === place.production;
+      const stopped = asked.find(({ target }) => !may.has(target) && !(onlyMain && may.has("dev")));
       if (stopped !== undefined) {
         if (wants.type === "unseen")
           return { allowed: false, message: UNSEEN } satisfies PushAnswer;

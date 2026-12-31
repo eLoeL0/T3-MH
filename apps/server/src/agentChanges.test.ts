@@ -259,8 +259,9 @@ it.layer(
         world,
         Effect.gen(function* () {
           const service = yield* AgentChanges.AgentChangesService;
-          yield* report(world.worktree);
+          const reported = yield* report(world.worktree);
           yield* service.pushRefused(push);
+          yield* service.edit({ type: "order", ids: [reported.id], target: "dev" });
           const seen = yield* watch;
           const stages = Effect.map(Queue.take(seen), ({ changes }) =>
             changes.map(({ title, stage, asked }) => [title, stage, asked?.target]),
@@ -281,6 +282,34 @@ it.layer(
             ["Both", "dev", undefined],
             [WORDS.title, "dev", undefined],
           ]);
+        }),
+      );
+    }),
+  );
+
+  it.effect("does not call a change live when the user ships dev without it", () =>
+    Effect.gen(function* () {
+      const world = yield* practice();
+      yield* commit(world.worktree, "search.ts", "accents\n", "Search");
+      yield* git(world.app, "checkout", "dev");
+      const sha = yield* commit(world.app, "other.ts", "other\n", "Other work");
+      const push = { threadId: THREAD, projectId: APP, checkout: world.app, sha } as const;
+      yield* started(
+        world,
+        Effect.gen(function* () {
+          const service = yield* AgentChanges.AgentChangesService;
+          const { id } = yield* report(world.worktree);
+          const stage = Effect.map(listNow, (list) => only(list).stage);
+          // Nobody ordered this change. The second push reads what the first one left.
+          yield* service.pushAllowed({ ...push, target: "production" });
+          yield* git(world.app, "push", "origin", "dev:main", "dev");
+          yield* service.pushAllowed({ ...push, target: "dev" });
+          assert.strictEqual(yield* stage, "ready");
+          // It is ordered, but these pushes send only what is there already.
+          yield* service.edit({ type: "order", ids: [id], target: "production" });
+          yield* service.pushAllowed({ ...push, target: "dev" });
+          yield* service.pushAllowed({ ...push, target: "production" });
+          assert.strictEqual(yield* stage, "ready");
         }),
       );
     }),
@@ -431,7 +460,13 @@ it.layer(
           service.placeOf(world.worktree),
         ),
       );
-      assert.deepStrictEqual(place, { projectId: APP, locked: true, dev, production });
+      assert.deepStrictEqual(place, {
+        projectId: APP,
+        locked: true,
+        branch: "feat/search",
+        dev,
+        production,
+      });
     }),
   );
 

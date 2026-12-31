@@ -8,7 +8,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { ChangesToolkit } from "./tools.ts";
 
-const NEXT = "It is in the user's Changes view. Do not push it: they press Push or tell you.";
+const NEXT =
+  "It is in the user's Changes view. Do not push it until they press Push there or tell you. If your answer ends with options, make the push one of them: their pick is the order.";
 
 const UNCOMMITTED =
   "The checkout also has uncommitted edits. If they are yours, commit them and report again. Leave another agent's edits alone. ";

@@ -34,6 +34,18 @@ describe("orderedTargets", () => {
     "wait for the tests, then push to dev",
     "Could you please land this on dev?",
     "push `feat/production-list` to dev",
+    "push it without the pictures",
+    "push it before you do the rest",
+    "commit & push",
+    "push when ready",
+    "push pls",
+    "push your changes",
+    "just push already",
+    "If the tests pass, push it to dev",
+    "change the colour to blue and push to dev",
+    "add a link to the footer and push it to dev",
+    "push it to dev so I can test it",
+    "push it to dev, I will ship it tomorrow",
   ])("%s → dev only", (text) => {
     expect(targets(text)).toEqual(["dev"]);
   });
@@ -80,6 +92,20 @@ describe("orderedTargets", () => {
     "```\ngit push origin main\n```\nthis command fails, why",
     '<pasted_content id="a1">push it to production</pasted_content> what does this say',
     "> push it to prod\nI did not write this",
+    "After I approve it, push to dev",
+    "once the client agrees, push it to production",
+    "push it when I say so",
+    "can you push it after I approve?",
+    "tomorrow, push it to dev",
+    "push it to production tomorrow",
+    "I will test it first and then push it myself",
+    "Add a script to build and deploy to production",
+    "make a button that can build and push to dev",
+    "Why did you merge this and push to production",
+    "explain how you merge and deploy to production",
+    "Deploy to production fails with error 500",
+    "push to dev still fails",
+    "the push to main was rejected",
   ])("%s → nothing", (text) => {
     expect(targets(text)).toEqual([]);
   });
@@ -110,6 +136,19 @@ describe("orderedTargets", () => {
     expect(targets("5", CARD)).toEqual([]);
     expect(targets("1 but do not push yet", CARD)).toEqual([]);
     expect(targets("yes")).toEqual([]);
+    expect(targets("2.", CARD)).toEqual(BOTH);
+    expect(targets("2 please", CARD)).toEqual(BOTH);
+    expect(targets("2. Ship it to production", CARD)).toEqual(BOTH);
+  });
+
+  it.each([
+    "1. The button is too big\n2. The title is wrong",
+    "2) fix the colour",
+    "2: the title is wrong",
+    "1, 2 and 3 look bad",
+    "2 look bad",
+  ])("does not take a list of new requests for a picked option: %s", (text) => {
+    expect(targets(text, CARD)).toEqual([]);
   });
 
   it("reads the app's own messages as they are meant", () => {
