@@ -10,6 +10,9 @@ export const makeCoordinatorThreadId = (unique: string): ThreadId =>
 
 export const isCoordinatorThreadId = (id: string): boolean => id.startsWith(THREAD_PREFIX);
 
+/** The step of a checker's thread. It hides the thread from every list, as a workflow's step. */
+export const CHECKER_WORKFLOW = "coordinator-check";
+
 // Which sessions the user put on the Coordinator map, and where its boxes stand. A client draws
 // the rest from thread summaries.
 

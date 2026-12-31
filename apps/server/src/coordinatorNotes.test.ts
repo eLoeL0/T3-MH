@@ -64,6 +64,36 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("CoordinatorNotesSer
     }),
   );
 
+  it.effect("reads a notebook from before the checks", () =>
+    Effect.gen(function* () {
+      const baseDir = yield* tempDir;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const {
+        checking: _checking,
+        checks: _checks,
+        strict: _strict,
+        ...old
+      } = emptyCoordinatorNotes;
+      const rules = [
+        { id: "one", text: "Never on a Friday", at: "2026-12-30T10:00:00.000Z", off: false },
+      ];
+      const filePath = yield* startedOn(
+        baseDir,
+        Effect.map(ServerConfig.ServerConfig, ({ stateDir }) =>
+          path.join(stateDir, "coordinator-notes.json"),
+        ),
+      );
+      yield* fs.makeDirectory(path.dirname(filePath), { recursive: true });
+      yield* fs.writeFileString(filePath, JSON.stringify({ ...old, revision: 7, rules }));
+      assert.deepStrictEqual(yield* startedOn(baseDir, notesNow), {
+        ...emptyCoordinatorNotes,
+        revision: 7,
+        rules,
+      });
+    }),
+  );
+
   it.effect("starts empty on a broken file and keeps it beside the new one", () =>
     Effect.gen(function* () {
       const baseDir = yield* tempDir;
@@ -75,10 +105,11 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("CoordinatorNotesSer
       );
       yield* fs.makeDirectory(stateDir, { recursive: true });
       yield* fs.writeFileString(path.join(stateDir, "coordinator-notes.json"), '{"rules":[');
-      // The user may have turned the answers off, and that is lost with the file.
+      // The user may have turned these off, and that is lost with the file.
       assert.deepStrictEqual(yield* startedOn(baseDir, notesNow), {
         ...emptyCoordinatorNotes,
         answers: false,
+        checking: { ...emptyCoordinatorNotes.checking, on: false },
       });
       assert.strictEqual(
         yield* fs.readFileString(path.join(stateDir, "coordinator-notes.broken.json")),

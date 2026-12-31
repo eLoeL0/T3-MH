@@ -1,5 +1,6 @@
 import type {
   CoordinatorAsk,
+  CoordinatorCheck,
   CoordinatorDecision,
   CoordinatorNotes,
   CoordinatorNotesChange,
@@ -16,12 +17,21 @@ export const emptyCoordinatorNotes: CoordinatorNotes = {
   purposes: {},
   asks: [],
   decisions: [],
+  checking: { on: true, perDay: 30, from: null, started: [] },
+  checks: [],
+  strict: [],
 };
 
 /** A session has one open question at a time, so a newer one takes the place of the older one. */
 export const withAsk = (notes: CoordinatorNotes, ask: CoordinatorAsk): CoordinatorNotes => ({
   ...notes,
   asks: [...notes.asks.filter(({ threadId }) => threadId !== ask.threadId), ask],
+});
+
+/** Only the newest check of a session counts. Its earlier rounds are inside it. */
+export const withCheck = (notes: CoordinatorNotes, check: CoordinatorCheck): CoordinatorNotes => ({
+  ...notes,
+  checks: [...notes.checks.filter(({ threadId }) => threadId !== check.threadId), check],
 });
 
 export const withDecision = (
@@ -48,10 +58,38 @@ export function applyCoordinatorNotesChange(
 ): CoordinatorNotes {
   switch (change.type) {
     case "switch": {
-      const { reads = notes.reads, answers = notes.answers } = change;
-      return reads === notes.reads && answers === notes.answers
+      const { checking } = notes;
+      const { reads = notes.reads, answers = notes.answers, checks = checking.on } = change;
+      return reads === notes.reads && answers === notes.answers && checks === checking.on
         ? notes
-        : { ...notes, reads, answers };
+        : { ...notes, reads, answers, checking: { ...checking, on: checks } };
+    }
+    case "check-limit":
+      return change.perDay === notes.checking.perDay
+        ? notes
+        : { ...notes, checking: { ...notes.checking, perDay: change.perDay } };
+    case "check-more":
+      return notes.checking.started.length === 0
+        ? notes
+        : {
+            ...notes,
+            checking: { ...notes.checking, started: [] },
+            checks: notes.checks.map((check) =>
+              check.state === "held" ? { ...check, state: "waiting" } : check,
+            ),
+          };
+    case "check-again":
+    case "check-accept": {
+      const check = notes.checks.find(({ threadId }) => threadId === change.threadId);
+      if (check === undefined || (check.state !== "stuck" && check.state !== "unsure")) {
+        return notes;
+      }
+      return withCheck(
+        notes,
+        change.type === "check-accept"
+          ? { ...check, state: "accepted" }
+          : { ...check, state: "waiting", checkerId: null, at: made.now },
+      );
     }
     case "rule-add": {
       const known = notes.rules.find(({ text }) => sameWords(text, change.text));

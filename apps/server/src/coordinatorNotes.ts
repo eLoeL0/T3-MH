@@ -77,8 +77,12 @@ const make = Effect.gen(function* () {
               fs.rename(filePath, path.join(stateDir, "coordinator-notes.broken.json")),
             ),
             Effect.ignore({ log: true }),
-            // The user may have turned the answers off, so only they turn them on again.
-            Effect.as({ ...emptyCoordinatorNotes, answers: false }),
+            // The user may have turned these off, so only they turn them on again.
+            Effect.as({
+              ...emptyCoordinatorNotes,
+              answers: false,
+              checking: { ...emptyCoordinatorNotes.checking, on: false },
+            }),
           ),
     ),
   );

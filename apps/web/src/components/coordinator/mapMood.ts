@@ -1,6 +1,10 @@
 import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { CoordinatorAsk, CoordinatorNotes } from "@t3tools/contracts/coordinatorNotes";
+import type {
+  CoordinatorAsk,
+  CoordinatorCheck,
+  CoordinatorNotes,
+} from "@t3tools/contracts/coordinatorNotes";
 import { splitReportStatus } from "@t3tools/shared/inbox";
 
 /** What the coordinator keeps, and the one server that the sessions in it run on. */
@@ -57,11 +61,30 @@ export function askOf(open: OpenNotes | null, row: WaitingRow): CoordinatorAsk |
 export const isBeingRead = (open: OpenNotes | null, row: WaitingRow): boolean =>
   askOf(open, row)?.state === "reading";
 
+/** The check of the work that the session stands at now. Null once it goes on. */
+export function checkOf(open: OpenNotes | null, row: WaitingRow): CoordinatorCheck | null {
+  const { environmentId, id, latestRun } = row.thread;
+  if (open?.notes.checking.on !== true || open.environmentId !== environmentId) return null;
+  return (
+    open.notes.checks.find(
+      ({ threadId, runId }) => threadId === id && runId === latestRun?.runId,
+    ) ?? null
+  );
+}
+
+/** A checker looks at the work, or does so in a moment. So there is no news for the user yet. */
+export function isBeingChecked(open: OpenNotes | null, row: WaitingRow): boolean {
+  const state = checkOf(open, row)?.state;
+  return state === "waiting" || state === "checking";
+}
+
 /**
  * Whether the row waits for the user now. False for a finished session that only offers what
- * could come next, and for a question that the coordinator still reads.
+ * could come next, and for one that the coordinator still reads or checks.
  */
 export function needsUser(open: OpenNotes | null, row: WaitingRow): boolean {
+  if (checkOf(open, row)?.state === "stuck") return true;
+  if (isBeingChecked(open, row)) return false;
   if (!isWaitingRow(row) || isBeingRead(open, row)) return false;
   if (row.reason !== "finished" && row.reason !== "completed") return true;
   const ask = askOf(open, row);

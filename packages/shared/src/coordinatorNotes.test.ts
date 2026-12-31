@@ -1,6 +1,7 @@
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   CoordinatorAsk,
+  CoordinatorCheck,
   CoordinatorDecision,
   CoordinatorNotes,
   CoordinatorNotesChange,
@@ -11,6 +12,7 @@ import {
   applyCoordinatorNotesChange,
   emptyCoordinatorNotes,
   withAsk,
+  withCheck,
   withDecision,
 } from "./coordinatorNotes.ts";
 
@@ -34,6 +36,22 @@ const ask = (part: Partial<CoordinatorAsk> = {}): CoordinatorAsk => ({
   state: "reading",
   needsUser: true,
   cards: [],
+  ...part,
+});
+
+const check = (part: Partial<CoordinatorCheck> = {}): CoordinatorCheck => ({
+  threadId: session,
+  runId: "run-1",
+  since: "message-1",
+  round: 3,
+  state: "stuck",
+  checkerId: ThreadId.make("checker"),
+  at: NOW,
+  summary: "One fault is left.",
+  proof: ["Opened the menu on a phone."],
+  pictures: ["/tmp/menu.png"],
+  faults: [{ what: "The menu is cut off.", how: "Open it on a phone." }],
+  earlier: [],
   ...part,
 });
 
@@ -97,8 +115,51 @@ describe("applyCoordinatorNotesChange", () => {
     ).toEqual({ at: NOW, to: "Stop" });
   });
 
+  it("lets the user take work with its faults, or have it checked again", () => {
+    const stuck = withCheck(emptyCoordinatorNotes, check());
+    expect(after(stuck, { type: "check-accept", threadId: session }).checks).toEqual([
+      check({ state: "accepted" }),
+    ]);
+    // Without a result, the same round comes again.
+    const unsure = withCheck(emptyCoordinatorNotes, check({ state: "unsure", round: 2 }));
+    expect(after(unsure, { type: "check-again", threadId: session }).checks).toEqual([
+      check({ state: "waiting", round: 2, checkerId: null }),
+    ]);
+  });
+
+  it("frees the day's checks when the user wants more of them", () => {
+    const { checking } = emptyCoordinatorNotes;
+    const full = {
+      ...emptyCoordinatorNotes,
+      checking: { ...checking, perDay: 1, started: [NOW] },
+      checks: [check({ state: "held" })],
+    };
+    expect(after(full, { type: "check-more" })).toMatchObject({
+      checking: { started: [] },
+      checks: [{ state: "waiting" }],
+    });
+    expect(after(full, { type: "check-limit", perDay: 5 }).checking).toEqual({
+      ...checking,
+      perDay: 5,
+      started: [NOW],
+    });
+    expect(after(full, { type: "switch", checks: false }).checking.on).toBe(false);
+  });
+
+  it.each<CoordinatorCheck["state"]>(["waiting", "held", "checking", "good", "faults", "accepted"])(
+    "has nothing to take or to repeat while a check is %s",
+    (state) => {
+      const notes = withCheck(emptyCoordinatorNotes, check({ state }));
+      expect(after(notes, { type: "check-accept", threadId: session })).toBe(notes);
+      expect(after(notes, { type: "check-again", threadId: session })).toBe(notes);
+    },
+  );
+
   it.each<CoordinatorNotesChange>([
     { type: "switch", reads: true },
+    { type: "switch", checks: true },
+    { type: "check-limit", perDay: 30 },
+    { type: "check-more" },
     { type: "rule-off", id: "unknown", off: true },
     { type: "note-remove", id: "unknown" },
     { type: "decision-changed", id: "unknown", to: "Stop" },
@@ -111,6 +172,11 @@ describe("what the server writes", () => {
   it("holds one question for each session, the newest", () => {
     const notes = withAsk(withAsk(emptyCoordinatorNotes, ask()), ask({ askId: "run-2" }));
     expect(notes.asks).toEqual([ask({ askId: "run-2" })]);
+  });
+
+  it("holds one check for each session, the newest", () => {
+    const notes = withCheck(withCheck(emptyCoordinatorNotes, check()), check({ runId: "run-2" }));
+    expect(notes.checks).toEqual([check({ runId: "run-2" })]);
   });
 
   it("holds the newest 200 decisions", () => {

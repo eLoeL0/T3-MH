@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CHECKER_WORKFLOW } from "@t3tools/contracts/coordinatorMap";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type OrchestrationV2AppThread,
@@ -61,7 +62,10 @@ export function resolveThreadOrigin(
   if (lineage.relationshipToParent === "subagent" && lineage.parentThreadId !== null) {
     return here("subagent", lineage.parentThreadId);
   }
-  if (thread.workflowRun != null) return { kind: "workflow", run: thread.workflowRun };
+  // A check has no workflow page. It leads to the session whose work it checks.
+  if (thread.workflowRun != null && thread.workflowRun.workflow !== CHECKER_WORKFLOW) {
+    return { kind: "workflow", run: thread.workflowRun };
+  }
   if (thread.delegatedFrom != null) {
     const { title, ...ref } = thread.delegatedFrom;
     return { kind: "subagent", ref, title };
