@@ -503,6 +503,29 @@ describe("the message box of a session", () => {
     await expect.element(page.getByText("Answer the request first.")).toBeVisible();
     await expect.element(box()).not.toBeInTheDocument();
   });
+
+  it("shows many localhosts as their number until you open it", async () => {
+    const thread = threadWithHistory("busy", 1);
+    using _environment = installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    const sites = [3000, 3001, 3002, 3003].map((port) => ({
+      key: `site:${port}`,
+      environmentId: ENVIRONMENT_ID,
+      host: "localhost",
+      port,
+      pid: null,
+      url: `http://localhost:${port}`,
+      processName: "node",
+    }));
+    await using _screen = await render(
+      <Map sessions={[{ ...session(thread, "working"), sites }]} />,
+    );
+    const count = page.getByRole("button", { name: "4 localhosts" });
+    await expect.element(count).toHaveAttribute("aria-expanded", "false");
+    await expect.element(page.getByText("localhost:3000")).not.toBeInTheDocument();
+    await userEvent.click(count);
+    await expect.element(page.getByRole("button", { name: "Open localhost:3003" })).toBeVisible();
+  });
 });
 
 describe("snooze and alarm", () => {

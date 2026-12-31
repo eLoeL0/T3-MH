@@ -57,15 +57,6 @@ function wordsOf({ id, kind }: MapHover, sessions: ReadonlyArray<MapSession>): R
       </div>
     );
   }
-  if (kind === "site") {
-    const site = session.sites.find((other) => id === `${session.key}/${other.key}`);
-    return site ? (
-      <p className="text-muted-foreground">
-        <span className="text-foreground">{site.processName ?? "A local site"}</span> runs at{" "}
-        <bdi>{site.url}</bdi>
-      </p>
-    ) : null;
-  }
   if (id === session.key) {
     const report = session.thread.latestReport;
     return report ? (

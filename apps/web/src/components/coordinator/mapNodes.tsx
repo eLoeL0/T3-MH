@@ -43,7 +43,8 @@ import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SessionAlarmMarker, SnoozeWakeLabel } from "../sidebar/SidebarThreadRow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { hoverBox, leaveHover } from "./mapHoverStore";
-import type { MapMood, MapSession, MapSite, MapSub } from "./mapModel";
+import { localhosts } from "./coordinatorButtons";
+import type { MapMood, MapSession, MapSub } from "./mapModel";
 
 /** The colour of the edge of a box is the colour of the line that goes through it. */
 export type Edge = "ask" | "wait" | "on";
@@ -386,27 +387,24 @@ export const SubPill = memo(function SubPill({
   );
 });
 
-/** A page that this session runs. It is no agent, so no message ever runs over its line. */
+/** How many pages this session runs. The card names them. No message ever runs over this line. */
 export const SitePill = memo(function SitePill({
-  site,
+  count,
   sessionKey,
   isLit,
   onOpen,
 }: {
-  readonly site: MapSite;
+  readonly count: number;
   readonly sessionKey: string;
   readonly isLit: boolean;
   readonly onOpen: OpenBox;
 }) {
-  const name = `localhost:${site.port}`;
+  const name = localhosts(count);
   return (
     <button
       type="button"
       data-box="pill"
-      aria-label={`Local site ${name}`}
       onClick={() => onOpen(sessionKey, true)}
-      onPointerEnter={(event) => hoverBox(event, "site", `${sessionKey}/${site.key}`)}
-      onPointerLeave={leaveHover}
       className={cn(PILL, "border-dashed", !isLit && "opacity-80")}
     >
       <Near className="flex min-w-0 items-center gap-1.5 tabular-nums">

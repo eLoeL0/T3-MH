@@ -156,7 +156,7 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
       id: session.key,
       project: session.projectKey,
       subs: session.subs.length,
-      sites: session.sites.length,
+      sites: session.sites.length > 0 ? 1 : 0,
     })),
     heights,
     places,
@@ -586,17 +586,19 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
                     )
                   : null;
               }),
-              ...(plan.sites[key] ?? []).map((rect, index) => {
-                const site = sites[index];
-                return site
-                  ? pill(
-                      `${key}/${site.key}`,
-                      `${key}/${site.key}`,
-                      rect,
-                      <SitePill site={site} sessionKey={key} isLit={at === key} onOpen={openBox} />,
-                    )
-                  : null;
-              }),
+              ...(plan.sites[key] ?? []).map((rect) =>
+                pill(
+                  `${key}/sites`,
+                  `${key}/sites`,
+                  rect,
+                  <SitePill
+                    count={sites.length}
+                    sessionKey={key}
+                    isLit={at === key}
+                    onOpen={openBox}
+                  />,
+                ),
+              ),
             ];
           })}
         </div>

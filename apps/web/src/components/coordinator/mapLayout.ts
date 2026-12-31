@@ -18,6 +18,7 @@ export interface LayoutSession {
   readonly id: string;
   readonly project: string;
   readonly subs: number;
+  /** Rows for its local sites. */
   readonly sites: number;
 }
 export interface Head {

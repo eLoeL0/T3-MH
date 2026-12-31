@@ -3,10 +3,10 @@ import { create } from "zustand";
 
 /** Which box or line of the map the pointer rests on. */
 export interface MapHover {
-  /** A card, or the lower end of a line: a session key, or `${sessionKey}/${sub or site key}`. */
+  /** A card, or the lower end of a line: a session key, or `${sessionKey}/${sub.key}`. */
   readonly id: string;
   /** `words` are the last words that went over a line. */
-  readonly kind: "card" | "words" | "site";
+  readonly kind: "card" | "words";
   readonly rect: DOMRect;
 }
 
