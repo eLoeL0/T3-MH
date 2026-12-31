@@ -298,20 +298,6 @@ it.effect.each<{
     before: (desk) =>
       desk.finished().pipe(Effect.andThen(desk.notes.change({ type: "switch", checks: false }))),
   },
-  {
-    name: "only the user can answer its question",
-    before: (desk) =>
-      desk
-        .finished(1, 2, `${DONE}\n\nShall I merge it?`)
-        .pipe(
-          Effect.andThen(
-            desk.notes.modify((now) => [
-              undefined,
-              withAsk(now, ask({ state: "ready", needsUser: true })),
-            ]),
-          ),
-        ),
-  },
 ])("checks nothing when $name", ({ before }) =>
   withDesk({}, (desk) =>
     Effect.gen(function* () {
@@ -633,7 +619,10 @@ it.effect.each([
   ),
 );
 
-it.effect("lets the coordinator read the question of a finished session first", () =>
+it.effect.each([
+  { name: "is calm", needsUser: false },
+  { name: "needs the user, who then has the result beside it", needsUser: true },
+])("checks finished work as soon as its question is read, also when that $name", ({ needsUser }) =>
   withDesk({}, (desk) =>
     Effect.gen(function* () {
       yield* desk.thread(SESSION);
@@ -642,25 +631,11 @@ it.effect("lets the coordinator read the question of a finished session first", 
       assert.equal(stateOf(yield* desk.looked()), "waiting");
       yield* desk.notes.modify((now) => [undefined, withAsk(now, ask({}))]);
       assert.equal(stateOf(yield* desk.looked()), "waiting");
-      yield* desk.notes.modify((now) => [undefined, withAsk(now, ask({ state: "ready" }))]);
-      yield* desk.until((now) => stateOf(now) === "good");
-    }),
-  ),
-);
-
-it.effect("gives a question that needs the user the way, also when a check already waits", () =>
-  withDesk({}, (desk) =>
-    Effect.gen(function* () {
-      yield* desk.thread(SESSION);
-      yield* desk.says(TASK, 30);
-      yield* desk.finished(1, 2, `${DONE}\n\n## Options\n1. Merge it\n2. Leave it`);
-      yield* desk.looked();
       yield* desk.notes.modify((now) => [
         undefined,
-        withAsk(now, ask({ state: "ready", needsUser: true })),
+        withAsk(now, ask({ state: "ready", needsUser })),
       ]);
-      yield* desk.until((now) => stateOf(now) === "unsure");
-      assert.lengthOf(desk.launched, 0);
+      assert.equal(stateOf(yield* desk.looked()), "good");
     }),
   ),
 );

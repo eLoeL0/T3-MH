@@ -32,7 +32,7 @@ function mayBeChecked(open: OpenNotes | null, row: WaitingRow): boolean {
   if (!isAtEndOfWork(row) || open === null || open.environmentId !== row.thread.environmentId)
     return false;
   const { on, from } = open.notes.checking;
-  // Work with a real question is not finished, so no checker looks at it.
+  // Its question was read by now, so a check would stand in the notebook.
   return on && from !== null && checkOf(open, row) === null && !needsUser(open, row);
 }
 

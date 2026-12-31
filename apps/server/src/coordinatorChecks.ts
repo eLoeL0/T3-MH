@@ -357,7 +357,7 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     ]);
   });
 
-  /** Whether the result still stands there as it did, and nobody waits for something else first. */
+  /** Whether the work still stands there as it did, and nothing else comes first. */
   const readiness = Effect.fn("CoordinatorChecks.readiness")(function* (
     notes: Notebook,
     { threadId, runId }: CoordinatorCheck,
@@ -382,8 +382,9 @@ export const make = Effect.fn("CoordinatorChecks.make")(function* (
     const ask = open && notes.asks.find((a) => a.threadId === threadId && a.askId === open.askId);
     // The coordinator may answer it, and then the session goes on.
     if (ask === undefined || ask?.state === "reading") return { type: "later", at: null } as const;
-    // A card that only the user can answer goes away as soon as the session gets a message.
-    return ask?.needsUser === true || shell.pendingRuntimeRequest !== null
+    // A request goes away as soon as the session gets a message. The question of finished work, such
+    // as "merge it?", waits instead: the user answers it better with the result beside it.
+    return shell.pendingRuntimeRequest !== null
       ? ({ type: "over", why: ASKS_FIRST } as const)
       : ({ type: "ready", shell } as const);
   });
