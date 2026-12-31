@@ -52,7 +52,7 @@ function SubAgents({ session }: { readonly session: MapSession }) {
   if (session.subs.length === 0) return null;
   return (
     <BubbleSection title="Sub-agents">
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {session.subs.map((sub) => (
           <li key={sub.key} className="flex gap-2 text-sm">
             {sub.over ? (
@@ -105,7 +105,7 @@ function Tasks({ session }: { readonly session: MapSession }) {
           />
         ))}
       </span>
-      <ul className="grid gap-1.5 text-sm">
+      <ul className="grid grid-cols-1 gap-1.5 text-sm">
         {steps.map((step) => (
           <li
             key={step.id}

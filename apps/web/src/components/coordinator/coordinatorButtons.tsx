@@ -128,7 +128,7 @@ function SiteRow(props: {
         >
           {name}
         </span>
-        <span className="block text-xs text-pretty text-muted-foreground">
+        <span className="block text-xs text-pretty wrap-anywhere text-muted-foreground">
           {stopped ? "stopped" : props.line}
         </span>
       </span>
@@ -204,7 +204,7 @@ export function SiteList(props: {
   return (
     <BubbleSection title={title}>
       {isLong && !isOpen ? null : (
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-1 gap-2">
           {rows.map(({ site, line }) => (
             <SiteRow
               key={site.key}

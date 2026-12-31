@@ -26,7 +26,7 @@ function ReadyChanges(props: {
   if (ready.length === 0) return null;
   const rest = ready.length - MOST;
   return (
-    <ul aria-label="Changes of this session" className="mb-2 grid gap-1 px-2">
+    <ul aria-label="Changes of this session" className="mb-2 grid grid-cols-1 gap-1 px-2">
       {ready.slice(0, MOST).map((change) => {
         const { dev, production } = cellsOf(change, {
           place: list.projects[change.projectId] ?? { dev: null, production: null },

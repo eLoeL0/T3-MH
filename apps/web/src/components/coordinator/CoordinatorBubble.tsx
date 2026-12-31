@@ -47,7 +47,7 @@ function BubbleBody(props: {
         ref={body}
         data-body
         onScroll={(event) => updateEdges(event.currentTarget)}
-        className="min-h-0 scroll-pt-16 overflow-y-auto overscroll-contain rounded-[inherit] [scrollbar-width:thin]"
+        className="min-h-0 scroll-pt-16 overflow-x-hidden overflow-y-auto overscroll-contain rounded-[inherit] [scrollbar-width:thin]"
       >
         <div className="p-4.5">{props.children}</div>
       </div>
@@ -111,7 +111,11 @@ export function CoordinatorBubble(props: {
       }
       className={cn(
         "bubble absolute top-0 left-0 z-5",
-        asks ? "w-[min(440px,calc(100%-24px))]" : "w-[min(400px,calc(100%-24px))]",
+        isCoordinator
+          ? "w-fit max-w-[min(560px,calc(100%-24px))] min-w-[min(400px,calc(100%-24px))]"
+          : asks
+            ? "w-[min(440px,calc(100%-24px))]"
+            : "w-[min(400px,calc(100%-24px))]",
       )}
     >
       <div className="bubble-in relative rounded-2xl border border-foreground/14 bg-popover text-popover-foreground shadow-xl shadow-black/20">

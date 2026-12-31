@@ -21,7 +21,7 @@ function SessionList(props: {
   if (props.sessions.length === 0) return null;
   return (
     <BubbleSection title={props.title}>
-      <ul className="grid gap-1.5">
+      <ul className="grid grid-cols-1 gap-1.5">
         {props.sessions.map((session) => (
           <li key={session.key}>
             <button
@@ -49,7 +49,8 @@ export function BubbleCoordinator(props: { readonly sessions: ReadonlyArray<MapS
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="pr-8 text-xl font-semibold tracking-tight">Coordinator</h2>
-        <p className="mt-1.5 text-sm text-pretty text-foreground/85">
+        {/* The rows decide how wide the bubble is, and this text wraps into it. */}
+        <p className="mt-1.5 w-0 min-w-full text-sm text-pretty text-foreground/85">
           Shows your sessions and their questions. It does not act on its own yet.
         </p>
       </div>

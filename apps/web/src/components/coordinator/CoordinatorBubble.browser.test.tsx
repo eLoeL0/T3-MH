@@ -528,6 +528,50 @@ describe("the message box of a session", () => {
   });
 });
 
+describe("the size of the bubble", () => {
+  const bubble = () => page.getByRole("region", { name: "Coordinator" }).element() as HTMLElement;
+  const site = (thread: FakeThread) => ({
+    key: "site:3000",
+    environmentId: ENVIRONMENT_ID,
+    host: "localhost",
+    port: 3000,
+    pid: null,
+    url: "http://localhost:3000",
+    processName: thread.title,
+  });
+
+  it.each([
+    { name: "a short name", title: "Short", width: [400, 400] },
+    {
+      name: "a long name",
+      title: "Session coordinator: Design + Build + Review",
+      width: [410, 560],
+    },
+    { name: "a name that never ends", title: "endless".repeat(30), width: [560, 560] },
+  ])("fits its rows and never scrolls sideways: $name", async ({ title, width }) => {
+    const thread = { ...threadWithHistory("Works", 1), title };
+    installFakeEnvironment([thread]);
+    using _clock = setup(thread);
+    useCoordinatorUi.setState({ open: "@coord" });
+    await page.viewport(1200, 800);
+    const works = {
+      ...session(thread, "working"),
+      label: "Working 13h 18m",
+      sites: [site(thread)],
+    };
+    await using _screen = await render(<Map sessions={[works]} />);
+    const status = page.getByText("Working 13h 18m");
+    await expect.element(status).toBeVisible();
+    const body = bubble().querySelector("[data-body]")!;
+    expect(body.scrollWidth).toBe(body.clientWidth);
+    expect(status.element().getBoundingClientRect().right).toBeLessThan(
+      body.getBoundingClientRect().right,
+    );
+    expect(bubble().offsetWidth).toBeGreaterThanOrEqual(width[0]!);
+    expect(bubble().offsetWidth).toBeLessThanOrEqual(width[1]!);
+  });
+});
+
 describe("snooze and alarm", () => {
   const commandsOf = (type: string) =>
     dispatchedCommands().filter((command) => command.type === type);
