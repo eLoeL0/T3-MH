@@ -82,9 +82,10 @@ you a second time, because your customers see it.
 
 A locked project keeps its threads from pushing to dev or production until you
 press the button or tell the thread yourself, for example "push it to dev". Your
-word counts for two hours, and only for the place you name. "Push it tomorrow" or
-"push it when the client agrees" is not an order yet. Open the lock of a project
-where threads may push on their own.
+word counts only for the place you name, until you ask that thread for something
+new, and for 12 hours at most. "Continue" or "are you done?" asks for nothing new.
+"Push it tomorrow" or "push it when the client agrees" is not an order yet. Open
+the lock of a project where threads may push on their own.
 
 The lock stops mistakes, not an agent that works around it on purpose. For that,
 protect the branches at your Git host too. It needs Git 2.54 or newer on the

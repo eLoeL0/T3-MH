@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { notGoodText, orderedTargets, pushOrderText, takeBackText } from "./pushOrder.ts";
+import {
+  notGoodText,
+  onlyCarriesOn,
+  orderedTargets,
+  pushOrderText,
+  takeBackText,
+} from "./pushOrder.ts";
 
 const targets = (text: string, before = "") => [...(orderedTargets(text, before) ?? [])].toSorted();
 const BOTH = ["dev", "production"];
@@ -12,6 +18,19 @@ const CARD = `**Done: the export works.** <sure proven>12 tests</sure>
 3. Merge it
 4. Change the colour first
 5. Leave it on the branch, do not push`;
+const ASKED = `**Done: the text is right.** <sure proven>12 tests</sure>
+
+## Options
+
+The report names nobody.
+
+**Release it now?**
+
+1. Yes, release the text fix, then publish the report, no e-mails (recommended)
+2. Yes, but show the prices to signed-in users
+3. Yes, but only on the test site
+4. Yes, but not today
+5. Change the colour first`;
 
 describe("orderedTargets", () => {
   it.each([
@@ -46,6 +65,11 @@ describe("orderedTargets", () => {
     "add a link to the footer and push it to dev",
     "push it to dev so I can test it",
     "push it to dev, I will ship it tomorrow",
+    "put it on the test site",
+    "push it to the test server please",
+    "only push to dev",
+    "then push right after you finish",
+    "ship it, but not to customers yet",
   ])("%s → dev only", (text) => {
     expect(targets(text)).toEqual(["dev"]);
   });
@@ -63,6 +87,10 @@ describe("orderedTargets", () => {
     "merge the PR",
     "merge PR #412",
     "land and ship",
+    "Test it again. Once you check, you push to prod",
+    "land it on dev and release it",
+    "can you ship the new menu so I can see it?",
+    "ship it, do not email customers",
   ])("%s → production too", (text) => {
     expect(targets(text)).toEqual(BOTH);
   });
@@ -106,6 +134,10 @@ describe("orderedTargets", () => {
     "Deploy to production fails with error 500",
     "push to dev still fails",
     "the push to main was rejected",
+    "you push to prod without asking me",
+    "if you find a fault, you tell me, and I push to prod",
+    "publish the opening hours on the page",
+    "the release notes are missing",
   ])("%s → nothing", (text) => {
     expect(targets(text)).toEqual([]);
   });
@@ -114,7 +146,7 @@ describe("orderedTargets", () => {
     for (const text of ["and make the title shorter", "thanks", "Should we push it?"]) {
       expect(orderedTargets(text)).toBeNull();
     }
-    for (const text of ["wait", "Stop, the colour is wrong", "no, not yet", "don't push yet"]) {
+    for (const text of ["wait", "pause", "Stop, the colour is wrong", "no, not yet"]) {
       expect(orderedTargets(text)).toEqual(new Set());
     }
   });
@@ -139,6 +171,47 @@ describe("orderedTargets", () => {
     expect(targets("2.", CARD)).toEqual(BOTH);
     expect(targets("2 please", CARD)).toEqual(BOTH);
     expect(targets("2. Ship it to production", CARD)).toEqual(BOTH);
+    expect(targets("1 $engineer", CARD)).toEqual(["dev"]);
+  });
+
+  it("takes a yes for the question above the options", () => {
+    expect(targets("1", ASKED)).toEqual(BOTH);
+    expect(targets("yes", ASKED)).toEqual(BOTH);
+    expect(targets("2", ASKED)).toEqual(BOTH);
+    expect(targets("3", ASKED)).toEqual(["dev"]);
+    expect(targets("4", ASKED)).toEqual([]);
+    expect(targets("5", ASKED)).toEqual([]);
+  });
+
+  it("reads an option that names its own question, whatever the agent wrote last", () => {
+    expect(targets("Release it now? Option 2: Yes, but show the prices")).toEqual(BOTH);
+    expect(targets("Release it now? Option 4: Yes, but not today")).toEqual([]);
+    expect(targets("Release it now? Option 5: Change the colour first")).toEqual([]);
+    expect(targets("Not for customers? Option 1: Yes, release today")).toEqual(BOTH);
+    expect(targets("Option 2: Yes, but show the prices to signed-in users", ASKED)).toEqual(BOTH);
+    expect(targets("Option 2: Yes, keep the old menu", ASKED)).toEqual([]);
+    expect(targets("Option 1: Yes, put it on the test site\n\n[Reply](t3-context://v1/a)")).toEqual(
+      ["dev"],
+    );
+  });
+
+  it.each([
+    ["Release today, the link stays on hold", BOTH],
+    ["Only release today", BOTH],
+    ["Yes, and publish the 7 improvements, without the button: test address first", BOTH],
+    ["Publish the report", BOTH],
+    ["Put it on the test site and then live, with the other work", BOTH],
+    ["Put it on the test site and release it", BOTH],
+    ["Add the new menu to dev and send it to the testers", ["dev"]],
+    ["Release the website now \u2014 carries everything on the test site", BOTH],
+    ["Write the release notes", []],
+    ["Release notes first", []],
+    ["Publish button goes to the left", []],
+    ["Push the button to the left", []],
+    ["Only build the page, no release", []],
+    ["Release the fix tomorrow", []],
+  ])("reads the picked option: %s", (option, expected) => {
+    expect(targets(`Option 1: ${option}`)).toEqual(expected);
   });
 
   it.each([
@@ -149,6 +222,43 @@ describe("orderedTargets", () => {
     "2 look bad",
   ])("does not take a list of new requests for a picked option: %s", (text) => {
     expect(targets(text, CARD)).toEqual([]);
+  });
+
+  it.each([
+    "cont",
+    "Continue please",
+    "Continue where you left off.",
+    "keep going",
+    "unpause",
+    "/compact",
+    "tldr simply",
+    "are you done",
+    "are they open rn?",
+    "is it installed and pushed?",
+    "tldr, are you done?",
+    "now?",
+    "how much longer",
+    "",
+  ])("%s → asks for nothing new", (text) => {
+    expect(onlyCarriesOn(text)).toBe(true);
+  });
+
+  it.each([
+    "continue with the menu",
+    "cont and fix the menu",
+    "are you done? fix the menu",
+    "are you done if we ignore the release",
+    "is the menu red?",
+    "why is it red?",
+    "can you fix it?",
+    "ok",
+    "1",
+    "wait",
+    "pause",
+    "push it",
+    "$engineer",
+  ])("%s → is about something else", (text) => {
+    expect(onlyCarriesOn(text)).toBe(false);
   });
 
   it("reads the app's own messages as they are meant", () => {

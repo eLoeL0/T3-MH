@@ -2,7 +2,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AgentChangeTarget } from "@t3tools/contracts/agentChanges";
 import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
-import { orderedTargets } from "@t3tools/shared/pushOrder";
+import { onlyCarriesOn, orderedTargets } from "@t3tools/shared/pushOrder";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -13,8 +13,8 @@ import * as Layer from "effect/Layer";
 import * as AgentChanges from "./agentChanges.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 
-/** After this long, "push it" no longer covers what the session does next. */
-const ORDER_LASTS = Duration.hours(2);
+/** Long enough for "ship it when the night jobs end", and no order is left the next evening. */
+const ORDER_LASTS = Duration.hours(12);
 const RECENT_MESSAGES = 100;
 const MAX_PARENTS = 5;
 const NO_COMMIT = /^0+$/;
@@ -88,7 +88,7 @@ export const make = Effect.fn("PushLock.make")(function* (
   const projections = yield* ProjectionStore.ProjectionStoreV2;
 
   /**
-   * What the user wrote for the session's present turn, newest first. A session that another one
+   * What the user wrote for the session's present job, newest first. A session that another one
    * started holds no word of the user, so its parent's counts. In the coordinator's chat a word
    * can mean any session, so nothing there orders a push.
    */
@@ -109,9 +109,12 @@ export const make = Effect.fn("PushLock.make")(function* (
       const words = messages
         .filter((message) => isUsersWord(message) && !(message.runId && unread.has(message.runId)))
         .toSorted((a, b) => DateTime.Order(b.createdAt, a.createdAt));
-      const last = words[0];
+      const newest = words.findIndex((word) => !onlyCarriesOn(usersText(word)));
+      const last = words[newest];
       if (last !== undefined) {
-        return words.filter((word) => word === last || (last.runId && word.runId === last.runId));
+        return words.filter(
+          (word, index) => index <= newest || (last.runId && word.runId === last.runId),
+        );
       }
       if (thread.lineage.parentThreadId === null) return [];
       current = thread.lineage.parentThreadId;

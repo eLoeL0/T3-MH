@@ -179,6 +179,18 @@ const allowedCases: ReadonlyArray<readonly [string, World, PushLock.PushQuestion
     push("dev"),
   ],
   [
+    'an order that only a "cont" and a short question follow',
+    {
+      said: [ORDER_DEV, { text: "cont", minutesAgo: 3 }, { text: "is it live?", minutesAgo: 1 }],
+    },
+    push("dev"),
+  ],
+  [
+    "an order from last night",
+    { said: [{ text: "ship it when the night jobs end", minutesAgo: 11 * 60 }] },
+    push("main"),
+  ],
+  [
     "an order while the next message still waits in the queue",
     { said: [ORDER_DEV, { text: "then fix the menu", minutesAgo: 1, run: "q" }], queuedRun: "q" },
     push("dev"),
@@ -216,10 +228,30 @@ const refusedCases: ReadonlyArray<
     push("main"),
     "production",
   ],
-  ["an old order", { said: [{ ...ORDER_DEV, minutesAgo: 121 }] }, push("dev"), "dev"],
+  ["an old order", { said: [{ ...ORDER_DEV, minutesAgo: 12 * 60 + 1 }] }, push("dev"), "dev"],
   [
     "an order from the turn before",
     { said: [ORDER_DEV, { text: "now fix the menu", minutesAgo: 1 }] },
+    push("dev"),
+    "dev",
+  ],
+  [
+    'an order from before the last request, after a "cont"',
+    {
+      said: [
+        ORDER_DEV,
+        { text: "now fix the menu", minutesAgo: 3 },
+        { text: "cont", minutesAgo: 1 },
+      ],
+    },
+    push("dev"),
+    "dev",
+  ],
+  [
+    'an order taken back before a "cont"',
+    {
+      said: [ORDER_DEV, { text: "wait", minutesAgo: 3 }, { text: "cont", minutesAgo: 1 }],
+    },
     push("dev"),
     "dev",
   ],

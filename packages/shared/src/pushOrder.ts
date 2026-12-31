@@ -32,26 +32,42 @@ const VERB =
 const VERB_ANYWHERE = /\b(?:push|land|ship|deploy|release|publish|merge|go\s+live)\b/i;
 const POLITE = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?/i;
 const LEAD_IN =
-  /^(?:(?:ok(?:ay)?|yes|yep|yeah|sure|great|good|nice|perfect|cool|fine|lgtm|approved|and|then|now|so|also|please|just|again|finally|you\s+(?:can|may|could|should)|go\s+ahead(?:\s+and)?|go\s+and|let['’]?s|i\s+want\s+you\s+to)\b\s*)+/i;
+  /^(?:(?:ok(?:ay)?|yes|yep|yeah|sure|great|good|nice|perfect|cool|fine|lgtm|approved|and|then|now|so|also|please|just|only|again|finally|you\s+(?:can|may|could|should)|go\s+ahead(?:\s+and)?|go\s+and|let['’]?s|i\s+want\s+you\s+to)\b\s*)+/i;
 const ORDER = new RegExp(
-  `(?:^|\\b(?:and|then|also|please|now)\\s+)(${VERB})\\b\\s*(?=$|(?:it|this|that|these|those|them|both|all|everything|now|again|up|out|only|please|pls|already|when|once|after|before|if|without|and|then|to|from|on|onto|into|in|dev|develop|prod|production|main|live|pr|#\\d+|pull\\s+request|(?:my|our|your)|the\\s+(?:lane|branch|change|fix|fixes|changes|rest|lot|work|pr|pull\\s+request|commits?|update|new\\s+version))\\b|#\\d)`,
+  `(?:^|\\b(?:and|then|also|please|now)\\s+)(${VERB})\\b\\s*(?=$|(?:it|this|that|these|those|them|both|all|everything|now|again|up|out|only|please|pls|already|right\\s+(?:after|away|now)|when|once|after|before|if|without|and|then|to|from|on|onto|into|in|dev|develop|prod|production|main|live|pr|#\\d+|pull\\s+request|(?:my|our|your)|the\\s+(?:lane|branch|change|fix|fixes|changes|rest|lot|work|pr|pull\\s+request|commits?|update|new\\s+version))\\b|#\\d)`,
   "gi",
 );
+/** What goes out can have a name of its own: "ship the new menu", "release today". */
+const OFFER =
+  /(?:^|\b(?:and|then|also|now)\s+)(ship|deploy|release|publish)\s+(?=(?:the|today|\d+)\b)/gi;
+/** In the user's own words "publish the prices" can describe a page, so only an option offers it. */
+const PLAIN_OFFER = /^(?:ship|deploy)$/i;
+/** "Ship it, do not email customers" keeps the mail back, not the release. */
+const MAILING = /\b(?:e-?mails?|mail|messages?|contact|notify)\b/i;
+/** "Once you check it, you push": the agent's own condition, so the rest is its order. */
+const AFTER_ITS_WORK = /^\s*(?:once|when|after|as\s+soon\s+as)\s+(?:you|it|everything|all)\b/i;
 const GO_LIVE = /^(?:go|make\s+(?:it|this))\s+live\b/i;
 const PRODUCTION = /\b(?:production|prod|main|master|live|customers?|users)\b/i;
-const DEV = /\b(?:dev|develop|staging)\b/i;
+const DEV = /\b(?:dev|develop|staging|test\s+(?:site|address|server))\b/i;
 const PULL_REQUEST = /\b(?:pr|pull\s+request)\b|#\d/i;
 const TO_PRODUCTION = /^(?:ship|release|publish)$/i;
 
 const PICKED =
-  /^\s*(?:option\s+)?(\d(?!\d)(?:\s*(?:,|\+|&|and)\s*\d(?!\d))*)(?!\s*(?:,|\+|&|and)\s*\d)(?=\s*(?:[.!)]?\s*$|[,+&]|(?:but|and|then|please|pls)\b))/i;
+  /^\s*(?:option\s+)?(\d(?!\d)(?:\s*(?:,|\+|&|and)\s*\d(?!\d))*)(?!\s*(?:,|\+|&|and)\s*\d)(?=\s*(?:[.!)]?\s*$|[,+&]|\$[a-z]|(?:but|and|then|please|pls)\b))/i;
 /** "2: Ship it" picks option 2 only with its own words. "2. The title is wrong" is a new request. */
 const LABELLED = /^\s*(?:option\s+)?(\d)\s*[.):]\s+(.+)/i;
+/** What the app sends for an option, with the card's question in front when the card had one. */
+const PRESSED = /^\s*(?:([^\n]*\?)\s+)?option\s+\d\s*:\s+([^\n]+)/i;
 const PLAIN_YES =
   /^\s*(?:yes|yep|yeah|ok(?:ay)?|sure|do\s+it|go|go\s+ahead)(?:\s+please)?[\s.!]*$/i;
 
 /** A message that opens like this takes back what the one before it ordered. */
-const HALT = /^\s*(?:wait|stop|hold|cancel|no|not|don['’]?t)\b/i;
+const HALT = /^\s*(?:wait|stop|pause|hold|cancel|no|not|don['’]?t)\b/i;
+
+const CARRY_ON =
+  /^(?:please\s+)?(?:(?:cont|continue|go\s+on|keep\s+going|carry\s+on|proceed|unpause)(?:\s+(?:please|pls|now|where\s+you\s+left\s+off))?|\/compact|tldr(?:\s+(?:super\s+)?simply)?|now|how\s+much\s+longer)$/i;
+const DONE_YET =
+  /^(?:are|is|did|has|have|was|were)\s+(?:you|we|it|they|this|that|everything|all)\b(?!.*\bif\b).{0,30}\b(?:done|finished|ready|live|online|open|out|there|installed|built|push(?:ed)?|ship(?:ped)?|land(?:ed)?|merged?|deployed|released|published)\b(?:\s+(?:yet|now|rn))?$/i;
 
 const LONG = 800;
 
@@ -66,17 +82,24 @@ const add = (set: Set<AgentChangeTarget>, targets: ReadonlyArray<AgentChangeTarg
 };
 
 /** Production includes dev, because a project goes live through it. */
-function targetsOf(verb: string, clause: string): ReadonlyArray<AgentChangeTarget> {
+function targetsOf(verb: string, clause: string, from: number): ReadonlyArray<AgentChangeTarget> {
   if (PRODUCTION.test(clause)) return both;
-  if (DEV.test(clause)) return ["dev"];
+  // "Put it on dev and release it": the dev branch belongs to the first verb only.
+  if (DEV.test(TO_PRODUCTION.test(verb) ? clause.slice(from) : clause)) return ["dev"];
   if (/^merge$/i.test(verb)) return PULL_REQUEST.test(clause) ? both : [];
   if (/^(?:put|send|roll|take|revert)/i.test(verb)) return [];
   return TO_PRODUCTION.test(verb) ? both : ["dev"];
 }
 
-function readClause(clause: string, sentence: string, { ordered, forbidden }: Orders) {
+function readClause(
+  clause: string,
+  sentence: string,
+  { ordered, forbidden }: Orders,
+  offered: boolean,
+) {
   const negated = NEGATION.test(clause);
   if (negated) {
+    if (MAILING.test(clause) && !VERB_ANYWHERE.test(clause)) return;
     const production = PRODUCTION.test(clause);
     const dev = DEV.test(clause);
     if (production || dev) {
@@ -91,15 +114,20 @@ function readClause(clause: string, sentence: string, { ordered, forbidden }: Or
   for (const [, command] of clause.matchAll(COMMAND)) {
     add(ordered, PRODUCTION_COMMANDS.has(command!.toLowerCase()) ? both : ["dev"]);
   }
-  const words = polite.replace(LEAD_IN, "");
+  const words = polite
+    .replace(LEAD_IN, "")
+    .replace(AFTER_ITS_WORK.test(sentence) ? /^you\s+/i : /^$/, "");
   if (/^(?:i|we)\b/i.test(words) || LATER.test(words) || REPORT.test(words)) return;
   if (GO_LIVE.test(words)) add(ordered, both);
   for (const { 1: verb, index } of words.matchAll(ORDER)) {
-    if (!PURPOSE.test(words.slice(0, index))) add(ordered, targetsOf(verb!, words));
+    if (!PURPOSE.test(words.slice(0, index))) add(ordered, targetsOf(verb!, words, index));
+  }
+  for (const { 1: verb, index } of words.matchAll(OFFER)) {
+    if (offered || PLAIN_OFFER.test(verb!)) add(ordered, targetsOf(verb!, words, index));
   }
 }
 
-function readWords(text: string, orders: Orders) {
+function readWords(text: string, orders: Orders, offered = false) {
   const own = text
     .replace(NOT_THE_USERS_WORDS, "\n")
     .replace(NAMES, "it")
@@ -110,11 +138,28 @@ function readWords(text: string, orders: Orders) {
     own.length > LONG && paragraphs.length > 2 ? [paragraphs[0]!, paragraphs.at(-1)!] : paragraphs;
   for (const sentence of read.join("\n").match(/[^.!?\n]+(?:\.(?=\S)[^.!?\n]*)*[.!?]*/g) ?? []) {
     for (const clause of sentence.split(
-      /[,;+()]|:(?=\s|$)|\bbut\b|\band\s+(?=(?:do\s+not|don['’]?t|never|not)\b)|[.!?]+$/i,
+      /[,;+()]|\s[\u2013\u2014]\s|:(?=\s|$)|\bbut\b|\band\s+(?=(?:do\s+not|don['’]?t|never|not)\b)|[.!?]+$/i,
     )) {
-      if (clause.trim() !== "") readClause(clause.trim(), sentence, orders);
+      if (clause.trim() !== "") readClause(clause.trim(), sentence, orders, offered);
     }
   }
+}
+
+/** A yes that gives no order of its own answers the card's question. */
+function readOption(option: string, question: string, orders: Orders) {
+  const own: Orders = { ordered: new Set(), forbidden: new Set() };
+  readWords(option, own, true);
+  if (
+    /^\s*yes\b/i.test(option) &&
+    own.ordered.size === 0 &&
+    !NEGATION.test(option) &&
+    !LATER.test(option)
+  ) {
+    readWords(question.replace(/\?\s*$/, ""), own, true);
+    if (DEV.test(option) && !PRODUCTION.test(option)) own.ordered.delete("production");
+  }
+  add(orders.ordered, [...own.ordered]);
+  add(orders.forbidden, [...own.forbidden]);
 }
 
 function pickedNumbers(text: string, options: ReadonlyArray<AgentReportOption>) {
@@ -135,18 +180,30 @@ function pickedNumbers(text: string, options: ReadonlyArray<AgentReportOption>) 
  */
 export function orderedTargets(text: string, before = ""): ReadonlySet<AgentChangeTarget> | null {
   const orders: Orders = { ordered: new Set(), forbidden: new Set() };
-  const { options } = parseAgentReport(before);
+  const { options, ask } = parseAgentReport(before);
+  const asked = ask?.question ?? "";
   const picked = pickedNumbers(text, options);
-  if (picked.length > 0 || PLAIN_YES.test(text)) {
+  const [pressed = "", question = picked.length > 0 ? asked : "", words = ""] =
+    PRESSED.exec(text) ?? [];
+  if (pressed !== "") readOption(words, question, orders);
+  else if (picked.length > 0 || PLAIN_YES.test(text)) {
     for (const option of options) {
       if (picked.length > 0 ? picked.includes(option.number) : option.recommended) {
-        readWords(option.text, orders);
+        readOption(option.text, asked, orders);
       }
     }
   }
-  readWords(text.replace(PICKED, ""), orders);
+  readWords(text.slice(pressed.length).replace(PICKED, ""), orders);
   if (orders.ordered.size === 0 && orders.forbidden.size === 0 && !HALT.test(text)) return null;
   return new Set([...orders.ordered].filter((target) => !orders.forbidden.has(target)));
+}
+
+/** "cont", "are you done?": asks for nothing new, so the order before it still stands. */
+export function onlyCarriesOn(text: string): boolean {
+  return text
+    .split(/[.!?,\n]+/)
+    .map((part) => part.trim())
+    .every((part) => part === "" || CARRY_ON.test(part) || DONE_YET.test(part));
 }
 
 const quoted = ({ title }: Pick<Named, "title">) => `"${title.replace(/["“”`]/g, "'")}"`;
