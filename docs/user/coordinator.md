@@ -59,11 +59,34 @@ without a word from you, the next question comes to you.
 Permissions, money, messages to people, deleted or live data, pushes, taste, access,
 and legal questions always wait for you.
 
+## How finished work is checked
+
+When a thread on the map says that its work is finished, a second agent looks at the
+result. It never saw the chat, so it gets only your words and what changed. It runs
+the tests, opens the page, takes pictures, and changes nothing. You see it beside the
+coordinator while it works.
+
+Faults go back to the thread, all together. After three rounds with faults, the
+question comes to you: mend them once more, or take the work as it is. A thread that
+stops while its own list still has open tasks is told to go on.
+
+Each check is a full agent turn of your subscription. Two run at once, and 30 a day at
+most. After that, the coordinator's card asks if you want more. Only work that a thread
+finished after the update, and that changed files, is checked. It needs Claude, and
+does not cover threads on another computer.
+
+A strict check of permissions runs as a trial. It tries to prove that a command does
+harm, and **Rules** shows what it would do beside what you did. It never allows
+anything.
+
+## Rules
+
 Open the coordinator's card and choose **Rules** to:
 
 - write a rule, for example "never delete a branch without asking me", or forget one
 - see and remove what the coordinator keeps in mind
-- turn off **Decide the small things**, or the plain words too
+- turn off **Decide the small things**, **Check finished work**, or the plain words too
+- choose how many checks a day may run
 
 ## Write to a thread
 
