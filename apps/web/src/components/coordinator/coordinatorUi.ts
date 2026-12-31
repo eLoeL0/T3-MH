@@ -1,3 +1,4 @@
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
 import type { ReplyDraft } from "../inbox/InboxReplyComposer";
@@ -9,6 +10,13 @@ export interface CoordinatorCarry {
   readonly y: number;
   /** The pointer is over the sidebar, so letting go takes the session off the map. */
   readonly over: boolean;
+}
+
+/** What the coordinator said about an answer that it could not pass on. */
+interface CoordinatorNote {
+  /** The question that it is about: when that one came up. */
+  readonly since: string | null;
+  readonly text: string;
 }
 
 /** A message to a session that is not sent yet. */
@@ -26,13 +34,18 @@ interface CoordinatorUiState {
   readonly about: boolean;
   /** Questions the user put to the end of the line, oldest first. */
   readonly later: ReadonlyArray<PutOff>;
-  /**
-   * What the user wrote but did not send, by session. A session with an empty text has the focus
-   * in its field, so the user is about to write.
-   */
-  readonly words: Readonly<Record<string, string>>;
-  /** What stands in the message box of a session, by session. */
+  /** What the user wrote to a session but did not send, by session. */
   readonly drafts: Readonly<Record<string, MessageDraft>>;
+  /** By session. */
+  readonly notes: Readonly<Record<string, CoordinatorNote>>;
+  /** The chat with the coordinator is open. */
+  readonly chat: boolean;
+  /** What the user wrote to the coordinator but did not send. */
+  readonly chatText: string;
+  /** What the user sent last, until the coordinator's own chat shows it. */
+  readonly chatSends: string | null;
+  /** The model that the user chose before the coordinator got its first message. */
+  readonly model: ModelSelection | null;
   /** When the last answer went out, so the map goes on to the next question by itself. */
   readonly answeredAt: number | null;
   /** A card of the map in the hand, outside the map. */
@@ -45,31 +58,31 @@ export const useCoordinatorUi = create<CoordinatorUiState>(() => ({
   open: null,
   about: false,
   later: [],
-  words: {},
   drafts: {},
+  notes: {},
+  chat: false,
+  chatText: "",
+  chatSends: null,
+  model: null,
   answeredAt: null,
   carry: null,
 }));
 
-/** Null when there is nothing to keep. */
-export const setWords = (key: string, text: string | null) =>
-  useCoordinatorUi.setState(({ words: { [key]: _, ...others } }) => ({
-    words: text === null ? others : { ...others, [key]: text },
-  }));
+// A bubble takes the place of the chat.
+useCoordinatorUi.subscribe((state, before) => {
+  if (state.chat && state.open !== null && before.open === null) {
+    useCoordinatorUi.setState({ chat: false });
+  }
+});
 
 export const readDraft = (key: string): ReplyDraft | null =>
   useCoordinatorUi.getState().drafts[key] ?? null;
 
 export const setDraft = (key: string, draft: ReplyDraft | null) =>
-  useCoordinatorUi.setState(({ open, about, drafts: { [key]: before, ...others } }) => {
+  useCoordinatorUi.setState(({ drafts: { [key]: before, ...others } }) => {
     const returned = before?.returned ?? 0;
     if (draft === null && returned === 0) return { drafts: others };
-    const next = draft ?? { text: "", images: [] };
-    return {
-      drafts: { ...others, [key]: { ...next, returned } },
-      // A question that comes up must not take the box away from a user who writes.
-      about: about || (draft !== null && open === key),
-    };
+    return { drafts: { ...others, [key]: { ...(draft ?? { text: "", images: [] }), returned } } };
   });
 
 /** The message did not leave, so its words stand in the box again, before newer ones. */

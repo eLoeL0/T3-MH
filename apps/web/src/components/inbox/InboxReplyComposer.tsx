@@ -15,7 +15,7 @@ import {
 import { isTriggerAtPromptStart } from "@t3tools/shared/composerTrigger";
 import { projectScriptCwd } from "@t3tools/shared/projectScripts";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import {
   collapseExpandedComposerCursor,
@@ -147,6 +147,14 @@ export function InboxReplyComposer(props: {
   readonly onCancel: () => void;
   /** Names the box, instead of "Reply". */
   readonly label?: string;
+  /** Stands in the empty box, instead of its name. */
+  readonly placeholder?: string;
+  readonly autoFocus?: boolean;
+  readonly editorRef?: RefObject<ComposerPromptEditorHandle | null>;
+  /** Stands beside the button for images. */
+  readonly controls?: ReactNode;
+  /** Why the text cannot go out now. It stays in the box. */
+  readonly blockedReason?: string | null;
   /** Without it, what is not sent is gone when the box closes. */
   readonly draft?: {
     /** Read once, when the box opens. */
@@ -156,9 +164,9 @@ export function InboxReplyComposer(props: {
     readonly onReturn: (draft: ReplyDraft) => void;
   };
   /** The box can also set an alarm with its text. The button stands where Cancel is. */
-  readonly alarm?: { readonly disabledReason: string | null };
+  readonly alarm?: { readonly disabledReason: string | null; readonly onArmed?: () => void };
 }) {
-  const { thread, draft } = props;
+  const { thread, draft, autoFocus = true } = props;
   const { environmentId } = thread;
   const settings = useEnvironmentSettings(environmentId);
   const { resolvedTheme } = useTheme();
@@ -202,7 +210,8 @@ export function InboxReplyComposer(props: {
   const noFilesRef = useRef<ComposerFileAttachment[]>([]);
   const notRevertingRef = useRef(false);
   const unmountedRef = useRef(false);
-  const editorRef = useRef<ComposerPromptEditorHandle>(null);
+  const ownEditorRef = useRef<ComposerPromptEditorHandle>(null);
+  const editorRef = props.editorRef ?? ownEditorRef;
   const attachInputRef = useRef<HTMLInputElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLDivElement | null>(null);
@@ -412,7 +421,7 @@ export function InboxReplyComposer(props: {
   const keepsDraft = draft !== undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the Tiptap editor on open and releases unsent uploads and previews on close
   useEffect(() => {
-    editorRef.current?.focusAtEnd();
+    if (autoFocus) editorRef.current?.focusAtEnd();
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
@@ -423,7 +432,7 @@ export function InboxReplyComposer(props: {
       }
       imagesRef.current = [];
     };
-  }, [editorRef, imagesRef, keepsDraft]);
+  }, [autoFocus, editorRef, imagesRef, keepsDraft]);
 
   const lengthError = getComposerPromptLengthValidationMessage(prompt);
   const { hasSendableContent } = deriveComposerSendState({
@@ -433,15 +442,17 @@ export function InboxReplyComposer(props: {
   });
   const sendDisabledReason = isSending
     ? "Sending"
-    : preparingImages.length > 0
-      ? "Images still preparing"
-      : supportsAttachmentUploads
-        ? attachmentUploadBlockReason({
-            imageIds: images.map((image) => image.id),
-            uploadsByImageId,
-            environmentId,
-          })
-        : null;
+    : props.blockedReason != null
+      ? props.blockedReason
+      : preparingImages.length > 0
+        ? "Images still preparing"
+        : supportsAttachmentUploads
+          ? attachmentUploadBlockReason({
+              imageIds: images.map((image) => image.id),
+              uploadsByImageId,
+              environmentId,
+            })
+          : null;
   const canSend = sendDisabledReason === null && lengthError === null && hasSendableContent;
 
   const send = async () => {
@@ -653,7 +664,10 @@ export function InboxReplyComposer(props: {
                   <ComposerPromptEditorTiptap
                     editorRef={editorRef}
                     ariaLabel={props.label ?? gt`Reply`}
-                    placeholder={props.label === undefined ? gt`Reply…` : `${props.label}…`}
+                    placeholder={
+                      props.placeholder ??
+                      (props.label === undefined ? gt`Reply…` : `${props.label}…`)
+                    }
                     value={prompt}
                     cursor={cursor}
                     richTextEnabled={settings.composerRichTextEnabled}
@@ -683,9 +697,12 @@ export function InboxReplyComposer(props: {
                   />
                 </ComposerContextActionsContext>
               </div>
-              <ComposerPromptLengthValidation message={lengthError} />
+              <ComposerPromptLengthValidation
+                message={lengthError ?? (hasSendableContent ? (props.blockedReason ?? null) : null)}
+              />
               <div className="flex items-center gap-2 px-2.5 pb-2.5">
                 <ComposerAttachButton onOpenPicker={() => attachInputRef.current?.click()} />
+                {props.controls}
                 <div className="flex-1" />
                 {props.alarm ? (
                   <ComposerAlarmButton
@@ -702,6 +719,7 @@ export function InboxReplyComposer(props: {
                     onArmed={(text) => {
                       // Text typed while the alarm was being set stays.
                       if (promptRef.current === text) writePrompt("", 0, 0);
+                      props.alarm?.onArmed?.();
                     }}
                   />
                 ) : (

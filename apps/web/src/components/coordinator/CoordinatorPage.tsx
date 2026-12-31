@@ -14,6 +14,7 @@ import { Changes } from "./changes/Changes";
 import { countWaiting } from "./changes/changesModel";
 import { useAgentChanges } from "./changes/useAgentChanges";
 import "./coordinator.css";
+import { CoordinatorDock } from "./CoordinatorDock";
 import { CoordinatorMap } from "./CoordinatorMap";
 import { useCoordinatorUi } from "./coordinatorUi";
 import type { MapMemory } from "./mapController";
@@ -91,7 +92,10 @@ export function CoordinatorPage() {
           ) : null}
         </WorkspacePageHeader>
         {pane === "changes" ? (
-          <Changes />
+          <>
+            <Changes />
+            <CoordinatorDock sessions={sessions} />
+          </>
         ) : state === "ready" ? (
           <CoordinatorMap
             sessions={sessions}

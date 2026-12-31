@@ -1,0 +1,311 @@
+// oxlint-disable t3code/no-untranslated-copy -- fork-only screens are English only
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
+import {
+  type AtomCommand,
+  type AtomCommandResult,
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import {
+  coordinatorBriefMessage,
+  isCoordinatorThreadId,
+  makeCoordinatorThreadId,
+} from "@t3tools/shared/coordinator";
+import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
+import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
+import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
+
+import { newMessageId, newThreadId } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { readThreadShell, waitForThreadShell } from "../../state/entities";
+import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import { waitForAtomValue } from "../../state/waitForAtomValue";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { useCoordinatorUi } from "./coordinatorUi";
+import type { MapSession } from "./mapModel";
+import { mapEnvironmentIdAtom } from "./useCoordinatorMap";
+
+/** How long a question may stay out of the line while the coordinator has its answer. */
+const LONGEST_HANDOVER_MS = 10 * 60_000;
+const CLAUDE = ProviderDriverKind.make("claudeAgent");
+
+const coordinatorThreadAtom = Atom.make((get): EnvironmentThreadShell | null => {
+  const environmentId = get(mapEnvironmentIdAtom);
+  if (environmentId === null) return null;
+  const [newest] = get(environmentThreadShells.environmentThreadsAtom(environmentId))
+    .filter((thread) => isCoordinatorThreadId(thread.id) && thread.archivedAt === null)
+    .toSorted((a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt));
+  return newest === undefined
+    ? null
+    : get(environmentThreadShells.threadShellAtom(scopeThreadRef(environmentId, newest.id)));
+}).pipe(Atom.withLabel("web-coordinator-thread"));
+
+/** The strongest Claude model with a high effort, else what a new task starts with. */
+const firstModelAtom = Atom.make((get): ModelSelection | null => {
+  const environmentId = get(mapEnvironmentIdAtom);
+  if (environmentId === null) return null;
+  const config = get(serverEnvironment.configValueAtom(environmentId));
+  const settings = get(serverEnvironment.settingsValueAtom(environmentId));
+  if (config === null || settings === null) return null;
+  const source = { settings, providers: config.providers, managedPolicy: config.managedPolicy };
+  for (const provider of config.providers) {
+    if (provider.driver !== CLAUDE || !isProviderRunnable(source, null, provider)) continue;
+    const model = findProviderModel(provider, DEFAULT_MODEL_BY_PROVIDER[CLAUDE] ?? "");
+    if (model === undefined) continue;
+    return normalizeSelectionOptions(
+      createModelSelection(provider.instanceId, model.slug, [{ id: "effort", value: "high" }]),
+      provider.driver,
+      model.capabilities,
+    );
+  }
+  return scheduledTaskDefaultModel(source, null);
+}).pipe(Atom.withLabel("web-coordinator-first-model"));
+
+/** It waits for the user, so it goes on only in its own chat. */
+export const isStuck = (thread: EnvironmentThreadShell) =>
+  thread.hasPendingApprovals || thread.hasPendingUserInput;
+
+export const isAtWork = (thread: EnvironmentThreadShell) =>
+  threadRuntimeIsActive(thread.runtime) && !isStuck(thread);
+
+/** What is going on, in a few words. Null while it only waits for the next message. */
+export function coordinatorState(thread: EnvironmentThreadShell): string | null {
+  if (isStuck(thread)) return "It waits for you in its own chat";
+  if (isAtWork(thread)) return "Works on it";
+  return thread.latestRun?.status === "failed" ? "Something went wrong" : null;
+}
+
+/** It said something that the user has not looked at. */
+export const hasNews = (thread: EnvironmentThreadShell) => {
+  const endedAt = thread.latestRun?.completedAt ?? null;
+  return (
+    endedAt !== null &&
+    (thread.lastVisitedAt == null || Date.parse(thread.lastVisitedAt) < Date.parse(endedAt))
+  );
+};
+
+export function useCoordinator() {
+  const picked = useCoordinatorUi((state) => state.model);
+  const thread = useAtomValue(coordinatorThreadAtom);
+  const firstModel = useAtomValue(firstModelAtom);
+  return {
+    /** The computer that it runs on. Null without a server that keeps a map. */
+    environmentId: useAtomValue(mapEnvironmentIdAtom),
+    /** Null until the user writes to it for the first time. */
+    thread,
+    model: thread?.modelSelection ?? picked ?? firstModel,
+  };
+}
+
+async function runOrTell<W, A, E>(
+  title: string,
+  command: AtomCommand<W, A, E>,
+  value: W,
+): Promise<AtomCommandResult<A, E>> {
+  const result = await runAtomCommand(appAtomRegistry, command, value, {
+    label: command.label,
+    reportFailure: false,
+    reportDefect: true,
+  });
+  if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    const error = squashAtomCommandFailure(result);
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title,
+        description: error instanceof Error ? error.message : "An error occurred.",
+      }),
+    );
+  }
+  return result;
+}
+
+export function chooseCoordinatorModel(model: ModelSelection) {
+  const thread = appAtomRegistry.get(coordinatorThreadAtom);
+  if (thread === null) return useCoordinatorUi.setState({ model });
+  void runOrTell("The coordinator keeps its model", threadEnvironment.setModelSelection, {
+    environmentId: thread.environmentId,
+    input: { threadId: thread.id, modelSelection: model },
+  });
+}
+
+export function markCoordinatorRead() {
+  const thread = appAtomRegistry.get(coordinatorThreadAtom);
+  if (thread === null || !hasNews(thread)) return;
+  void runAtomCommand(appAtomRegistry, threadEnvironment.visit, {
+    environmentId: thread.environmentId,
+    input: { threadId: thread.id, visitedAt: thread.latestRun!.completedAt! },
+  });
+}
+
+interface Words {
+  readonly text: string;
+  readonly sessions: ReadonlyArray<MapSession>;
+  /** The session that the words are for, and what the user saw when they wrote. */
+  readonly about?: { readonly session: MapSession; readonly question: string };
+}
+
+const NOT_SENT = "The coordinator did not get your message";
+
+async function send({ text, sessions, about }: Words): Promise<boolean> {
+  const environmentId = appAtomRegistry.get(mapEnvironmentIdAtom);
+  if (environmentId === null) return false;
+  const message = {
+    messageId: newMessageId(),
+    role: "user" as const,
+    attachments: [],
+    ...coordinatorBriefMessage({
+      text,
+      sessions: sessions
+        .filter((session) => session.ref.environmentId === environmentId)
+        .map((session) => ({
+          threadId: session.ref.threadId,
+          project: session.projectTitle,
+          title: session.title,
+          state: session.label,
+          says: session.summary,
+        })),
+      about: about && {
+        threadId: about.session.ref.threadId,
+        title: about.session.title,
+        question: about.question,
+      },
+    }),
+  };
+  const createdAt = new Date().toISOString();
+  const thread = appAtomRegistry.get(coordinatorThreadAtom);
+  if (thread !== null) {
+    const { modelSelection, runtimeMode, interactionMode } = thread;
+    const result = await runOrTell(NOT_SENT, threadEnvironment.startTurn, {
+      environmentId,
+      input: {
+        threadId: thread.id,
+        message,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        createdAt,
+      },
+    });
+    return result._tag === "Success";
+  }
+
+  const modelSelection = useCoordinatorUi.getState().model ?? appAtomRegistry.get(firstModelAtom);
+  if (modelSelection === null) {
+    toastManager.add({
+      type: "error",
+      title: NOT_SENT,
+      description: "It needs an agent that is signed in. Add one in the settings.",
+    });
+    return false;
+  }
+  const place = await runOrTell(NOT_SENT, projectEnvironment.openScratch, {
+    environmentId,
+    input: {},
+  });
+  if (place._tag === "Failure") return false;
+  const threadId = makeCoordinatorThreadId(newThreadId());
+  // It writes to sessions of every mode, which a session with fewer rights may not do.
+  const modes = { runtimeMode: "full-access", interactionMode: "default" } as const;
+  const result = await runOrTell(NOT_SENT, threadEnvironment.startTurn, {
+    environmentId,
+    input: {
+      threadId,
+      message,
+      modelSelection,
+      ...modes,
+      bootstrap: {
+        createThread: {
+          projectId: place.value.id,
+          title: "Coordinator",
+          modelSelection,
+          ...modes,
+          branch: null,
+          worktreePath: null,
+          createdAt,
+        },
+      },
+      createdAt,
+    },
+  });
+  if (result._tag === "Failure") return false;
+  await waitForThreadShell(scopeThreadRef(environmentId, threadId));
+  return true;
+}
+
+/** One after the other, so two first messages never make two coordinators. */
+let last: Promise<unknown> = Promise.resolve();
+
+/** False when the words did not reach the coordinator. The user has read why. */
+export function askCoordinator(words: Words): Promise<boolean> {
+  const next = last.then(() => send(words));
+  last = next.catch(() => undefined);
+  return next;
+}
+
+/** Sends what stands in the coordinator's own box, and opens the chat. */
+export async function tellCoordinator(sessions: ReadonlyArray<MapSession>) {
+  const text = useCoordinatorUi.getState().chatText.trim();
+  if (text === "") return;
+  useCoordinatorUi.setState({ open: null, chat: true, chatText: "", chatSends: text });
+  if (await askCoordinator({ text, sessions })) return;
+  useCoordinatorUi.setState(({ chatText }) => ({
+    chatSends: null,
+    chatText: [text, chatText].filter((part) => part.trim() !== "").join("\n\n"),
+  }));
+}
+
+/**
+ * Gives the coordinator the user's words for one session, and resolves when it is through with
+ * them. Words that it could not pass on come back to the question, with what it says about them.
+ */
+export async function handToCoordinator(
+  words: Words & { readonly about: NonNullable<Words["about"]> },
+): Promise<boolean> {
+  const { session } = words.about;
+  const before = appAtomRegistry.get(coordinatorThreadAtom);
+  const wasBusy = before !== null && isAtWork(before);
+  const target = readThreadShell(session.ref);
+  if (!(await askCoordinator(words))) return false;
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: coordinatorThreadAtom,
+    predicate: (thread) =>
+      thread !== null &&
+      !isAtWork(thread) &&
+      (wasBusy || thread.latestRun?.runId !== before?.latestRun?.runId),
+    timeoutMs: LONGEST_HANDOVER_MS,
+  });
+  const now = readThreadShell(session.ref);
+  const isPassedOn =
+    now?.latestUserMessageAt !== target?.latestUserMessageAt ||
+    (target?.hasPendingUserInput === true && now?.hasPendingUserInput === false);
+  const thread = appAtomRegistry.get(coordinatorThreadAtom);
+  if (session.mood === "ask" && !isPassedOn) {
+    const said = thread !== null && !isStuck(thread) ? (thread.latestReport?.line ?? "") : "";
+    useCoordinatorUi.setState(({ notes }) => ({
+      notes: {
+        ...notes,
+        [session.key]: {
+          since: session.since,
+          text: said || "I could not pass your words on. My own chat says why.",
+        },
+      },
+    }));
+  }
+  if (session.mood === "ask" || isPassedOn) markCoordinatorRead();
+  return true;
+}

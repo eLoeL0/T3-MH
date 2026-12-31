@@ -368,7 +368,7 @@ export function ChangesTable(props: {
     );
   };
   return (
-    <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-10 sm:px-6">
+    <div className="mx-auto max-w-[1200px] px-4 pt-4 pb-28 sm:px-6">
       <h2 className="text-xl font-semibold tracking-tight text-balance">
         {waiting === 0
           ? "Nothing waits for a push"

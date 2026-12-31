@@ -2,25 +2,36 @@ import {
   EventId,
   NodeId,
   ProviderSessionId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2ThreadLaunchInput,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import {
+  answerRpc,
+  CLAUDE_PROVIDER,
   dispatchedCommands,
   ENVIRONMENT_ID,
   type FakeDriver,
   type FakeThread,
   installFakeEnvironment,
+  PROJECT_ID,
   pushThreadEvent,
+  putThread,
   rejectPendingCommand,
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
@@ -180,12 +191,16 @@ const sentTexts = () =>
 
 /** Resets the shared store. The clock stands still until the test moves it. */
 function setup(open: FakeThread) {
+  localStorage.clear();
   useCoordinatorUi.setState({
     open: keyOf(open),
     about: false,
     later: [],
-    words: {},
     drafts: {},
+    notes: {},
+    chat: false,
+    chatText: "",
+    model: null,
     answeredAt: null,
     carry: null,
   });
@@ -241,14 +256,14 @@ describe("the bubble of a question", () => {
     // A number in the field is a word, and Esc leaves the field but not the words.
     await userEvent.keyboard("2 servers{Escape}");
     const field = page.getByRole("textbox", { name: "Answer in your own words" });
-    await expect.element(field).toHaveValue("2 servers");
+    await expect.element(field).toHaveTextContent("2 servers");
     await expect.element(field).not.toHaveFocus();
     await userEvent.keyboard("r{Enter}");
     await expect.element(page.getByText("No bubble")).toBeVisible();
 
     await act(() => cancelLatestInboxSend());
     await expect.element(question("Rent a server?")).toBeVisible();
-    await expect.element(field).toHaveValue("2 servers");
+    await expect.element(field).toHaveTextContent("2 servers");
     expect(dispatchedCommands()).toEqual([]);
   });
 
@@ -337,14 +352,14 @@ describe("the bubble of a question", () => {
     clock.read();
     await userEvent.keyboard("2 of them");
     const field = page.getByRole("textbox", { name: "Answer in your own words" });
-    await expect.element(field).toHaveValue("take 2 of them");
+    await expect.element(field).toHaveTextContent("take 2 of them");
     await expect.element(page.getByText(/does not wait for an answer any more/)).toBeVisible();
     await expect.element(question("Delete the files?")).not.toBeInTheDocument();
 
     using _timers = fakeTimers();
     vi.advanceTimersByTime(5_000);
     await userEvent.keyboard("{Enter}");
-    await expect.element(field).toHaveValue("");
+    await expect.element(field).toHaveTextContent("");
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     await vi.waitFor(() => expect(sentTexts()).toEqual(["take 2 of them"]));
     expect(dispatchedCommands()).toMatchObject([{ threadId: "cut-a" }]);
@@ -528,6 +543,135 @@ describe("the message box of a session", () => {
   });
 });
 
+describe("words that go to the coordinator", () => {
+  const coordinator = threadWithHistory("coordinator-1", 1);
+  const field = () => page.getByRole("textbox", { name: "Answer in your own words" });
+  const target = (name: string) => page.getByRole("button", { name, exact: true });
+  const withMap = { acceptCommands: true, capabilities: { coordinatorMap: true } };
+  const messages = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [command] : [],
+    );
+
+  it("goes there with the question, which comes back when the words were not passed on", async () => {
+    const thread = asking("coord-a", "Rent a server?");
+    using _environment = installFakeEnvironment([thread, coordinator], withMap);
+    using clock = setup(thread);
+    await using _screen = await render(
+      <>
+        <Map sessions={[session(thread)]} />
+        <OnTheWay />
+      </>,
+    );
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    clock.read();
+    using _timers = fakeTimers();
+    vi.advanceTimersByTime(700);
+    await userEvent.keyboard("rthe blue one{Enter}");
+    await expect.element(page.getByText("On the way: 1")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(messages()).toHaveLength(1));
+    const [message] = messages();
+    expect(message).toMatchObject({ threadId: "coordinator-1" });
+    expect(message!.text).toMatch(/^the blue one\n/);
+    expect(message!.context!.records[0]).toMatchObject({
+      payload: {
+        sessions: [{ threadId: "coord-a", project: "render", state: "Needs you" }],
+        answerTo: { threadId: "coord-a", question: expect.stringMatching(/^Rent a server\?/) },
+      },
+    });
+    await expect.element(page.getByText("No bubble")).toBeVisible();
+    // The coordinator still works on it, so the question does not come back yet.
+    await expect.element(page.getByText("On the way: 1")).toBeVisible();
+
+    const at = DateTime.makeUnsafe("2026-03-17T19:20:00.000Z");
+    await act(() =>
+      putThread({
+        ...coordinator,
+        shell: {
+          latestRunId: RunId.make("coordinator-run-2"),
+          latestRunRequestedAt: at,
+          latestRunCompletedAt: at,
+          latestReport: { headline: null, line: "Which blue one do you mean?", at },
+        },
+      }),
+    );
+    await expect.element(page.getByText("On the way: 0")).toBeVisible();
+    await show(keyOf(thread));
+    await expect.element(page.getByText("Which blue one do you mean?")).toBeVisible();
+    await expect.element(field()).toHaveTextContent("");
+  });
+
+  it("starts the coordinator with the first words", async () => {
+    const thread = asking("coord-b", "Rent a server?");
+    using _environment = installFakeEnvironment([thread], {
+      ...withMap,
+      providers: [CLAUDE_PROVIDER],
+    });
+    using _clock = setup(thread);
+    using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, () =>
+      Effect.succeed({ projectId: PROJECT_ID }),
+    );
+    const launched: OrchestrationV2ThreadLaunchInput[] = [];
+    using _launch = answerRpc(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      (input: OrchestrationV2ThreadLaunchInput) => {
+        launched.push(input);
+        return Effect.never;
+      },
+    );
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    using _timers = fakeTimers();
+    await userEvent.keyboard("Use the blue one{Enter}");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(launched).toHaveLength(1));
+    expect(launched[0]).toMatchObject({
+      threadId: expect.stringMatching(/^coordinator-/),
+      title: "Coordinator",
+      projectId: PROJECT_ID,
+      modelSelection: { instanceId: "claudeAgent" },
+      initialMessage: { text: expect.stringMatching(/^Use the blue one\n/) },
+    });
+    expect(messages()).toEqual([]);
+  });
+
+  it("goes straight to the session with Direct, and always with an order to push", async () => {
+    const thread = asking("coord-c", "Rent a server?");
+    using _environment = installFakeEnvironment([thread, coordinator], withMap);
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread, "working")]} />);
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    using _timers = fakeTimers();
+    // The session may push only on the user's own words, so nobody may write them again.
+    await userEvent.keyboard("Push it to dev");
+    await expect.element(target("Direct")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(target("Direct"));
+    await userEvent.click(page.getByRole("textbox", { name: "Message this session" }));
+    await userEvent.keyboard("Use the blue one{Enter}");
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    await vi.waitFor(() => expect(sentTexts()).toEqual(["Push it to dev", "Use the blue one"]));
+    expect(messages()).toMatchObject([{ threadId: "coord-c" }, { threadId: "coord-c" }]);
+  });
+
+  it("can ask the coordinator about a permission, which takes no direct message", async () => {
+    const thread = permissionThread("coord-d", "ls ./docs");
+    using _environment = installFakeEnvironment([thread, coordinator], withMap);
+    using _clock = setup(thread);
+    await using _screen = await render(<Map sessions={[session(thread)]} />);
+    await expect.element(target("Coordinator")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(field());
+    await userEvent.keyboard("What does it do?");
+    const send = page.getByRole("button", { name: /^Send/ });
+    await expect.element(send).toBeEnabled();
+    await userEvent.click(target("Direct"));
+    await expect.element(send).toBeDisabled();
+    await expect.element(page.getByText("Answer the request first.")).toBeVisible();
+  });
+});
+
 describe("the size of the bubble", () => {
   const bubble = () => page.getByRole("region", { name: "Coordinator" }).element() as HTMLElement;
   const site = (thread: FakeThread) => ({
@@ -619,7 +763,6 @@ describe("snooze and alarm", () => {
     using _clock = setup(thread);
     await using _screen = await render(<Map sessions={[session(thread)]} />);
     await expect.element(question("Rent a server?")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Set alarm" })).not.toBeInTheDocument();
     await userEvent.keyboard("rAsk me again");
     await userEvent.click(page.getByRole("button", { name: "Set alarm" }));
     await userEvent.click(page.getByRole("menuitem", { name: /Tomorrow/ }));
@@ -632,7 +775,7 @@ describe("snooze and alarm", () => {
     await show(keyOf(thread));
     await expect
       .element(page.getByRole("textbox", { name: "Answer in your own words" }))
-      .toHaveValue("");
+      .toHaveTextContent("");
   });
 
   it("sets an alarm from the session part", async () => {

@@ -492,12 +492,15 @@ export const ProjectChip = memo(function ProjectChip({
 export const CoordinatorCard = memo(function CoordinatorCard({
   working,
   asking,
+  state,
   isOpen,
   edge,
   onOpen,
 }: {
   readonly working: number;
   readonly asking: number;
+  /** What it does itself, if anything. */
+  readonly state: string | null;
   readonly isOpen: boolean;
   readonly edge: Edge | undefined;
   readonly onOpen: OpenBox;
@@ -524,7 +527,7 @@ export const CoordinatorCard = memo(function CoordinatorCard({
       <Near className="min-w-0 flex-1">
         <span className="block text-sm font-semibold text-foreground">Coordinator</span>
         <span className="block text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          <TextMorph>{words || "Nothing to do"}</TextMorph>
+          <TextMorph>{state ?? (words || "Nothing to do")}</TextMorph>
         </span>
       </Near>
       <Far className="items-center justify-between pr-4 pl-13 font-semibold tracking-tight">

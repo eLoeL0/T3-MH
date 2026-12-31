@@ -327,6 +327,16 @@
     transparent
   );
 }
+[data-coordinator] .chat-in {
+  transition:
+    opacity 180ms,
+    translate 240ms var(--out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
 [data-coordinator] .bubble-in {
   transform-origin: left var(--tail, 30px);
   transition:

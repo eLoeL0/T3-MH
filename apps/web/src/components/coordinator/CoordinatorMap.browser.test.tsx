@@ -116,7 +116,9 @@ async function setup(fixture: Fixture, { isAccepting = true, isFirstVisit = fals
     open: null,
     about: false,
     later: [],
-    words: {},
+    drafts: {},
+    chat: false,
+    chatText: "",
     answeredAt: null,
     carry: null,
   });

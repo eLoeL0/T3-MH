@@ -16,7 +16,7 @@ import { toastManager } from "../ui/toast";
 import { createCoordinatorMapOverlay, type LiveCoordinatorMap } from "./coordinatorMapOverlay";
 
 /** The one server that keeps the map: this app's own, else the first connected one that can. */
-const mapEnvironmentIdAtom = Atom.make((get): EnvironmentId | null => {
+export const mapEnvironmentIdAtom = Atom.make((get): EnvironmentId | null => {
   const configs = get(environmentServerConfigsAtom);
   const canKeep = (environmentId: EnvironmentId) =>
     configs.get(environmentId)?.environment.capabilities.coordinatorMap === true;
