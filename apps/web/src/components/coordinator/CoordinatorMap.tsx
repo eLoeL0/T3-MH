@@ -177,16 +177,18 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const onHeight = useStableCallback((id: string, height: number) =>
     setHeights((known) => (known[id] === height ? known : { ...known, [id]: height })),
   );
-  const onNextQuestion = useStableCallback(() => {
+  const openNext = (among: typeof sessions) => {
     // It must not take the place of a chat that the user has opened in the meantime.
     if (useCoordinatorUi.getState().chat) return true;
-    const next = nextQuestion(sessions, useCoordinatorUi.getState().later);
+    const next = nextQuestion(among, useCoordinatorUi.getState().later);
     if (next !== null) useCoordinatorUi.setState({ open: next, about: false });
     return next !== null;
-  });
+  };
+  const onNextQuestion = useStableCallback(() => openNext(sessions));
   const onReady = useStableCallback(() => {
     setReady(true);
-    if (open === null) onNextQuestion();
+    // What a finished session offers may wait until the user looks at it.
+    if (open === null) openNext(sessions.filter((session) => session.mood === "ask"));
   });
   const onTakeOff = useStableCallback((key: string) => {
     const title = sessions.find((session) => session.key === key)?.title ?? "The session";
@@ -370,7 +372,11 @@ export function CoordinatorMap(props: CoordinatorMapProps) {
   const isHeld = (id: string, project: string) =>
     held !== null && (held.id === id || (held.kind === "head" && held.id === project));
   const liftOf = (isUp: boolean) => (isUp ? "z-3 drop-shadow-xl" : "");
-  const questions = questionLine(sessions, later);
+  // What a finished session offers does not call the user.
+  const questions = questionLine(
+    sessions.filter((session) => session.mood === "ask"),
+    later,
+  );
   const isBusy = open !== null || carry !== null || !isReady;
   const carried = carry === null ? undefined : byKey.get(carry.key);
 

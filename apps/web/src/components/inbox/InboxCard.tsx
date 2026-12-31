@@ -31,6 +31,7 @@ import { InboxLaterMenu } from "./InboxLaterMenu";
 import type { InboxPromptHistory } from "./inboxPrompts";
 import { InboxPromptBox } from "./InboxPromptBox";
 import { InboxReplyComposer, type InboxReplyMessage } from "./InboxReplyComposer";
+import type { InboxSendHold } from "./inboxSendHold";
 
 export type InboxCardKind =
   | "approval"
@@ -61,7 +62,8 @@ export interface InboxCardOption {
   readonly selected: boolean;
   /** Picking it opens the reply box and sends nothing. */
   readonly opensReply?: boolean;
-  readonly run: () => void;
+  /** With `hold` the answer waits that long for Undo, also one that else goes out at once. */
+  readonly run: (hold?: InboxSendHold) => void;
 }
 
 export interface InboxCardAction<Arg = void> {
@@ -78,6 +80,10 @@ export interface InboxCardModel {
   readonly prompts: InboxPromptHistory | null;
   /** The report's status word; a failed run shows as blocked. */
   readonly status: AgentReportStatus | null;
+  /** The request, or the run whose message this is. Null when no open question is shown. */
+  readonly askId: string | null;
+  /** Which question of a form is shown. */
+  readonly questionId: string | null;
   readonly headline: string;
   /** Raw `<sure …>` pill markup that ended the agent's line one. */
   readonly headlineReliability: string | null;
@@ -99,7 +105,7 @@ export interface InboxCardModel {
   /** Enter submits a multi-select answer. */
   readonly submit: (() => void) | null;
   readonly done: InboxCardAction & { readonly label: string };
-  readonly reply: InboxCardAction<InboxReplyMessage>;
+  readonly reply: InboxCardAction<InboxReplyMessage & { readonly hold?: InboxSendHold }>;
   readonly later: InboxCardAction<string>;
   /** Null outside Needs you and In progress. */
   readonly ignore: InboxCardAction | null;

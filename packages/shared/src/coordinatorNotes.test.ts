@@ -32,6 +32,7 @@ const ask = (part: Partial<CoordinatorAsk> = {}): CoordinatorAsk => ({
   askId: "run-1",
   at: NOW,
   state: "reading",
+  needsUser: true,
   cards: [],
   ...part,
 });
@@ -83,6 +84,10 @@ describe("applyCoordinatorNotesChange", () => {
     const raw = ask({ state: "raw" });
     expect(after(emptyCoordinatorNotes, mine).asks).toEqual([raw]);
     expect(after(withAsk(emptyCoordinatorNotes, ask()), mine).asks).toEqual([raw]);
+    const calm = ask({ needsUser: false });
+    expect(after(withAsk(emptyCoordinatorNotes, calm), mine).asks).toEqual([
+      ask({ state: "raw", needsUser: false }),
+    ]);
   });
 
   it("marks a decision as taken back", () => {

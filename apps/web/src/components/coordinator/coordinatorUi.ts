@@ -34,8 +34,8 @@ interface ChatMessage extends ReplyDraft {
 }
 
 interface CoordinatorUiState {
-  /** What the page shows: the map, or what the sessions changed. */
-  readonly pane: "map" | "changes";
+  /** What the page shows: the map, what the sessions changed, or what was decided alone. */
+  readonly pane: "map" | "changes" | "decided";
   /** The box whose bubble is open: a thread key, or `@coord`. */
   readonly open: string | null;
   /** The bubble shows the session itself, not its question. */

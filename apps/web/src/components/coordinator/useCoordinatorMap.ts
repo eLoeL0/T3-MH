@@ -3,7 +3,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { atomCommandFailureMessage, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorMap, CoordinatorMapChange } from "@t3tools/contracts/coordinatorMap";
-import { emptyCoordinatorMap } from "@t3tools/shared/coordinatorMap";
+import { applyCoordinatorMapChange, emptyCoordinatorMap } from "@t3tools/shared/coordinatorMap";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -13,7 +13,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { toastManager } from "../ui/toast";
-import { createCoordinatorMapOverlay, type LiveCoordinatorMap } from "./coordinatorMapOverlay";
+import { createCoordinatorOverlay, type LiveValue } from "./coordinatorOverlay";
 
 /** The one server that keeps the map: this app's own, else the first connected one that can. */
 export const mapEnvironmentIdAtom = Atom.make((get): EnvironmentId | null => {
@@ -33,17 +33,19 @@ export const mapEnvironmentIdAtom = Atom.make((get): EnvironmentId | null => {
   return null;
 }).pipe(Atom.withLabel("web-coordinator-map-environment"));
 
-const liveMapAtom = Atom.make((get): LiveCoordinatorMap | null => {
+const liveMapAtom = Atom.make((get): LiveValue<CoordinatorMap> | null => {
   const environmentId = get(mapEnvironmentIdAtom);
   if (environmentId === null) return null;
   const result = get(serverEnvironment.coordinatorMapLive({ environmentId, input: {} }));
   const map = Option.getOrNull(AsyncResult.value(result));
-  return map === null ? null : { environmentId, map };
+  return map === null ? null : { environmentId, value: map };
 }).pipe(Atom.withLabel("web-coordinator-map-live"));
 
-const { mapAtom, change } = createCoordinatorMapOverlay({
+const { valueAtom: mapAtom, change } = createCoordinatorOverlay({
   registry: appAtomRegistry,
   liveAtom: liveMapAtom,
+  apply: (map: CoordinatorMap, next: CoordinatorMapChange, { now }) =>
+    applyCoordinatorMapChange(map, next, now),
   send: (environmentId, input) =>
     runAtomCommand(appAtomRegistry, serverEnvironment.changeCoordinatorMap, {
       environmentId,
@@ -58,7 +60,8 @@ const { mapAtom, change } = createCoordinatorMapOverlay({
     }),
 });
 
-const memberKeysAtom = Atom.make(
+/** The threads on the map, by key. */
+export const memberKeysAtom = Atom.make(
   (get): ReadonlySet<string> => new Set(get(mapAtom)?.members.map((member) => member.key)),
 ).pipe(Atom.withLabel("web-coordinator-map-members"));
 
@@ -74,7 +77,7 @@ export function useCoordinatorMap(): {
   readonly supported: boolean;
   readonly map: CoordinatorMap;
   /** Shows at once and saves. A change that cannot be saved goes back with a message. */
-  readonly change: (change: CoordinatorMapChange) => void;
+  readonly change: (change: CoordinatorMapChange) => Promise<boolean>;
 } {
   const map = useAtomValue(mapAtom);
   return { supported: map !== null, map: map ?? emptyCoordinatorMap, change };

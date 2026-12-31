@@ -62,12 +62,12 @@ const CLAUDE_INVESTIGATION_ALLOWED = [
 const CLAUDE_INVESTIGATION_DENIED = ["Bash(git * --output*)", "Bash(git * -o *)"].join(",");
 
 /**
- * Settings for an investigation, which runs with `--setting-sources ""`: the user's settings file
- * and the launch argument's settings as Claude Code would merge them, keeping from `permissions`
- * only the deny rules. Allow rules, extra directories and a default mode would approve calls
- * beyond the investigation's own list.
+ * Settings for a call that runs with `--setting-sources ""`, which also leaves out the user's
+ * CLAUDE.md: the user's settings file and the launch argument's settings as Claude Code would merge
+ * them, keeping from `permissions` only the deny rules. Allow rules, extra directories and a
+ * default mode would approve calls beyond an investigation's own list.
  */
-function investigationSettings(
+function isolatedSettings(
   userSettings: Record<string, unknown> | undefined,
   launchArgSettings: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
@@ -223,14 +223,15 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     TextGenerationError,
     S["DecodingServices"] | Scope.Scope
   > {
+    const ownSettings = investigate !== undefined || operation === "generateStructuredAnswer";
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
-    const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
+    const fixedDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
     const workingDirectory =
-      operation === "generateThreadTitle"
-        ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
-            Effect.as(titleDirectory),
+      operation === "generateThreadTitle" || operation === "generateStructuredAnswer"
+        ? yield* fileSystem.makeDirectory(fixedDirectory, { recursive: true }).pipe(
+            Effect.as(fixedDirectory),
             Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to create title directory"),
+              normalizeCliError("claude", operation, cause, "Failed to create working directory"),
             ),
           )
         : cwd;
@@ -283,8 +284,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ),
     );
     const settings = {
-      ...(investigate
-        ? investigationSettings(
+      ...(ownSettings
+        ? isolatedSettings(
             yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               Effect.provideService(Path.Path, path),
@@ -303,7 +304,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       "Failed to encode Claude CLI settings.",
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.
-    const settingsArgument = investigate
+    const settingsArgument = ownSettings
       ? yield* fileSystem
           .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
           .pipe(
@@ -360,7 +361,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(ownSettings ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.

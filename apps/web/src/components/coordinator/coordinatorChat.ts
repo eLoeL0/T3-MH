@@ -2,6 +2,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import type { InboxRow } from "@t3tools/client-runtime/state/inbox";
 import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { CoordinatorDecision } from "@t3tools/contracts/coordinatorNotes";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { isCoordinatorThreadId, makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
@@ -22,6 +24,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { coordinatorBriefMessage } from "@t3tools/shared/coordinator";
+import { inboxBriefMessage } from "@t3tools/shared/inbox";
 import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
@@ -40,8 +43,10 @@ import { boundAttachmentIds } from "../ChatView.logic";
 import { prepareTurnAttachments } from "../chat/chatViewSend";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { coordinatorBoxTarget, useCoordinatorUi } from "./coordinatorUi";
-import type { MapSession } from "./mapModel";
+import { hasQuestion, type MapSession } from "./mapModel";
+import { askOf, type OpenNotes } from "./mapMood";
 import { mapEnvironmentIdAtom } from "./useCoordinatorMap";
+import { changeCoordinatorNotes, claimAsk, openNotesAtom } from "./useCoordinatorNotes";
 
 /** How long a question may stay out of the line while the coordinator has its answer. */
 const LONGEST_HANDOVER_MS = 10 * 60_000;
@@ -167,12 +172,20 @@ interface Words {
   readonly about?: { readonly session: MapSession; readonly question: string };
 }
 
+/** What the user reads on the card of a session: the plain words when there are some. */
+function saysOf(open: OpenNotes | null, session: MapSession): string {
+  const ask = askOf(open, session.row);
+  const [card] = ask?.state === "ready" ? ask.cards : [];
+  return card === undefined ? session.summary : [card.title, ...card.lines].join(" ");
+}
+
 const NOT_SENT = "The coordinator did not get your message";
 
 async function send(words: Words): Promise<boolean> {
   const { messageId, text, attachments, context, sessions, about } = words;
   const environmentId = appAtomRegistry.get(mapEnvironmentIdAtom);
   if (environmentId === null) return false;
+  const open = appAtomRegistry.get(openNotesAtom);
   const message = {
     messageId,
     role: "user" as const,
@@ -187,13 +200,14 @@ async function send(words: Words): Promise<boolean> {
           project: session.projectTitle,
           title: session.title,
           state: session.label,
-          says: session.summary,
+          says: saysOf(open, session),
         })),
       about: about && {
         threadId: about.session.ref.threadId,
         title: about.session.title,
         question: about.question,
       },
+      notebook: open?.notes,
     }),
   };
   const createdAt = new Date().toISOString();
@@ -359,7 +373,7 @@ export async function handToCoordinator(
     now?.latestUserMessageAt !== target?.latestUserMessageAt ||
     (target?.hasPendingUserInput === true && now?.hasPendingUserInput === false);
   const thread = appAtomRegistry.get(coordinatorThreadAtom);
-  if (session.mood === "ask" && !isPassedOn) {
+  if (hasQuestion(session) && !isPassedOn) {
     const said = thread !== null && !isStuck(thread) ? (thread.latestReport?.line ?? "") : "";
     useCoordinatorUi.setState(({ notes }) => ({
       notes: {
@@ -371,6 +385,62 @@ export async function handToCoordinator(
       },
     }));
   }
-  if (session.mood === "ask" || isPassedOn) markCoordinatorRead();
+  if (hasQuestion(session) || isPassedOn) markCoordinatorRead();
+  return true;
+}
+
+/**
+ * Sends the session what the user wants instead of a decision of the coordinator, as the user's
+ * own message. False when it did not arrive, and the user has read why.
+ */
+export async function takeDecisionBack(
+  row: InboxRow,
+  decision: CoordinatorDecision,
+  answer: { readonly text: string; readonly to: string },
+): Promise<boolean> {
+  await claimAsk(row);
+  const { environmentId, id: threadId, modelSelection, runtimeMode, interactionMode } = row.thread;
+  const { text, context } = inboxBriefMessage(answer.text);
+  // The earlier answer stands beside the message: only the user's words may count as theirs.
+  const takenBack = { question: decision.asked, answer: decision.what };
+  const result = await runOrTell(
+    "The session did not get your words",
+    threadEnvironment.startTurn,
+    {
+      environmentId,
+      input: {
+        threadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text,
+          context: {
+            ...context,
+            records: context.records.map((record) =>
+              "payload" in record && typeof record.payload === "object" && record.payload !== null
+                ? {
+                    ...record,
+                    payload: {
+                      ...record.payload,
+                      takenBack: {
+                        ...takenBack,
+                        note: "The coordinator gave you this answer. The user takes it back, and the message says what counts now.",
+                      },
+                    },
+                  }
+                : record,
+            ),
+          },
+          attachments: [],
+        },
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        createdAt: new Date().toISOString(),
+      },
+    },
+  );
+  if (result._tag === "Failure") return false;
+  await changeCoordinatorNotes({ type: "decision-changed", id: decision.id, to: answer.to });
   return true;
 }

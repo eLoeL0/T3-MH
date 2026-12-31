@@ -41,6 +41,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer))("CoordinatorNotesSer
         askId: "run-1",
         at: "2026-12-31T10:00:00.000Z",
         state: "raw",
+        needsUser: true,
         cards: [],
       };
       const saved = yield* startedOn(

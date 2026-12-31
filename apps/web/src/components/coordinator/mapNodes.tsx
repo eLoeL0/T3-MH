@@ -54,6 +54,7 @@ export type OpenBox = (id: string, about?: boolean) => void;
 const MOODS: Record<MapMood, { readonly className: string; readonly Icon: LucideIcon }> = {
   working: { className: "text-info-foreground", Icon: CircleDashedIcon },
   waiting: { className: "text-muted-foreground", Icon: CircleDashedIcon },
+  reading: { className: "text-muted-foreground", Icon: CrownIcon },
   ask: { className: "text-warning-foreground", Icon: MessageCircleQuestionIcon },
   failed: { className: "text-destructive-foreground", Icon: CircleAlertIcon },
   done: { className: "text-success-foreground", Icon: CircleCheckIcon },
@@ -66,7 +67,7 @@ function signOf(session: MapSession): {
   readonly Icon: LucideIcon;
 } {
   if (session.woke) return { className: "text-info-foreground", Icon: ClockIcon };
-  if (session.permission) return { ...MOODS.ask, Icon: ShieldIcon };
+  if (session.permission && session.mood === "ask") return { ...MOODS.ask, Icon: ShieldIcon };
   if (session.label === "Answer goes out") {
     return { className: "text-foreground", Icon: Clock3Icon };
   }
@@ -86,7 +87,7 @@ function Since({ session }: { readonly session: MapSession }) {
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const { since, mood } = session;
   // The end of its last run is not the time when it woke.
-  if (since === null || session.woke) return null;
+  if (since === null || session.woke || mood === "reading") return null;
   if (mood !== "done" && mood !== "failed") {
     const startMs = Date.parse(since);
     return elapsed(toServerClock(session.ref.environmentId, nowMs) - startMs);
@@ -221,7 +222,7 @@ const BOX =
 const quietClassOf = ({ mood, woke }: MapSession) =>
   mood === "ask" || woke
     ? ""
-    : mood === "working" || mood === "waiting"
+    : mood === "working" || mood === "waiting" || mood === "reading"
       ? "opacity-72"
       : "opacity-60";
 

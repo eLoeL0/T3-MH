@@ -10,7 +10,7 @@ import { BubbleCoordinator } from "./BubbleCoordinator";
 import { BubbleQuestion } from "./BubbleQuestion";
 import { BubbleSession } from "./BubbleSession";
 import { useCoordinatorUi } from "./coordinatorUi";
-import { type MapSession, nextQuestion } from "./mapModel";
+import { hasQuestion, type MapSession, nextQuestion } from "./mapModel";
 
 /** The bubble beside a box of the map: its question, the session itself, or the coordinator. */
 export function CoordinatorBubble(props: {
@@ -31,7 +31,7 @@ export function CoordinatorBubble(props: {
   const [writingKey, setWritingKey] = useState<string | null>(null);
   const isWriting = writingKey === open;
   // Under the hands of a user who writes, the question stays, also when it is answered elsewhere.
-  const asks = session !== null && (sent || (!about && (session.mood === "ask" || isWriting)));
+  const asks = session !== null && (sent || (!about && (hasQuestion(session) || isWriting)));
 
   const askedKey = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the question can be answered in another window or on the phone; then the next one opens before this one paints

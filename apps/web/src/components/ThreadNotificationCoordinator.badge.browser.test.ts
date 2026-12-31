@@ -1,5 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorAsk } from "@t3tools/contracts/coordinatorNotes";
+import { emptyCoordinatorNotes } from "@t3tools/shared/coordinatorNotes";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -81,6 +83,15 @@ vi.mock(import("../state/projects"), async (original) => {
     },
   };
 });
+// Settable here, so that a test can put a session on the map.
+vi.mock(import("./coordinator/useCoordinatorMap"), async (original) => {
+  const { make } = await import("effect/reactivity/Atom");
+  return { ...(await original()), memberKeysAtom: make<ReadonlySet<string>>(new Set<string>()) };
+});
+vi.mock(import("./coordinator/useCoordinatorNotes"), async (original) => {
+  const { make } = await import("effect/reactivity/Atom");
+  return { ...(await original()), openNotesAtom: make<OpenNotes | null>(null) };
+});
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -104,6 +115,9 @@ vi.mock(import("../threadNotifications"), async (original) => ({
 
 import { useRightPanelStore } from "../rightPanelStore";
 import { useUiStateStore } from "../uiStateStore";
+import type { OpenNotes } from "./coordinator/mapMood";
+import { memberKeysAtom } from "./coordinator/useCoordinatorMap";
+import { openNotesAtom } from "./coordinator/useCoordinatorNotes";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 
 let registry: AtomRegistry.AtomRegistry;
@@ -291,6 +305,44 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
   registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+});
+
+it("calls for a session on the map only when the coordinator leaves the question to the user", async () => {
+  await using app = setup();
+  app.setEnvironmentIds(["one"]);
+  const environmentId = EnvironmentId.make("one");
+  const notes = (state: CoordinatorAsk["state"]): OpenNotes => ({
+    environmentId,
+    notes: {
+      ...emptyCoordinatorNotes,
+      asks: [
+        {
+          threadId: ThreadId.make("thread"),
+          askId: "request-1",
+          at: "2026-09-13T07:00:00.000Z",
+          state,
+          needsUser: true,
+          cards: [],
+        },
+      ],
+    },
+  });
+  registry.set(memberKeysAtom as Atom.Writable<ReadonlySet<string>>, new Set(["one:thread"]));
+  const put = (state: CoordinatorAsk["state"]) =>
+    registry.set(openNotesAtom as Atom.Writable<OpenNotes | null>, notes(state));
+  put("reading");
+  app.start();
+  // The second thread is not on the map, so it calls at once.
+  state.shells.set("one", shell({}, { id: "other" }));
+  state.shells.set(
+    "one",
+    shell({ hasPendingUserInput: true }, { id: "other", hasPendingApprovals: true }),
+  );
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+  put("ready");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]?.title).toBe("Input needed");
 });
 
 it.each(["hasPendingApprovals"] as const)(

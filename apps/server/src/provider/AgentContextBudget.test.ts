@@ -24,6 +24,7 @@ import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as CloudManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
+import * as CoordinatorNotes from "../coordinatorNotes.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EnvironmentThemeService from "../environmentTheme.ts";
@@ -206,6 +207,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   ServerEnvironment.layer,
   AssetSigner.layer,
   AnalyticsService.layer,
+  CoordinatorNotes.layer,
   DocumentText.layer,
   EnvironmentThemeService.layer,
   HomeWidgets.layer,
@@ -376,12 +378,13 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
         mcpToolListJsonBytes: utf8Bytes(
           JSON.stringify(
             mcp.tools
-              // No agent in a thread is offered these, so they cost no agent any context.
+              // No normal session is offered these, so they cost it no context.
               .filter(({ annotations }) => {
                 const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
                 return (
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&
-                  enabledWhen !== McpInvocationContext.linkedCallersOnly
+                  enabledWhen !== McpInvocationContext.linkedCallersOnly &&
+                  enabledWhen !== McpInvocationContext.coordinatorThreadsOnly
                 );
               })
               .map(({ tool }) => ({

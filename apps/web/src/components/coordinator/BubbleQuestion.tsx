@@ -20,7 +20,7 @@ import { claimsKey } from "../../shortcuts/inboxCommands";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatMarkdown from "../ChatMarkdown";
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
-import type { InboxCardModel, InboxCardOption } from "../inbox/InboxCard";
+import type { InboxCardModel, InboxOutcome } from "../inbox/InboxCard";
 import type { ReplyDraft } from "../inbox/InboxReplyComposer";
 import { useInboxCardModel } from "../inbox/useInboxCardModel";
 import { Button } from "../ui/button";
@@ -30,12 +30,17 @@ import { BubbleBody } from "./BubbleBody";
 import { bubbleText, optionText } from "./bubbleLines";
 import { SnoozeButton } from "./coordinatorButtons";
 import { readDraft, returnDraft, setDraft, useCoordinatorUi } from "./coordinatorUi";
-import { type MapSession, nextQuestion, questionLine } from "./mapModel";
+import { hasQuestion, type MapSession, nextQuestion, questionLine } from "./mapModel";
+import { PlainLines, PlainMore } from "./PlainQuestion";
+import { type AnswerOption, plainCard } from "./plainWords";
 import { SessionComposer } from "./SessionComposer";
+import { useOpenAsk } from "./useCoordinatorNotes";
 
 const KEY_GUARD_MS = 600;
 const CLICK_GUARD_MS = 400;
 const CHECK_SHOWS_MS = 220;
+/** How long an answer that nobody can take back waits for Undo. */
+const FINAL_HOLD_MS = 6_000;
 const COMMAND_LINES = 6;
 /** Fewer than fit in a line, so a long command is never cut without a way to see the rest. */
 const COMMAND_LINE_CHARS = 36;
@@ -67,11 +72,23 @@ function scrollToMore(extra: HTMLElement | null) {
   body.scrollTo({ top: extra.offsetTop - 64, behavior: reduced ? "auto" : "smooth" });
 }
 
-/** The whole message, with line one when the box shows other words as the question. */
-function messageOf(card: InboxCardModel, title: string): string {
+/**
+ * The whole message, with line one when the box shows other words as the question. Under the words
+ * of the coordinator it has the session's own answers too.
+ */
+function messageOf(card: InboxCardModel, title: string, isPlain: boolean): string {
+  // The headline of a permission is ours, not the session's.
+  if (isPlain && card.kind === "approval") return card.note ?? "";
   return [
     title === card.headline ? null : `**${card.headline}**`,
     card.body,
+    isPlain
+      ? card.options
+          .map(({ number, label, description }) =>
+            [`${number}. ${label}`, description].filter(Boolean).join(": "),
+          )
+          .join("\n")
+      : null,
     card.decided.length > 0
       ? `**Decided myself**\n\n${card.decided.map((item) => `- ${item}`).join("\n")}`
       : null,
@@ -82,18 +99,27 @@ function messageOf(card: InboxCardModel, title: string): string {
 }
 
 function OptionButton(props: {
-  readonly option: InboxCardOption;
+  readonly option: AnswerOption;
   readonly at: boolean;
   /** Enter sends this one. */
   readonly armed: boolean;
   readonly chosen: boolean;
   /** Another option was chosen. */
   readonly out: boolean;
+  /** It was pressed once, and nobody can take it back. The next press sends it. */
+  readonly sure: boolean;
   readonly onPress: (event: { readonly timeStamp: number; readonly detail: number }) => void;
   readonly onHover: () => void;
 }) {
-  const { option, at, armed, chosen, out } = props;
-  const { label, description } = optionText(option);
+  const { option, at, armed, chosen, out, sure } = props;
+  const { label, description } =
+    sure && option.final !== null
+      ? {
+          label: option.final,
+          description:
+            "Press once more. It goes out after 6 seconds, and then nobody can take it back.",
+        }
+      : optionText(option);
   return (
     <button
       type="button"
@@ -103,11 +129,13 @@ function OptionButton(props: {
       onPointerEnter={props.onHover}
       className={cn(
         "flex w-full cursor-pointer items-start gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-[background-color,opacity,scale] duration-140 active:scale-[0.985] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        option.preselect
-          ? "bg-success/10 ring-1 ring-success/40 ring-inset"
-          : at || option.selected
-            ? "bg-accent"
-            : "",
+        sure
+          ? "bg-warning/12 ring-1 ring-warning/50 ring-inset"
+          : option.preselect
+            ? "bg-success/10 ring-1 ring-success/40 ring-inset"
+            : at || option.selected
+              ? "bg-accent"
+              : "",
         chosen && "bg-success/20",
         out && "opacity-40",
       )}
@@ -123,13 +151,18 @@ function OptionButton(props: {
       <span className="min-w-0 flex-1 break-words">
         <span className="flex items-baseline justify-between gap-2 font-medium text-foreground">
           <span className="min-w-0">{stripReplyTags(label)}</span>
-          {option.preselect ? (
+          {option.preselect && !sure ? (
             <span className="shrink-0 text-xs text-success-foreground">Recommended</span>
           ) : null}
         </span>
         {description ? (
           <span className="block text-pretty text-muted-foreground">
             {stripReplyTags(description)}
+          </span>
+        ) : null}
+        {option.said ? (
+          <span className="block text-xs text-pretty text-muted-foreground">
+            In its own words: “{stripReplyTags(option.said)}”
           </span>
         ) : null}
       </span>
@@ -158,13 +191,17 @@ export function BubbleQuestion(props: {
   const dropped = useRef<ReplyDraft | null>(null);
   const shown = useRef({ questionId: "", at: 0 });
 
-  const closeSoon = () => {
+  /** While a last answer can still be taken back, no next question opens. */
+  const closeSoon = (_outcome?: InboxOutcome, isHeld = false) => {
     props.onSent(true);
     clearTimeout(closing);
     closing = setTimeout(() => {
       // The user can have opened something else in the meantime.
       const isOpen = useCoordinatorUi.getState().open === key;
-      useCoordinatorUi.setState({ answeredAt: Date.now(), ...(isOpen ? { open: null } : {}) });
+      useCoordinatorUi.setState({
+        ...(isHeld ? {} : { answeredAt: Date.now() }),
+        ...(isOpen ? { open: null } : {}),
+      });
     }, CHECK_SHOWS_MS);
   };
   const comeBack = () => {
@@ -180,25 +217,34 @@ export function BubbleQuestion(props: {
       comeBack();
     },
   });
+  const ask = useOpenAsk(session.row);
   const line = questionLine(sessions, later);
   const live = {
     card: model,
+    plain: model && plainCard(model, ask),
+    reading: session.mood === "reading",
     index: line.indexOf(key),
     count: line.length,
     /** It was answered elsewhere, or the session went on, while the user wrote. */
-    over: session.mood !== "ask",
+    over: !hasQuestion(session),
   };
   // The answer changes the session at once. The question stands still until the bubble closes.
   const [pressed, setPressed] = useState<(typeof live & { number: number | null }) | null>(null);
   const {
     card,
+    plain,
+    reading,
     index,
     count,
     over,
     number: chosen,
   } = sent && pressed ? pressed : { ...live, number: null };
 
-  const options = over ? [] : (card?.options ?? []);
+  const words = plain?.words ?? null;
+  const options: ReadonlyArray<AnswerOption> = over
+    ? []
+    : (plain?.options ??
+      (card?.options ?? []).map((option) => ({ ...option, final: null, said: null })));
   // Every permission of a session has the same headline and options, so its command counts too.
   const questionId = [
     over,
@@ -206,6 +252,7 @@ export function BubbleQuestion(props: {
     card?.note,
     card?.detail,
     card?.body,
+    words && JSON.stringify(words),
     ...options.map((option) => option.label),
   ].join("\n");
   const [cursor, setCursor] = useState({ questionId, at: -1, armed: false });
@@ -224,8 +271,20 @@ export function BubbleQuestion(props: {
     shown.current = { questionId, at: performance.now() };
   }, [questionId]);
 
-  const choose = (option: InboxCardOption | undefined) => {
+  const [sure, setSure] = useState({ questionId: "", number: 0 });
+  const isSure = (option: AnswerOption) =>
+    sure.questionId === questionId && sure.number === option.number;
+  const takeBack = () => setSure({ questionId: "", number: 0 });
+  const choose = (option: AnswerOption | undefined) => {
     if (sent || option === undefined) return;
+    const isFinal = option.final !== null && !option.selected;
+    if (isFinal && !isSure(option)) {
+      setSure({ questionId, number: option.number });
+      // The second press must be as deliberate as the first one.
+      shown.current = { questionId, at: performance.now() };
+      return;
+    }
+    takeBack();
     if (option.opensReply) {
       editor.current?.focusAtEnd();
       return;
@@ -234,7 +293,14 @@ export function BubbleQuestion(props: {
     // The option is the answer now, so half a sentence must not wait for the next question.
     dropped.current = readDraft(key);
     setDraft(key, null);
-    option.run();
+    option.run(
+      isFinal
+        ? {
+            ms: FINAL_HOLD_MS,
+            onSending: () => useCoordinatorUi.setState({ answeredAt: Date.now() }),
+          }
+        : undefined,
+    );
   };
   const leave = () => {
     setPressed({ ...live, number: null });
@@ -251,7 +317,7 @@ export function BubbleQuestion(props: {
       useCoordinatorUi.setState({ open: next, about: false });
     }
   };
-  const isLast = count < 2 && nextQuestion(sessions, later) === null;
+  const isLast = reading || (count < 2 && nextQuestion(sessions, later) === null);
   const putOff = () => {
     if (sent || isLast) return;
     const nextLater = [
@@ -265,10 +331,11 @@ export function BubbleQuestion(props: {
     });
   };
 
-  const words = card === null ? { title: "", lines: [] } : bubbleText(card);
-  const message = card === null ? "" : messageOf(card, words.title);
+  const own = card === null ? { title: "", lines: [] } : bubbleText(card);
+  const title = words?.title ?? own.title;
+  const message = card === null ? "" : messageOf(card, title, words !== null);
   const longCommand = card?.detail != null && isLongCommand(card.detail);
-  const hasMore = message !== "" || longCommand;
+  const hasMore = words !== null || message !== "" || longCommand;
   const writable = card !== null && card.reply.disabledReason === null;
   // A sub-agent's request, a guest message or a written form is answered in the thread itself.
   const answeredInThread =
@@ -289,6 +356,7 @@ export function BubbleQuestion(props: {
       if (options.length === 0) return;
       event.preventDefault();
       const step = pressedKey === "arrowdown" ? 1 : -1;
+      takeBack();
       setCursor({ questionId, at: (at + step + options.length) % options.length, armed: true });
       return;
     }
@@ -319,17 +387,31 @@ export function BubbleQuestion(props: {
         return move(-1);
     }
   });
+  const onEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !options.some(isSure) || isEditableFocused(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    takeBack();
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens to the window's keys while the question is open
   useEffect(() => {
     const listener = (event: KeyboardEvent) => onKey(event);
+    // Before the map, which closes the bubble with the same key.
+    const escape = (event: KeyboardEvent) => onEscape(event);
     window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("keydown", listener);
+      window.removeEventListener("keydown", escape, true);
+    };
   }, []);
 
   if (card === null) return null;
   const note = over
     ? "This session does not wait for an answer any more. You can still send it your words."
-    : card.note;
+    : words === null
+      ? card.note
+      : null;
   const answer = over || said?.since !== session.since ? null : said.text;
   const markdown = {
     cwd: card.cwd,
@@ -361,7 +443,13 @@ export function BubbleQuestion(props: {
         card={card}
         label="Answer in your own words"
         placeholder="Answer in your own words (R)"
-        question={[words.title, card.detail, ...options.map(({ label }) => `- ${label}`), message]
+        question={[
+          title,
+          ...(words === null ? [] : [...words.lines, words.catch, words.verdict]),
+          card.detail,
+          ...options.map(({ label }) => `- ${label}`),
+          message,
+        ]
           .filter(Boolean)
           .join("\n")}
         autoFocus={false}
@@ -387,9 +475,11 @@ export function BubbleQuestion(props: {
               className="mt-0.5 size-5 shrink-0 text-warning-foreground"
             />
           ) : null}
-          <span className="min-w-0 break-words">{words.title}</span>
+          <span className="min-w-0 break-words">{title}</span>
         </h2>
-        {note || card.fields.length > 0 || words.lines.length > 0 ? (
+        {words !== null && !over ? (
+          <PlainLines words={words} cwd={card.cwd} threadRef={ref} />
+        ) : note || card.fields.length > 0 || own.lines.length > 0 ? (
           <div className="flex flex-col gap-0.5 text-sm text-foreground/85">
             {note ? <p className="text-pretty break-words">{note}</p> : null}
             {card.fields.length > 0 && card.ask === null
@@ -404,7 +494,7 @@ export function BubbleQuestion(props: {
                     <ChatMarkdown inline text={entry.text} {...markdown} />
                   </div>
                 ))
-              : words.lines.map((text) => (
+              : own.lines.map((text) => (
                   <div key={text} className="line-clamp-3 text-pretty">
                     <ChatMarkdown inline text={text} {...markdown} />
                   </div>
@@ -423,7 +513,13 @@ export function BubbleQuestion(props: {
             </span>
           </p>
         )}
-        {card.detail ? (
+        {reading ? (
+          <p className="flex gap-2 text-sm text-pretty text-muted-foreground">
+            <CrownIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+            The coordinator reads it. You can answer it yourself.
+          </p>
+        ) : null}
+        {card.detail && words === null ? (
           <pre className="rounded-md bg-foreground/5 px-2 py-1.5 font-mono text-xs text-foreground/85 select-text">
             <code
               className={cn(
@@ -445,6 +541,7 @@ export function BubbleQuestion(props: {
                 armed={armed && at === place}
                 chosen={chosen === option.number}
                 out={sent && chosen !== option.number}
+                sure={isSure(option)}
                 onHover={() => {
                   if (!sent) setCursor({ questionId, at: place, armed });
                 }}
@@ -465,6 +562,11 @@ export function BubbleQuestion(props: {
             ) : null}
           </div>
         ) : null}
+        {words !== null && card.kind === "approval" && !over ? (
+          <p className="text-sm text-pretty text-muted-foreground">
+            This one waits for you, however long it takes.
+          </p>
+        ) : null}
         {answeredInThread ? (
           <div>
             <Button
@@ -481,7 +583,17 @@ export function BubbleQuestion(props: {
             </Button>
           </div>
         ) : null}
-        {more && message !== "" ? (
+        {more && words !== null ? (
+          <PlainMore ref={scrollToMore} words={words} command={card.detail}>
+            {message === "" ? null : (
+              <ChatMarkdown
+                className="text-xs text-muted-foreground"
+                text={message}
+                {...markdown}
+              />
+            )}
+          </PlainMore>
+        ) : more && message !== "" ? (
           <div
             ref={scrollToMore}
             className="min-w-0 border-t border-border pt-3 transition-opacity duration-200 starting:opacity-0"
@@ -524,7 +636,7 @@ export function BubbleQuestion(props: {
               <ListChecksIcon />
               Its work
             </Button>
-            {count > 1 ? (
+            {count > 1 && index !== -1 ? (
               <span className="ml-auto flex items-center text-xs text-muted-foreground tabular-nums">
                 <SharedTooltipTrigger
                   label="Question before (K)"

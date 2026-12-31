@@ -40,6 +40,11 @@ import {
   startAlarmSound,
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
+import { createAnnouncementHold } from "./coordinator/announcementHold";
+import type { WaitingRow } from "./coordinator/mapMood";
+import { memberKeysAtom } from "./coordinator/useCoordinatorMap";
+import { openNotesAtom } from "./coordinator/useCoordinatorNotes";
+import { inboxThreadStatus } from "./inbox/inboxStatus";
 import {
   resolveThreadListStatus,
   type ThreadListStatus,
@@ -92,6 +97,13 @@ const hasNewerResult = (older: OrchestrationV2ThreadShell, row: OrchestrationV2T
   row.latestRunId !== older.latestRunId &&
   (row.latestRunCompletedAt?.epochMilliseconds ?? -Infinity) >
     (older.latestRunCompletedAt?.epochMilliseconds ?? -Infinity);
+
+/** The session as the Inbox and the map see it. Without a reason while it works. */
+function waitingRowOf(thread: EnvironmentThreadShell): WaitingRow {
+  const status = inboxThreadStatus(thread, thread.lastVisitedAt ?? undefined);
+  const works = status === "working" || status === "waiting" || status === "connecting";
+  return { thread, reason: works ? null : (status ?? "finished") };
+}
 
 /** Stands in for a resting side chat's prior state once a newer result lands. */
 const NOTHING_ANNOUNCED: ThreadNotificationObservation = {
@@ -401,6 +413,10 @@ export function startThreadNotifications(
     }
   };
 
+  // The coordinator can answer what a session on the map asks, so its call may wait.
+  const hold = createAnnouncementHold(registry, openNotesAtom);
+  const unmountMap = [registry.mount(memberKeysAtom), registry.mount(openNotesAtom)];
+
   const observeThreads = (
     environmentId: EnvironmentId,
     entry: WatchedEnvironment,
@@ -525,12 +541,24 @@ export function startThreadNotifications(
         if (!state) return;
         // A run that ended on blocked tool calls alerts like a finished one, but asks for the user.
         const kind = hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
-        void getMessages().then((m) => {
-          if (watched.get(environmentId) !== entry) return;
-          const current = entry.previous.get(threadId);
-          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
-          }
+        const say = () =>
+          void getMessages().then((m) => {
+            if (watched.get(environmentId) !== entry) return;
+            const current = entry.previous.get(threadId);
+            if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
+              present(environmentId, state, kind, m);
+            }
+          });
+        const key = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+        if (kind !== gateKind || !registry.get(memberKeysAtom).has(key)) return say();
+        hold.announce({
+          key,
+          rowNow: () => {
+            const current = entry.previous.get(threadId);
+            return current === undefined ? null : waitingRowOf(current.thread);
+          },
+          isArmed: useSessionAlarmStore.getState().armed.includes(key),
+          say,
         });
       }),
     };
@@ -745,6 +773,8 @@ export function startThreadNotifications(
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
+    hold.clear();
+    for (const unmount of unmountMap) unmount();
     stopModeListeners();
     closeToasts(() => true);
   };

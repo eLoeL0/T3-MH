@@ -3,8 +3,8 @@
 The Coordinator is a map of the threads you pick. It shows what each one is
 doing, and where a question waits for you, so you can follow many threads in one
 place. It also lists what they changed, ready for you to push. The coordinator
-itself is an agent that brings your words to the right thread. It acts only when
-you write to it.
+itself is an agent. It brings your words to the right thread, puts each question
+into plain words, and answers the ones that your own words already decide.
 
 ## Open the map
 
@@ -34,6 +34,32 @@ map.
 
 **Later** (`L`) only puts the question at the end of the line. **Snooze** (`S`)
 hides it until the time you pick.
+
+The coordinator first reads the question and writes it again, short and in plain
+words. This usually takes under a minute, and you can read the thread's own words
+at any time. A permission also says what the command does and whether you can undo
+it. Each question uses a few short turns of your subscription. A thread on another
+computer keeps its own words.
+
+A thread that finished its work and only offers what could come next shows
+**What next?** instead of **Needs you**. It does not count as a waiting question.
+
+## What the coordinator answers alone
+
+When your own words already say the answer, the coordinator gives it and the thread
+goes on. Your words are what you wrote in that thread, your rules, and your earlier
+answers. **Decided**, at the top of the page, lists each of these answers with the
+reason. **Take back** tells the thread what to do instead. The thread may have worked
+on the old answer already, so look at the list now and then.
+
+Permissions, money, messages to people, deleted or live data, pushes, taste, access,
+and legal questions always wait for you.
+
+Open the coordinator's card and choose **Rules** to:
+
+- write a rule, for example "never delete a branch without asking me", or forget one
+- see and remove what the coordinator keeps in mind
+- turn off the answers, or the plain words too
 
 ## Write to a thread
 

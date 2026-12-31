@@ -1,5 +1,6 @@
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
 import type {
   OrchestrationV2LinkedSender,
   OrchestrationV2ThreadReference,
@@ -272,6 +273,13 @@ export const linkedCallersOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.client?.linked === true;
+};
+
+/** `McpSchema.EnabledWhen` for tools of the coordinator's own thread, which no session is offered. */
+export const coordinatorThreadsOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread !== undefined && isCoordinatorThreadId(scope.thread.threadId);
 };
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */

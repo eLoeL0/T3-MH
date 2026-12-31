@@ -6,6 +6,7 @@ import {
   type AskAnswer,
   answerFaults,
   answerWords,
+  asksWhatNext,
   type AskReading,
   cardsFaults,
   readAsk,
@@ -77,6 +78,7 @@ const answer = (over: Partial<AskAnswer> = {}): AskAnswer => ({
 const reading = (over: Partial<AskReading> = {}): AskReading => ({
   asked: "Rent a server?",
   touches: [],
+  needsUser: true,
   answer: null,
   cards: [],
   ...over,
@@ -103,6 +105,20 @@ describe("cardsFaults", () => {
         }),
       ],
     ],
+    [
+      "all four options of the session",
+      ask(),
+      [
+        card({
+          options: [
+            choice({ recommended: true }),
+            choice({ original: 2 }),
+            choice({ original: 3 }),
+            choice({ original: null, reply: "Wait until Monday." }),
+          ],
+        }),
+      ],
+    ],
     ["names that look like code", ask(), [card({ title: "Move the eBay shop to Node.js 24/7?" })]],
     [
       "a picture from the message",
@@ -122,7 +138,7 @@ describe("cardsFaults", () => {
     ["no card", ask(), [], /needs 1 card/],
     ["no question", ask(), [card({ title: "Rent a server." })], /not a question/],
     ["three lines", ask(), [card({ lines: ["a", "b", "c"] })], /one or two lines/],
-    ["one option", ask(), [card({ options: [choice({ recommended: true })] })], /two or three/],
+    ["one option", ask(), [card({ options: [choice({ recommended: true })] })], /two to four/],
     [
       "two recommended",
       ask(),
@@ -196,6 +212,12 @@ describe("answerFaults", () => {
       "only the coordinator wrote it down",
       ask(),
       { answer: answer({ quote: "No night is lost." }) },
+      /not in the user's words/,
+    ],
+    [
+      "it is only an earlier question, not its answer",
+      ask({ earlier: [{ asked: "Shall I hide the old invoices?", what: "No" }] }),
+      { answer: answer({ quote: "hide the old invoices" }) },
       /not in the user's words/,
     ],
     [
@@ -274,8 +296,26 @@ describe("readAsk", () => {
         reading({ cards: [card({ title: "Rent it" })] }),
         reading({ cards }),
       ]);
-      assert.deepStrictEqual(outcome, { type: "ask", asked: "Rent a server?", cards });
+      assert.deepStrictEqual(outcome, {
+        type: "ask",
+        asked: "Rent a server?",
+        needsUser: true,
+        cards,
+      });
       assert.include(prompts[1], "the title is not a question");
+    }),
+  );
+
+  it.effect("says which words are too long, and shows them when they stay so", () =>
+    Effect.gen(function* () {
+      const long = `Four websites block our server ${"again and ".repeat(20)}again.`;
+      const tries = [card({ lines: [long] }), card({ lines: [long] }), card({ lines: [long] })];
+      const { outcome, prompts } = yield* play(
+        ask(),
+        tries.map((one) => reading({ cards: [one] })),
+      );
+      assert.strictEqual(outcome.type, "ask");
+      assert.include(prompts[1], `at most 170 characters, this has ${long.length}: "Four`);
     }),
   );
 
@@ -286,6 +326,45 @@ describe("readAsk", () => {
       assert.strictEqual(unclear.outcome.type, "ask");
       const wrong = yield* play(ask(), tries, [[], ["80 €, not 8 €"], [], ["x"], [], ["x"]]);
       assert.strictEqual(wrong.outcome.type, "raw");
+    }),
+  );
+});
+
+describe("who waits for whom", () => {
+  const done =
+    "**Done: the import works.** <sure proven>40 tests</sure>\n\n## Options\n1. Merge it";
+
+  it.each<[string, boolean, SessionAsk]>([
+    ["a finished report", true, ask({ message: done })],
+    ["news", true, ask({ message: "**FYI: it goes live at 07:00.**" })],
+    ["a decision", false, ask()],
+    ["a block", false, ask({ message: "**Blocked: the disk is full.**" })],
+    ["a report without a status word", false, ask({ message: "THE IMPORT WORKS" })],
+    ["a form after a finished report", false, ask({ kind: "question", message: done })],
+    ["a permission after one", false, ask({ kind: "permission", message: done })],
+  ])("%s only asks what is next: %s", (_name, expected, given) => {
+    assert.strictEqual(asksWhatNext(given), expected);
+  });
+
+  it.effect(
+    "takes the reader's word for a report, but a stopped session always needs the user",
+    () =>
+      Effect.gen(function* () {
+        const calm = reading({ needsUser: false, cards: [card()] });
+        const read = (given: SessionAsk) =>
+          readAsk(given, ({ role }) =>
+            Effect.succeed((role === "check" ? { problems: [] } : calm) as never),
+          );
+        assert.include(yield* read(ask()), { type: "ask", needsUser: false });
+        assert.include(yield* read(ask({ kind: "question" })), { type: "ask", needsUser: true });
+      }),
+  );
+
+  it.effect("goes by the status word when nobody could read it", () =>
+    Effect.gen(function* () {
+      const broken = reading({ cards: [] });
+      const outcome = yield* readAsk(ask({ message: done }), () => Effect.succeed(broken as never));
+      assert.include(outcome, { type: "raw", needsUser: false });
     }),
   );
 });

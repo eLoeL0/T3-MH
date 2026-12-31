@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as CoordinatorNotes from "../coordinatorNotes.ts";
 import * as PushLockHook from "../pushLockHook.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSourceControlEnvironment from "../sourceControl/AgentSourceControlEnvironment.ts";
@@ -147,6 +148,7 @@ export const layerFromProjectStore: Layer.Layer<
       onNone: () => ({}),
       onSome: ({ environment }) => environment,
     });
+    const coordinatorNotes = yield* Effect.serviceOption(CoordinatorNotes.CoordinatorNotesService);
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
@@ -221,9 +223,13 @@ export const layerFromProjectStore: Layer.Layer<
           concurrency: 2,
         });
         const environment = { ...sourceControl, ...pushLock };
+        const purpose = Option.isNone(coordinatorNotes)
+          ? undefined
+          : (yield* coordinatorNotes.value.get).purposes[input.thread.id];
         return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           ...policy,
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(purpose === undefined ? {} : { purpose }),
           ...(Object.keys(environment).length === 0 ? {} : { environment }),
         });
       }),

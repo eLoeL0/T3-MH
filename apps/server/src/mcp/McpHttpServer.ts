@@ -94,6 +94,8 @@ import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ChangesToolkit } from "./toolkits/changes/tools.ts";
 import * as ChangesHandlers from "./toolkits/changes/handlers.ts";
+import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
+import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -1701,6 +1703,11 @@ const layerHomeWidgetToolkit = Layer.unwrap(
 
 export const layerChangesToolkit = servedToolkitRegistration(ChangesToolkit, ChangesHandlers.layer);
 
+export const layerCoordinatorToolkit = servedToolkitRegistration(
+  CoordinatorToolkit,
+  CoordinatorHandlers.layer,
+);
+
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
@@ -1789,6 +1796,7 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   layerHomeWidgetToolkit,
   layerChangesToolkit,
+  layerCoordinatorToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

@@ -1,6 +1,7 @@
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { isCoordinatorThreadId, makeCoordinatorThreadId } from "@t3tools/contracts/coordinatorMap";
+import type { CoordinatorDecision } from "@t3tools/contracts/coordinatorNotes";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -57,6 +58,61 @@ describe("a message to the coordinator", () => {
       text: "Typed in the full chat",
       about: null,
     });
+  });
+
+  it("carries what the notebook holds, and nothing that is empty, off or taken back", () => {
+    const at = "2026-12-31T10:00:00.000Z";
+    const decision = (id: string, change: Partial<CoordinatorDecision> = {}) => ({
+      id,
+      threadId,
+      projectId: ProjectId.make("project-a"),
+      title: session.title,
+      at,
+      by: "coordinator" as const,
+      asked: `Question ${id}`,
+      what: "Blue",
+      why: "The user said so.",
+      others: [],
+      changed: null,
+      ...change,
+    });
+    const other = { ...session, threadId: ThreadId.make("thread-b") };
+    const plain = { ...session, threadId: ThreadId.make("thread-c") };
+    const sessions = [session, other, plain];
+    const notebook = {
+      rules: [
+        { id: "rule-1", text: "Never on a Friday", at, off: false },
+        { id: "rule-2", text: "Always blue", at, off: true },
+      ],
+      notes: [{ id: "note-1", text: "Ask about the invoice", at }],
+      purposes: {
+        [threadId]: { why: "Buyers\ncannot pay", motto: "Pay first", doneWhen: "" },
+        [other.threadId]: { why: "", motto: "Pay first", doneWhen: "" },
+      },
+      decisions: [
+        decision("user", { by: "user" }),
+        decision("back", { changed: { at, to: "Green" } }),
+        ...Array.from({ length: 12 }, (_, index) => decision(`${index}`)),
+      ],
+    };
+    const payload = payloadOf(coordinatorBriefMessage({ text: "Hi", sessions, notebook }));
+    expect(payload).toMatchObject({
+      rules: [{ id: "rule-1", text: "Never on a Friday" }],
+      notes: [{ id: "note-1", text: "Ask about the invoice" }],
+      answered: Array.from({ length: 10 }, (_, index) => ({
+        session: session.title,
+        asked: `Question ${index}`,
+        what: "Blue",
+      })),
+      sessions: [{ purpose: "Buyers cannot pay" }, { purpose: "Pay first" }, {}],
+    });
+    expect((payload as { sessions: ReadonlyArray<unknown> }).sessions[2]).not.toHaveProperty(
+      "purpose",
+    );
+    const empty = { rules: [], notes: [], purposes: {}, decisions: [] };
+    expect(coordinatorBriefMessage({ text: "Hi", sessions, notebook: empty })).toEqual(
+      coordinatorBriefMessage({ text: "Hi", sessions }),
+    );
   });
 
   it("keeps the pictures of the user, whose names are no words", () => {

@@ -86,7 +86,14 @@ export function applyCoordinatorNotesChange(
       const ask = notes.asks.find((open) => open.threadId === threadId && open.askId === askId);
       return ask?.state === "raw"
         ? notes
-        : withAsk(notes, { threadId, askId, at: ask?.at ?? made.now, state: "raw", cards: [] });
+        : withAsk(notes, {
+            threadId,
+            askId,
+            at: ask?.at ?? made.now,
+            state: "raw",
+            needsUser: ask?.needsUser ?? true,
+            cards: [],
+          });
     }
     case "decision-changed":
       return notes.decisions.some(({ id }) => id === change.id)

@@ -17,7 +17,9 @@ import "./coordinator.css";
 import { CoordinatorDock } from "./CoordinatorDock";
 import { CoordinatorMap } from "./CoordinatorMap";
 import { useCoordinatorUi } from "./coordinatorUi";
+import { Decided, useUnseenDecisions } from "./Decided";
 import type { MapMemory } from "./mapController";
+import { useCoordinatorNotes } from "./useCoordinatorNotes";
 import { useCoordinatorQuestionCount } from "./useCoordinatorQuestionCount";
 import { useMapSessions } from "./useMapSessions";
 
@@ -27,28 +29,43 @@ const memory: MapMemory = { camera: null, touched: false, wide: {}, hinted: fals
 const Count = ({ value, className }: { readonly value: number; readonly className?: string }) =>
   value > 0 ? <span className={cn("tabular-nums", className)}>{value}</span> : null;
 
-function PaneSwitch({ pane }: { readonly pane: "map" | "changes" }) {
+function PaneSwitch(props: {
+  readonly pane: "map" | "changes" | "decided";
+  readonly keepsChanges: boolean;
+  readonly keepsNotes: boolean;
+}) {
   const questions = useCoordinatorQuestionCount();
   const { list } = useAgentChanges();
+  const unseen = useUnseenDecisions();
   return (
     // The lines of the map run under it.
     <div className="pointer-events-auto rounded-lg bg-background">
       <ToggleGroup
         aria-label="Coordinator view"
-        value={[pane]}
+        value={[props.pane]}
         onValueChange={(value) => {
           const next = value[0];
-          if (next === "map" || next === "changes") useCoordinatorUi.setState({ pane: next });
+          if (next === "map" || next === "changes" || next === "decided") {
+            useCoordinatorUi.setState({ pane: next });
+          }
         }}
       >
         <Toggle value="map">
           Map
           <Count value={questions} className="text-warning-foreground" />
         </Toggle>
-        <Toggle value="changes">
-          Changes
-          <Count value={countWaiting(list?.changes ?? [])} />
-        </Toggle>
+        {props.keepsChanges ? (
+          <Toggle value="changes">
+            Changes
+            <Count value={countWaiting(list?.changes ?? [])} />
+          </Toggle>
+        ) : null}
+        {props.keepsNotes ? (
+          <Toggle value="decided">
+            Decided
+            <Count value={unseen} />
+          </Toggle>
+        ) : null}
       </ToggleGroup>
     </div>
   );
@@ -58,7 +75,10 @@ export function CoordinatorPage() {
   const { state, map, change, sessions, threads, machines, openKeys } = useMapSessions();
   const keepsChanges = useAgentChanges().environmentId !== null;
   const wantedPane = useCoordinatorUi((ui) => ui.pane);
-  const pane = keepsChanges ? wantedPane : "map";
+  const keepsNotes = useCoordinatorNotes().open !== null;
+  const hasPane = { map: true, changes: keepsChanges, decided: keepsNotes };
+  const pane = hasPane[wantedPane] ? wantedPane : "map";
+  const hasPanes = keepsChanges || keepsNotes;
   const navigate = useNavigate();
   const wanted = useSearch({ from: "/_chat/coordinator", select: (search) => search.thread });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a link opens its card once, then the address is clean again
@@ -80,8 +100,10 @@ export function CoordinatorPage() {
           className="pointer-events-none absolute inset-x-0 top-0 isolate z-7"
         >
           <span aria-hidden data-fade-top className="absolute inset-0 -z-1" />
-          <h1 className={keepsChanges ? "sr-only" : "text-sm font-medium"}>Coordinator</h1>
-          {keepsChanges ? <PaneSwitch pane={pane} /> : null}
+          <h1 className={hasPanes ? "sr-only" : "text-sm font-medium"}>Coordinator</h1>
+          {hasPanes ? (
+            <PaneSwitch pane={pane} keepsChanges={keepsChanges} keepsNotes={keepsNotes} />
+          ) : null}
           {pane === "map" && state === "ready" && Object.keys(map.places).length > 0 ? (
             <div className="pointer-events-auto ml-auto">
               <Button size="sm" variant="outline" onClick={() => change({ type: "tidy" })}>
@@ -91,9 +113,9 @@ export function CoordinatorPage() {
             </div>
           ) : null}
         </WorkspacePageHeader>
-        {pane === "changes" ? (
+        {pane !== "map" ? (
           <>
-            <Changes />
+            {pane === "changes" ? <Changes /> : <Decided />}
             <CoordinatorDock sessions={sessions} />
           </>
         ) : state === "ready" ? (

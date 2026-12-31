@@ -63,13 +63,13 @@ const UNSEEN =
   "T3 Code stopped this: with --no-verify it cannot see where the push goes, and this project's dev and production branches are locked. Push again without --no-verify.";
 
 /** Typed by a person in a client. Schedules, alarms and other agents write as `server` or `mcp`. */
-const isUsersWord = (message: OrchestrationV2ConversationMessage) =>
+export const isUsersWord = (message: OrchestrationV2ConversationMessage) =>
   message.createdBy === "user" &&
   (message.creationSource === "web" || message.creationSource === "mobile") &&
   message.scheduledTaskId === undefined;
 
 /** An answer to an agent's question repeats that question first, and those are the agent's words. */
-const usersText = ({ id, text }: OrchestrationV2ConversationMessage) =>
+export const usersText = ({ id, text }: OrchestrationV2ConversationMessage) =>
   id.startsWith("async-answer:")
     ? text
         .split("\n\n")

@@ -96,10 +96,13 @@ function sessionsOf({ threads, statuses = {} }: Fixture, map: CoordinatorMapStat
     projectOf: () => ({ key: "shop", title: "Shop" }),
     localServers: new Map(),
     heldKeys: new Set(),
+    open: null,
     now: Date.parse("2026-12-30T12:00:00.000Z"),
     lastVisitedAt: () => undefined,
   });
 }
+
+const OFFER = { headline: "Done: it is ready", line: "It is ready", asksUser: true as const };
 
 const TWO: Fixture = { threads: [shell("a"), shell("b")], members: ["a", "b"] };
 
@@ -354,6 +357,16 @@ describe("CoordinatorMap", () => {
     expect(openKey()).not.toBe(first);
   });
 
+  it("opens nothing by itself for a finished session that only says what could come next", async () => {
+    const offer = shell("a", { latestReport: { ...OFFER, at: at("10:29") } });
+    const { screen } = await setup({ threads: [offer, shell("b")], members: ["a", "b"] });
+    await using _screen = screen;
+    await expect.element(screen.getByRole("button", { name: /What next\?/ })).toBeVisible();
+    expect(useCoordinatorUi.getState().open).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /What next\?/ }));
+    expect(useCoordinatorUi.getState()).toMatchObject({ open: keyOf("a"), about: false });
+  });
+
   it("loses the box of a session that is archived while its bubble is open", async () => {
     const { screen, show } = await setup(TWO);
     await using _screen = screen;
@@ -422,7 +435,10 @@ describe("CoordinatorMap", () => {
   it("opens the first question with the blue button, which goes away while a box is open", async () => {
     const ids = ["a", "b", "c", "d", "e"];
     const { screen } = await setup({
-      threads: ids.map((id) => shell(id)),
+      // The last one is finished and only says what could come next, so the button leaves it out.
+      threads: ids.map((id) =>
+        shell(id, id === "e" ? { latestReport: { ...OFFER, at: at("10:29") } } : {}),
+      ),
       members: ids,
       statuses: { a: "input", b: "input" },
     });

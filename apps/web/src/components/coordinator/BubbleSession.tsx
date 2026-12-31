@@ -28,7 +28,7 @@ import { BubbleBody } from "./BubbleBody";
 import { SessionChanges } from "./changes/SessionChanges";
 import { BubbleSection, SiteList, SnoozeButton } from "./coordinatorButtons";
 import { useCoordinatorUi } from "./coordinatorUi";
-import type { MapSession } from "./mapModel";
+import { hasQuestion, type MapSession } from "./mapModel";
 import { StatusLabel } from "./mapNodes";
 import { SessionComposer } from "./SessionComposer";
 import { useCoordinatorMap } from "./useCoordinatorMap";
@@ -262,7 +262,7 @@ export function BubbleSession(props: {
     >
       <div className="flex flex-col gap-5">
         <div>
-          {session.mood === "ask" ? (
+          {hasQuestion(session) ? (
             <div className="mb-2 -ml-2">
               <Button
                 variant="ghost-muted"

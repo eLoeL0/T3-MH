@@ -5,6 +5,13 @@ import { anchoredToastManager, toastManager } from "../ui/toast";
 
 const INBOX_SEND_HOLD_MS = 3_000;
 
+/** A longer hold than the usual one, for an answer that nobody can take back once it is out. */
+export interface InboxSendHold {
+  readonly ms: number;
+  /** The time for Undo is over, and the answer goes out now. */
+  readonly onSending: () => void;
+}
+
 interface HeldSend {
   readonly key: string;
   readonly timer: ReturnType<typeof setTimeout>;
@@ -78,12 +85,14 @@ export function holdInboxSend(input: {
   readonly key: string;
   readonly send: () => Promise<void>;
   readonly onUndo: () => void;
+  readonly hold?: InboxSendHold | undefined;
 }): void {
+  const holdMs = input.hold?.ms ?? INBOX_SEND_HOLD_MS;
   let entry: HeldSend | null = null;
   const toast = {
     type: "info",
     title: input.label,
-    timeout: INBOX_SEND_HOLD_MS,
+    timeout: holdMs,
     actionProps: {
       children: "Undo",
       onClick: () => {
@@ -104,7 +113,8 @@ export function holdInboxSend(input: {
   const timer = setTimeout(() => {
     if (entry === null || !release(entry)) return;
     void whileInboxSends(input.key, input.send());
-  }, INBOX_SEND_HOLD_MS);
+    input.hold?.onSending();
+  }, holdMs);
   entry = { key: input.key, timer, toastId, toasts, onUndo: input.onUndo };
   heldSends.push(entry);
   publish();

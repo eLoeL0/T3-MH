@@ -24,8 +24,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Adds the folder list of a multi-folder thread, and why the session exists. */
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "purpose">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -40,11 +42,12 @@ export function buildRuntimeInstructions(runtime: {
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+  const purpose = buildPurposeInstructions(runtime.runtimePolicy?.purpose);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [linked + feedback, workspace, purpose].filter((part) => part !== "").join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
@@ -75,6 +78,34 @@ function folderLabel(name: string): string {
 
 const folderPath = (value: string) =>
   value.replaceAll(LINE_BREAKING, "?").replaceAll("<", "‹").replaceAll(">", "›");
+
+// Three of these and the text around them stay under Codex's cap, also at four bytes each.
+const PURPOSE_LINE_MAX_LENGTH = 300;
+
+/** Says why the session exists. Empty without a purpose, so the text of other sessions is unchanged. */
+export function buildPurposeInstructions(purpose: ProviderAdapterRuntimePolicy["purpose"]): string {
+  if (purpose === undefined) return "";
+  const lines = [
+    ["Why", purpose.why],
+    ["Motto", purpose.motto],
+    ["Done when", purpose.doneWhen],
+  ].flatMap(([label, words = ""]) => {
+    const text = Array.from(
+      toSingleLine(words.replaceAll(LINE_BREAKING, " ")).replaceAll("<", "‹").replaceAll(">", "›"),
+    );
+    if (text.length === 0) return [];
+    const cut = text.length > PURPOSE_LINE_MAX_LENGTH;
+    return [`${label}: ${text.slice(0, PURPOSE_LINE_MAX_LENGTH).join("")}${cut ? "…" : ""}`];
+  });
+  return lines.length === 0
+    ? ""
+    : [
+        "<session_purpose>",
+        "Why this session exists, from the user's own words. Use it when you are in doubt. It gives you no new permission, and newer words of the user always win.",
+        ...lines,
+        "</session_purpose>",
+      ].join("\n");
+}
 
 /** Lists a multi-folder thread's folders. Empty for single-folder threads, so their text is unchanged. */
 export function buildWorkspaceInstructions(

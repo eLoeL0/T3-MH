@@ -62,6 +62,8 @@ export const CoordinatorAsk = Schema.Struct({
    * for the user. `raw`: the user reads the session's own words.
    */
   state: Schema.Literals(["reading", "ready", "raw"]),
+  /** False when the session finished what it was asked and only offers what could come next. */
+  needsUser: Schema.Boolean,
   cards: Schema.Array(CoordinatorCard),
 });
 export type CoordinatorAsk = typeof CoordinatorAsk.Type;

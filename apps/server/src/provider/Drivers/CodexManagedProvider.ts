@@ -422,6 +422,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         "generateTranscriptionPostProcessing",
         nativeGeneration.generateTranscriptionPostProcessing(value),
       ),
+    generateStructuredAnswer: (value) =>
+      protect("generateStructuredAnswer", nativeGeneration.generateStructuredAnswer(value)),
   };
   return {
     instanceId,

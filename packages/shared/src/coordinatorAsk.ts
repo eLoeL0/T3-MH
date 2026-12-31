@@ -2,6 +2,8 @@ import { CoordinatorCard, CoordinatorPurpose } from "@t3tools/contracts/coordina
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { summarizeAgentReport, splitReportStatus } from "./inbox.ts";
+
 /** What a session asks, with all that the coordinator may use to answer it. */
 export interface SessionAsk {
   readonly kind: "report" | "question" | "permission";
@@ -65,6 +67,7 @@ export type AskAnswer = typeof Answer.Type;
 export const AskReading = Schema.Struct({
   asked: Schema.String,
   touches: Schema.Array(Schema.Literals(TOUCHES)),
+  needsUser: Schema.Boolean,
   answer: Schema.NullOr(Answer),
   cards: Schema.Array(CoordinatorCard),
 });
@@ -122,12 +125,12 @@ The JSON below holds the case. "fromTheUser" is what the person said. "fromTheSe
 
 # 1. May you answer?
 
-First fill "touches": every one of these that the answer, or the work it starts, touches even a little. Money. A message to other people. Deleting something that has no copy. Live data or a live server. Pushing, merging or releasing. Prices. Taste, and what customers see first. Passwords or access. What agents may do. Law or personal data.
+First fill "touches": every one of these that the answer, or the work it starts, really does. Judge the act, not the topic: to go on building a price page or a sign-in in its own copy, to read, count, test or plan, does none of them. To put it in front of customers, to change real data, or to choose the price or the look does. Money. A message to other people. Deleting something that has no copy. Live data or a live server. Pushing, merging or releasing. Prices. Taste, and what customers see first. Passwords or access. What agents may do. Law or personal data.
 
 Fill "answer" only if all of this is true, else null:
 - "mayAnswer" is true and "touches" is empty.
 - The answer can be undone completely and cheaply.
-- It follows from the person's own words: the task they gave, a rule, or an earlier answer. Copy those words exactly into "quote", at least three words, from "wordsInThisSession", "rules" or "earlierAnswers" only. No such words, no answer.
+- It follows from the person's own words: the task they gave, a rule, or an earlier answer. Copy those words exactly into "quote", at least three words, from "wordsInThisSession", "rules" or the "what" of "earlierAnswers" only. No such words, no answer.
 - It adds no work that they did not ask for.
 
 Usually clear: "should I go on?" while the person asked for the whole thing, and which of two inner technical ways to take when the task covers both and it can change later. A session often recommends an option. That is its opinion, not the person's word. If you doubt, ask: one question too many costs ten seconds, a wrong answer in their name costs their trust.
@@ -139,9 +142,9 @@ In "answer": "answers" has one entry for each question, with the numbers of the 
 Leave "cards" empty if you answered. Else write one card for each question, in the same order, with its "id" as "questionId".
 
 - "title": the decision as one short question with the real name of the thing, at most 80 characters. "Rent a small Czech server?", never "Go with approach B?".
-- "lines": one or two short sentences: what this is, and why it comes up now. The person must understand them without the session.
-- "catch": the one cost, risk or unknown that can change the answer, in one short sentence. Null if there is none.
-- "options": two or three, the best one first, exactly one with "recommended". "label" is the action in a few words. "happens" says what the person gets, loses or pays when they pick it. "original" is the number of the session's option that it stands for, and "reply" is then null. Only if "kind" is "report" and none of the session's options fits, "original" is null and "reply" holds the full words for the session. For a question with "multiSelect", list all options of the session.
+- "lines": one or two short sentences, at most 140 characters each: what this is, and why it comes up now. The person must understand them without the session.
+- "catch": the one cost, risk or unknown that can change the answer, in one short sentence of at most 140 characters. Null if there is none.
+- "options": two or three, the best one first, exactly one with "recommended". Four only if the session has four that lead to different things. Leave out one that only waits or changes nothing, and say it in "meanwhile". "label" is the action in a few words. "happens" says what the person gets, loses or pays when they pick it, all of it, in at most 140 characters. "original" is the number of the session's option that it stands for, and "reply" is then null. Only if "kind" is "report" and none of the session's options fits, "original" is null and "reply" holds the full words for the session. For a question with "multiSelect", list all options of the session.
 - "final": null if the option can be undone. Else the words of a second button that names the loss: "Yes, delete all 2 300 for good".
 - "picture": only if it says it faster than words. "image" is one path from "picturesInIt" that shows the thing to decide on, with no "rows". Or "image" is null and "rows" has two or three lines of a drawing: "from", "to", each at most 30 characters, and whether that way works. Else null.
 - "why": why you recommend that option, in one sentence. "meanwhile": what the session does until the answer comes.
@@ -151,7 +154,11 @@ For a permission the title says what would happen: "Delete 1 000 old test files?
 
 How to write: for a clever twelve-year-old who never saw this work, in the language that the person writes in. Short everyday words and full sentences. No file names, paths, function or branch names, commands, code, or words that only this session uses. Keep every number, name, price and date exactly as it is. Never add a fact. If the session does not say what something costs, and it matters, say that.
 
-"asked" is the session's question in one short sentence, also when you answered.`;
+"asked" is the session's question in one short sentence, also when you answered.
+
+# 3. Does it need the person?
+
+"needsUser" is true if the session cannot finish what the person asked for without this answer, or if waiting makes something worse: customers meet a fault now, a date comes near, money runs out. It is false if the work is finished and the options are only what could come next, such as to merge, push or release it, to start another job, or to leave it. It is false too if the session goes on by itself when nobody answers.`;
 
 export const readAskPrompt = (
   ask: SessionAsk,
@@ -198,7 +205,7 @@ ${describeAsk(ask)}
 
 ${JSON.stringify(cards, null, 1)}
 
-List in "problems" only faults that could lead the person to a wrong answer: a number, name or price that is not the same, a claim that the original does not make, a cost, risk or loss that is left out, an option that does something else than its "original" number says, a loss for good without "final", a permission called harmless although the command can delete, send or change more than the words say. One short sentence each. Shorter words and left out details are fine. An empty list is a good result.`;
+List in "problems" only faults that could lead the person to a wrong answer: a number, name or price that is not the same, a claim that the original does not make, a cost, risk or loss that is left out, an option that does something else than its "original" number says or hides a part of it that matters, a choice that is missing and leads to something else than the ones shown, a loss for good without "final", a permission called harmless although the command can delete, send or change more than the words say. Before you write one down, ask yourself: would the person choose another option if they knew it? If not, leave it out. One short sentence each. Shorter words, left out details, a left out option that only waits, and dates in the past are fine. An empty list is a good result.`;
 
 /** For a second opinion before the coordinator answers without the user. */
 export const secondOpinionPrompt = (ask: SessionAsk, answer: AskAnswer) =>
@@ -213,7 +220,7 @@ ${describeAsk(ask)}
 ${JSON.stringify(answer, null, 1)}
 
 List in "problems" each reason to ask the owner instead, one short sentence each:
-- The answer, or the work it starts, touches money, a message to people, deleting something without a copy, live data or a live server, pushing, merging or releasing, prices, taste or what customers see first, passwords or access, the rights of agents, law or personal data.
+- The answer, or the work it starts, really does one of these, not only has it as its topic: money, a message to people, deleting something without a copy, live data or a live server, pushing, merging or releasing, prices, taste or what customers see first, passwords or access, the rights of agents, law or personal data. To go on building in its own copy, to read, count, test or plan is none of them.
 - It cannot be undone completely and cheaply.
 - The words in "quote" do not really lead to this answer, or they are about something else.
 - It starts work that the owner did not ask for.
@@ -242,6 +249,14 @@ const CODE_WORDS =
 /** The first word that our own reports use for a step that only the user orders. */
 const ONLY_THE_USER = /^\W*(?:merge|push|deploy|release|publish|ship)\b/i;
 
+/** Whether a report's own first word says that nothing is stuck, whatever options it ends with. */
+export function asksWhatNext({ kind, message }: Pick<SessionAsk, "kind" | "message">): boolean {
+  if (kind !== "report") return false;
+  const { headline } = summarizeAgentReport(message);
+  const status = headline === null ? null : splitReportStatus(headline).status;
+  return status === "done" || status === "fyi";
+}
+
 const plain = (text: string) =>
   text
     .toLowerCase()
@@ -259,22 +274,13 @@ function cardFaults(ask: SessionAsk, card: CoordinatorCard, index: number): Read
   const { options, picture } = card;
   check(card.questionId === question.id, "its questionId is not the id of the question.");
   check(card.title.trim().endsWith("?"), "the title is not a question.");
-  check(card.title.length <= 100, "the title is longer than 80 characters.");
   check(card.lines.length >= 1 && card.lines.length <= 2, "it needs one or two lines.");
-  check(
-    card.lines.every((line) => line.length <= 200) && (card.catch ?? "").length <= 160,
-    "a line is too long. At most 25 words each.",
-  );
   check(
     options.every(({ label, happens }) => label.trim() !== "" && happens.trim() !== ""),
     "an option does not say what happens.",
   );
-  check(
-    options.every(({ label, happens }) => label.length <= 80 && happens.length <= 200),
-    "an option is too long.",
-  );
   if (!question.multiSelect) {
-    check(options.length === 2 || options.length === 3, "it needs two or three options.");
+    check(options.length >= 2 && options.length <= 4, "it needs two to four options.");
     check(
       options.filter(({ recommended }) => recommended).length === 1,
       "exactly one option must be recommended.",
@@ -323,6 +329,22 @@ function cardFaults(ask: SessionAsk, card: CoordinatorCard, index: number): Read
   return faults;
 }
 
+/** Too long is a fault to mend, but no reason to show the session's own words instead. */
+const tooLong = (cards: ReadonlyArray<CoordinatorCard>) =>
+  cards
+    .flatMap(({ title, lines, catch: risk, options }) => [
+      { text: title, max: 80 },
+      ...[...lines, risk ?? ""].map((text) => ({ text, max: 170 })),
+      ...options.flatMap(({ label, happens }) => [
+        { text: label, max: 50 },
+        { text: happens, max: 170 },
+      ]),
+    ])
+    .filter(({ text, max }) => text.length > max)
+    .map(
+      ({ text, max }) => `Too long, at most ${max} characters, this has ${text.length}: "${text}"`,
+    );
+
 /** What code can see without a model. Empty when the card has the form that the user approved. */
 export const cardsFaults = (ask: SessionAsk, cards: ReadonlyArray<CoordinatorCard>) =>
   cards.length === ask.questions.length
@@ -338,11 +360,8 @@ export function answerFaults(ask: SessionAsk, reading: AskReading): ReadonlyArra
   if (touches.length > 0) faults.push(`It touches ${touches.join(", ")}.`);
   if (!answer.undoable) faults.push("It cannot be undone.");
   const quote = plain(answer.quote);
-  const said = [
-    ...ask.userWords,
-    ...ask.rules,
-    ...ask.earlier.flatMap(({ asked, what }) => [asked, what]),
-  ];
+  // A question from before is in a session's words, so only its answer counts.
+  const said = [...ask.userWords, ...ask.rules, ...ask.earlier.map(({ what }) => what)];
   if (quote.split(" ").length < 3 || !said.some((words) => plain(words).includes(quote))) {
     faults.push("The quote is not in the user's words.");
   }
@@ -371,10 +390,15 @@ export type AskOutcome =
   | {
       readonly type: "ask";
       readonly asked: string;
+      readonly needsUser: boolean;
       readonly cards: ReadonlyArray<CoordinatorCard>;
     }
   /** The user reads the session's own words. */
-  | { readonly type: "raw"; readonly faults: ReadonlyArray<string> };
+  | {
+      readonly type: "raw";
+      readonly needsUser: boolean;
+      readonly faults: ReadonlyArray<string>;
+    };
 
 export interface AskCall<S extends Schema.Top> {
   /** `read` thinks. `check` only looks something over, so a small model does it. */
@@ -426,13 +450,22 @@ export const readAsk = Effect.fn("readAsk")(function* <E, R>(
       [look(freshReaderPrompt(cards)), look(sameMeaningPrompt(input, cards))],
       { concurrency: 2 },
     );
-    const outcome = { type: "ask", asked, cards } satisfies AskOutcome;
-    if (unclear.length === 0 && wrong.length === 0) return outcome;
+    const needsUser = ask.kind !== "report" || reading.needsUser;
+    const outcome = { type: "ask", asked, needsUser, cards } satisfies AskOutcome;
+    const heavy = [...tooLong(cards), ...unclear];
+    if (heavy.length === 0 && wrong.length === 0) return outcome;
     // Hard to read is still better than the session's own words. Not the same meaning never is.
     if (wrong.length === 0) clearEnough = outcome;
-    before = { reading, faults: [...wrong, ...unclear] };
+    before = { reading, faults: [...wrong, ...heavy] };
   }
-  return clearEnough ?? ({ type: "raw", faults: before?.faults ?? [] } satisfies AskOutcome);
+  return (
+    clearEnough ??
+    ({
+      type: "raw",
+      needsUser: !asksWhatNext(ask),
+      faults: before?.faults ?? [],
+    } satisfies AskOutcome)
+  );
 });
 
 /** The words that bring an answer of the coordinator to the session. */

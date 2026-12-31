@@ -234,13 +234,12 @@ function isT3RuntimeBlock(text: string): boolean {
   );
   if (rest === null) return false;
   const feedback = FEEDBACK_LINES.find((line) => rest.startsWith(line)) ?? "";
-  return (
-    skipSection(
-      rest.slice(feedback.length).trimStart(),
-      "<workspace_folders>",
-      "</workspace_folders>",
-    ) === ""
+  const purpose = skipSection(
+    rest.slice(feedback.length).trimStart(),
+    "<workspace_folders>",
+    "</workspace_folders>",
   );
+  return purpose !== null && skipSection(purpose, "<session_purpose>", "</session_purpose>") === "";
 }
 
 /** The request in T3's request-first envelope; the last close wins because a request can quote an envelope. */

@@ -41,6 +41,7 @@ import {
 } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { claimAsk } from "../coordinator/useCoordinatorNotes";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   type InboxCardAction,
@@ -51,7 +52,7 @@ import {
   inboxRowFailed,
 } from "./InboxCard";
 import { pickInboxPrompts } from "./inboxPrompts";
-import { holdInboxSend, whileInboxSends } from "./inboxSendHold";
+import { holdInboxSend, type InboxSendHold, whileInboxSends } from "./inboxSendHold";
 import type { InboxReplyMessage } from "./InboxReplyComposer";
 
 const APPROVAL_HEADLINES: Record<ProviderRequestKind, string> = {
@@ -78,6 +79,8 @@ interface InputDraft {
   readonly key: string;
   readonly answers: Record<string, PendingUserInputDraftAnswer>;
   readonly index: number;
+  /** One of the answers cannot be taken back, so the whole form waits for Undo. */
+  readonly hold?: InboxSendHold | undefined;
 }
 
 function cardKind(row: InboxRow): InboxCardKind {
@@ -114,7 +117,7 @@ function numbered(
 
 function option(
   label: string,
-  run: () => void,
+  run: InboxCardOption["run"],
   extra: {
     readonly recommended?: boolean;
     readonly description?: string | null;
@@ -159,7 +162,8 @@ function mergeItReply(branch: string): string {
 export function useInboxCardModel(
   row: InboxRow | null,
   callbacks: {
-    readonly onActed: (outcome: InboxOutcome) => void;
+    /** `held` when nobody can take the answer back, so it waits longer for Undo. */
+    readonly onActed: (outcome: InboxOutcome, held?: boolean) => void;
     readonly onSendUndone: (key: string) => void;
   },
 ): InboxCardModel | null {
@@ -196,10 +200,25 @@ export function useInboxCardModel(
   };
 
   /** The answer to a request goes out at once: the agent stands still until it has it. */
-  const sendNow = (answer: Promise<AtomCommandResult<unknown, unknown>>) =>
-    void whileInboxSends(row.key, answer).then((result) =>
-      reportFailure("Failed to send the answer", result),
-    );
+  const sendNow = (
+    answer: () => Promise<AtomCommandResult<unknown, unknown>>,
+    hold?: InboxSendHold,
+  ) => {
+    const claimed = claimAsk(row);
+    const send = async () => {
+      if (claimed !== null) await claimed;
+      reportFailure("Failed to send the answer", await answer());
+    };
+    if (hold === undefined) return void whileInboxSends(row.key, send());
+    const { key } = row;
+    holdInboxSend({
+      label: `Answer sent → ${thread.title} · Z undo`,
+      key,
+      hold,
+      send,
+      onUndo: () => onSendUndone(key),
+    });
+  };
 
   /** `what` names the answer in the toast: "Option 2" or "Reply". */
   const sendReply = (
@@ -208,7 +227,9 @@ export function useInboxCardModel(
     outcome: InboxOutcome,
     plan?: { readonly planId: PlanId },
     added?: Pick<InboxReplyMessage, "context" | "attachments" | "onNotSent">,
+    hold?: InboxSendHold,
   ) => {
+    const claimed = claimAsk(row);
     const brief = inboxBriefMessage(text);
     const context = {
       ...brief.context,
@@ -219,7 +240,9 @@ export function useInboxCardModel(
     holdInboxSend({
       label: `${what} sent → ${thread.title} · Z undo`,
       key,
+      hold,
       send: async () => {
+        if (claimed !== null) await claimed;
         const createdAt = new Date().toISOString();
         if (interactionMode !== thread.interactionMode) {
           const modeResult = await setInteractionMode({
@@ -259,7 +282,7 @@ export function useInboxCardModel(
       },
     });
     // Only Needs you moves on: an answer from another tab keeps its card open.
-    if (row.tab === "needs-you") onActed(outcome);
+    if (row.tab === "needs-you") onActed(outcome, hold !== undefined);
   };
 
   const requests = projection ? derivePendingThreadRequests(projection) : null;
@@ -277,6 +300,8 @@ export function useInboxCardModel(
             })),
           ),
     status: null,
+    askId: null,
+    questionId: null,
     headlineReliability: null,
     ask: null,
     facts: NO_FACTS,
@@ -350,14 +375,14 @@ export function useInboxCardModel(
     };
   })();
 
-  const reply: InboxCardAction<InboxReplyMessage> = {
+  const reply: InboxCardModel["reply"] = {
     disabledReason:
       kind === "approval" || kind === "input"
         ? ANSWER_THE_REQUEST
         : kind === "queued" || kind === "start-failed"
           ? NOT_STARTED
           : null,
-    run: (message) => sendReply(message.text, "Reply", "sent", undefined, message),
+    run: (message) => sendReply(message.text, "Reply", "sent", undefined, message, message.hold),
   };
 
   const later: InboxCardAction<string> = {
@@ -464,20 +489,23 @@ export function useInboxCardModel(
     }
     const live = approval.responseCapability === "live";
     return {
+      askId: approval.requestId,
       headline: APPROVAL_HEADLINES[approval.requestKind],
       note: live ? (approval.reason ?? null) : "This request can no longer be answered here.",
       detail: approval.detail ?? null,
       options: live
         ? numbered(
             APPROVAL_DECISIONS.map(({ label, decision }) =>
-              option(label, () => {
+              option(label, (hold) => {
                 sendNow(
-                  respondToApproval({
-                    environmentId,
-                    input: { threadId, requestId: approval.requestId, decision },
-                  }),
+                  () =>
+                    respondToApproval({
+                      environmentId,
+                      input: { threadId, requestId: approval.requestId, decision },
+                    }),
+                  hold,
                 );
-                onActed(decision === "decline" ? "declined" : "approved");
+                onActed(decision === "decline" ? "declined" : "approved", hold !== undefined);
               }),
             ),
           )
@@ -514,27 +542,38 @@ export function useInboxCardModel(
         note: `This question needs a written answer${progress}. Open the thread to answer it.`,
       };
     }
-    const submitAll = (answers: Record<string, PendingUserInputDraftAnswer>) => {
+    const submitAll = (
+      answers: Record<string, PendingUserInputDraftAnswer>,
+      hold: InboxSendHold | undefined,
+    ) => {
       const resolved = buildPendingUserInputAnswers(request.questions, answers);
       if (resolved === null) return;
       sendNow(
-        respondToUserInput({
-          environmentId,
-          input: { threadId, requestId: request.requestId, answers: resolved },
-        }),
+        () =>
+          respondToUserInput({
+            environmentId,
+            input: { threadId, requestId: request.requestId, answers: resolved },
+          }),
+        hold,
       );
-      onActed("sent");
+      onActed("sent", hold !== undefined);
     };
-    const advance = (answers: Record<string, PendingUserInputDraftAnswer>) => {
+    const advance = (
+      answers: Record<string, PendingUserInputDraftAnswer>,
+      hold: InboxSendHold | undefined,
+    ) => {
       if (index + 1 < request.questions.length) {
-        setDraft({ key: draftKey, answers, index: index + 1 });
+        setDraft({ key: draftKey, answers, index: index + 1, hold });
       } else {
+        // The form is on its way, so what comes back after Undo starts without the hold.
         setDraft({ key: draftKey, answers, index });
-        submitAll(answers);
+        submitAll(answers, hold);
       }
     };
     const selected = draft.answers[question.id]?.selectedOptionValues ?? [];
     return {
+      askId: request.requestId,
+      questionId: question.id,
       headline: question.question,
       note: `${question.header}${progress}${question.multiSelect ? ". Pick any, then press Enter." : ""}`,
       options: numbered(
@@ -542,7 +581,8 @@ export function useInboxCardModel(
           const value = entry.value ?? entry.label;
           return option(
             entry.label,
-            () => {
+            (pressed) => {
+              const hold = pressed ?? draft.hold;
               const answers = {
                 ...draft.answers,
                 [question.id]: togglePendingUserInputOptionSelection(
@@ -551,14 +591,17 @@ export function useInboxCardModel(
                   value,
                 ),
               };
-              if (question.multiSelect) setDraft({ key: draftKey, answers, index });
-              else advance(answers);
+              if (question.multiSelect) setDraft({ key: draftKey, answers, index, hold });
+              else advance(answers, hold);
             },
             { description: entry.description, selected: selected.includes(value) },
           );
         }),
       ),
-      submit: question.multiSelect && selected.length > 0 ? () => advance(draft.answers) : null,
+      submit:
+        question.multiSelect && selected.length > 0
+          ? () => advance(draft.answers, draft.hold)
+          : null,
     };
   }
 
@@ -594,8 +637,15 @@ export function useInboxCardModel(
     const report = parseAgentReport(
       lastMessage?.type === "assistant_message" ? lastMessage.text : "",
     );
-    const pickOption = (entry: AgentReportOption) =>
-      sendReply(inboxOptionReply(entry), `Option ${entry.number}`, sentOutcome(entry.text));
+    const pickOption = (entry: AgentReportOption, hold?: InboxSendHold) =>
+      sendReply(
+        inboxOptionReply(entry),
+        `Option ${entry.number}`,
+        sentOutcome(entry.text),
+        undefined,
+        undefined,
+        hold,
+      );
     const failed = inboxRowFailed(row);
     const filesChanged = runFilesChanged(
       projection?.checkpoints ?? [],
@@ -604,7 +654,7 @@ export function useInboxCardModel(
     const fallback =
       report.options.length > 0
         ? report.options.map((entry) =>
-            option(entry.text, () => pickOption(entry), {
+            option(entry.text, (hold) => pickOption(entry, hold), {
               recommended: entry.recommended,
               preselect: entry.recommended,
               description: entry.cost,
@@ -624,6 +674,7 @@ export function useInboxCardModel(
             ? mergeOffer(thread.branch)
             : [];
     return {
+      askId: lastMessage?.runId ?? null,
       status: failed ? ("blocked" as const) : report.status,
       headline: report.headline ?? thread.title,
       headlineReliability: report.headlineReliability,
