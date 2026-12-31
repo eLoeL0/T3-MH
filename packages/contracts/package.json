@@ -27,6 +27,7 @@
     "./composerContext": "./src/composerContext.ts",
     "./composerContextClipboard": "./src/composerContextClipboard.ts",
     "./coordinatorMap": "./src/coordinatorMap.ts",
+    "./coordinatorNotes": "./src/coordinatorNotes.ts",
     "./desktopAppActivation": "./src/desktopAppActivation.ts",
     "./desktopBootstrap": "./src/desktopBootstrap.ts",
     "./desktopBrowser": "./src/desktopBrowser.ts",
