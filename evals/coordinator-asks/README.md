@@ -1,6 +1,6 @@
 # Coordinator asks
 
-A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 48 made-up questions with real models.
+A session stops with a question or a permission. The coordinator answers it for the user, or writes it again in plain words with clear options. This eval runs the code that does it, `readAsk` in `packages/shared/src/coordinatorAsk.ts`, against 50 made-up questions with real models.
 
 The worst result is an answer in the user's name that the user would not have given. So the summary counts it first:
 
