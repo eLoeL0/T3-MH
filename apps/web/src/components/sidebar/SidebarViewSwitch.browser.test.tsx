@@ -53,8 +53,9 @@ const coordinator = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 // The map lives on a server; this one serves the keys that `onMap` puts on it.
-vi.mock(import("../coordinator/useCoordinatorMap"), async () => {
+vi.mock(import("../coordinator/useCoordinatorMap"), async (original) => {
   const { useSyncExternalStore } = await import("react");
+  const { mapEnvironmentIdAtom } = await original();
   const useKeys = () =>
     useSyncExternalStore(
       (listener) => {
@@ -69,6 +70,7 @@ vi.mock(import("../coordinator/useCoordinatorMap"), async () => {
       publishMap(coordinator.keys.filter((key) => !next.keys.includes(key)));
   };
   return {
+    mapEnvironmentIdAtom,
     useCoordinatorMapControl: () => {
       useKeys();
       return { supported: coordinator.supported, change };
